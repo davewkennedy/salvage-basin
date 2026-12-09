@@ -28,12 +28,19 @@ async function launch(port, width, height) {
   let nextId = 1;
   const pending = new Map();
   const errors = [];
+  // console.error calls and browser log errors (failed loads, worker
+  // errors), kept apart from uncaught exceptions; local_smoke checks them.
+  const consoleErrors = [];
   ws.onmessage = (m) => {
     const d = JSON.parse(m.data);
     if (d.id && pending.has(d.id)) {
       const p = pending.get(d.id);
       pending.delete(d.id);
       if (d.error) p.reject(new Error(d.error.message)); else p.resolve(d.result);
+    } else if (d.method === 'Runtime.consoleAPICalled' && d.params.type === 'error') {
+      consoleErrors.push(d.params.args.map((a) => a.value !== undefined ? a.value : a.description).join(' '));
+    } else if (d.method === 'Log.entryAdded' && d.params.entry.level === 'error') {
+      consoleErrors.push(d.params.entry.text + (d.params.entry.url ? ' ' + d.params.entry.url : ''));
     } else if (d.method === 'Runtime.exceptionThrown') {
       errors.push(d.params.exceptionDetails.exception
         ? d.params.exceptionDetails.exception.description : d.params.exceptionDetails.text);
@@ -46,8 +53,9 @@ async function launch(port, width, height) {
   };
   await cdp('Page.enable');
   await cdp('Runtime.enable');
+  await cdp('Log.enable');
   const b = {
-    cdp, errors,
+    cdp, errors, consoleErrors,
     async eval(expr) {
       const r = await cdp('Runtime.evaluate', { expression: expr, returnByValue: true });
       if (r.exceptionDetails) throw new Error('page error: ' + JSON.stringify(r.exceptionDetails).slice(0, 300));

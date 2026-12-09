@@ -1,0 +1,112 @@
+// Web Worker for local play (see local-engine.js): loads the engine
+// (rts.js + rts.wasm, an Emscripten module made by tools/build_wasm.sh;
+// in a stand-in build, rts.js is local-standin.js) and keeps its clock.
+//   in:  { type: 'start', seed, gen }  rts_start(seed); a new match
+//        { type: 'input', line, gen }  rts_input(line): cmd/full/go/pause
+//        { type: 'replay', id }        rts_replay()
+//   out: { type: 'engine', name }      'wasm' or 'standin'
+//        { type: 'out', text, gen }    what rts_tick() returned
+//        { type: 'replay', id, text }
+//        { type: 'error', message }
+// Timing: rts_tick() 20 times a second, like rts_live. After the tab
+// was throttled the worker catches up, at most CATCH_UP ticks at a
+// time; more than MAX_BEHIND ms behind, it forgets the backlog (rts_live
+// does the same after one second) so the match never races or freezes.
+'use strict';
+var TICK_MS = 50, CATCH_UP = 40, MAX_BEHIND = 2000;
+var api = null, queue = [], gen = 0, running = false, ended = true;
+var nextAt = 0, timer = 0;
+
+function report(e) {
+  postMessage({ type: 'error', message: (e && e.message) || String(e) });
+}
+
+try {
+  importScripts('rts.js');
+} catch (e) {
+  report(new Error('cannot load rts.js (' + ((e && e.message) || e) + ')'));
+}
+
+// The four exports, as JS functions. cwrap is the usual way; without
+// it, call the raw exports and copy strings by hand.
+function wrap(M) {
+  if (typeof M.cwrap === 'function') {
+    return {
+      start: M.cwrap('rts_start', 'number', ['number']),
+      input: M.cwrap('rts_input', null, ['string']),
+      tick: M.cwrap('rts_tick', 'string', []),
+      replay: M.cwrap('rts_replay', 'string', [])
+    };
+  }
+  var str = function (p) { return p ? M.UTF8ToString(p) : ''; };
+  return {
+    start: function (s) { return M._rts_start(s); },
+    input: function (line) {
+      var n = M.lengthBytesUTF8(line) + 1, p = M._malloc(n);
+      M.stringToUTF8(line, p, n);
+      try { M._rts_input(p); } finally { M._free(p); }
+    },
+    tick: function () { return str(M._rts_tick()); },
+    replay: function () { return str(M._rts_replay()); }
+  };
+}
+
+if (typeof createRtsModule === 'function') {
+  createRtsModule().then(function (M) {
+    api = wrap(M);
+    postMessage({ type: 'engine', name: M.rtsStandIn ? 'standin' : 'wasm' });
+    var q = queue;
+    queue = [];
+    q.forEach(handle);
+  }, report);
+} else {
+  report(new Error('rts.js did not define createRtsModule'));
+}
+
+onmessage = function (ev) {
+  if (api) handle(ev.data); else queue.push(ev.data);
+};
+
+function handle(m) {
+  try {
+    if (m.type === 'start') {
+      gen = m.gen;
+      var rc = api.start(m.seed >>> 0);
+      if (rc !== 0) throw new Error('rts_start(' + m.seed + ') returned ' + rc);
+      ended = false;
+      nextAt = performance.now();
+      if (!running) { running = true; loop(); }
+    } else if (m.type === 'input') {
+      if (m.gen === gen && !ended) api.input(m.line);
+    } else if (m.type === 'replay') {
+      postMessage({ type: 'replay', id: m.id, text: api.replay() || '' });
+    }
+  } catch (e) {
+    report(e);
+  }
+}
+
+function loop() {
+  timer = 0;
+  if (ended) { running = false; return; }
+  var now = performance.now(), out = '', n = 0;
+  try {
+    while (nextAt <= now && n < CATCH_UP) {
+      var t = api.tick();
+      if (t) out += t;
+      nextAt += TICK_MS;
+      n++;
+    }
+  } catch (e) {
+    report(e);
+    ended = true;
+  }
+  if (now - nextAt > MAX_BEHIND) nextAt = now;
+  if (out) {
+    postMessage({ type: 'out', text: out, gen: gen });
+    // The end block: the match is over, the clock can stop.
+    if (/(^|\n)@E\n/.test(out)) ended = true;
+  }
+  if (ended) { running = false; return; }
+  timer = setTimeout(loop, Math.max(0, nextAt - performance.now()));
+}

@@ -23,6 +23,9 @@ header, footer {
 .title small { color: var(--muted); font-weight: 400; font-size: 11px; }
 .file { cursor: pointer; border: 1px solid var(--muted); padding: 2px 8px; border-radius: 3px; }
 .file input { display: none; }
+/* Web build: the Replays / Play links in the top bar. */
+header a { color: var(--accent); }
+header a:hover { color: var(--ink); }
 main { flex: 1; display: flex; min-height: 0; }
 #stage { flex: 1; position: relative; min-width: 0; overflow: hidden; }
 #map { display: block; width: 100%; height: 100%; cursor: crosshair; }

@@ -1,0 +1,72 @@
+WEB BUILD (the game in a browser, static files only)
+==============================================================================
+Document:  docs/WEB-BUILD.txt
+Author:    Bobby, 2026-12-08.
+See also:  docs/WASM.txt (the engine as WebAssembly), tools/build_web.sh.
+
+The web build plays a match against the AI entirely in the browser: no
+game server, only static files, so any web server (IIS included) can
+host it, in any folder (for example https://example.com/rts/).
+
+BUILD
+  In WSL, from the repository root:
+    bash tools/build_wasm.sh     the engine: build-wasm/rts.js + rts.wasm
+    bash tools/build_web.sh      the site:   build-web/site/
+  build_web.sh --standin builds the site without the engine: rts.js is
+  then viewer/local-standin.js, which plays back a sample replay and
+  ignores commands. It is for work on the browser side only.
+  build-web/ is git-ignored (the build-*/ rule).
+
+WHAT IS IN build-web/site/
+  index.html       play: the viewer with local-engine.js in place of
+                   samples.js
+  replays.html     the replay viewer: sample replays, Open file
+  viewer.js viewer.css replay-parse.js  the viewer, as in viewer/
+  local-engine.js  main thread: the transport (see HOW IT WORKS)
+  local-worker.js  Web Worker: loads rts.js, keeps the clock
+  rts.js rts.wasm  the engine (Emscripten module)
+  samples.js       the sample replays, for replays.html
+  web.config       IIS settings (see DEPLOY)
+  Every link and script path is relative; build_web.sh fails if a page
+  has one that starts with "/".
+
+HOW IT WORKS
+  In server play (tools/play.ps1) tools/live_server.js runs rts_live and
+  turns its output blocks into server-sent events; the page posts
+  commands back. In the web build the same viewer.js runs unchanged
+  except for one switch: when window.RTS_LOCAL exists (set by
+  local-engine.js), it takes its event stream and post() from there
+  instead of from the server.
+  - local-worker.js loads rts.js / rts.wasm in a Web Worker and calls
+    rts_tick() 20 times a second. After the tab was throttled it
+    catches up at most 40 ticks at a time, and drops a backlog of more
+    than 2 seconds, so the match neither races nor freezes.
+  - Whatever rts_tick() returns (rts_live's @H @K @D @P @V @E blocks)
+    goes to local-engine.js, which turns it into the same events as
+    live_server.js (a port of its onBlock and cmdLine; keep them in
+    step) and hands them to viewer.js.
+  - Commands, Pause/Resume and "full" go to the worker as rts_input()
+    lines. New match starts the next seed (it survives the page reload
+    in sessionStorage). A plain reload starts a fresh match: the match
+    lives in the page.
+  - Download replay (top bar) saves rts_replay(), the match so far, as
+    a .rtsr file; open it on the Replays page with Open file.
+  The pages need http(s): browsers do not run workers from file://.
+
+DEPLOY (IIS)
+  Copy the contents of build-web/site/ to a folder of the site, for
+  example wwwroot\<site>\rts\, and open https://<site>/rts/. Nothing else
+  is needed: web.config in the folder makes IIS serve .wasm as
+  application/wasm (and .rtsr as a download), and tells browsers to
+  revalidate files, so after an update rts.js and rts.wasm always come
+  from the same build. If the site's root web.config already maps
+  .wasm, the <remove> lines keep the two from clashing.
+
+TEST
+  bash tools/test_web_smoke.sh [--standin]
+  Builds the site (the stand-in if build-wasm/ has no engine), serves it
+  under /rts/ with tests/viewer/static_server.js and drives it in
+  headless chromium (tests/viewer/local_smoke.js): play, select, move,
+  gather, build, train, the clock, pause, a note from the engine, the
+  replay download, New match, the Replays page, no errors. Ports:
+  RTS_WEB_PORT (8370) and RTS_WEB_DEVTOOLS (8371).

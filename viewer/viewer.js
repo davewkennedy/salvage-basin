@@ -257,7 +257,9 @@
     st.hidden = false;
     st.textContent = 'Connecting...';
     parser = new R.Parser();
-    var es = new EventSource('events');
+    // Static site (tools/build_web.sh): the engine runs in this page,
+    // in a Web Worker (local-engine.js); same events, same payloads.
+    var es = window.RTS_LOCAL ? window.RTS_LOCAL.events() : new EventSource('events');
     es.onmessage = function (ev) {
       try {
         parser.feed(ev.data + '\n');
@@ -492,6 +494,7 @@
   function hideGoal() { if (goalUntil) goalUntil = Math.min(goalUntil, Date.now()); }
 
   function post(path, body, done) {
+    if (window.RTS_LOCAL) { window.RTS_LOCAL.post(path, body, done); return; }
     if (typeof body === 'function') { done = body; body = null; }
     var xhr = new XMLHttpRequest();
     xhr.open('POST', path);
