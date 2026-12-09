@@ -253,6 +253,29 @@ const newLines = async (n0, re) => (await evalJs(SENT)).slice(n0).filter((l) => 
     }
     check(rp && !rp.live && rp.n >= 1 && rp.link, 'replays.html shows the sample replays (' + JSON.stringify(rp) + ')');
     await shot('web-4-replays.png');
+
+    // Phones get the "not available on mobile yet" page; tablets play.
+    const visit = async (ua, w, h) => {
+      await cdp('Emulation.setUserAgentOverride', { userAgent: ua });
+      await cdp('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 2, mobile: true, screenWidth: w, screenHeight: h });
+      await cdp('Emulation.setTouchEmulationEnabled', { enabled: true });
+      await cdp('Page.navigate', { url: base });
+      let r = null;
+      for (let i = 0; i < 40; i++) {
+        await sleep(250);
+        r = await evalJs(`({ path: location.pathname, text: document.body ? document.body.innerText : '', live: !!(window.RtsViewer && RtsViewer.state().live) })`).catch(() => null);
+        if (r && (/mobile\.html$/.test(r.path) || r.live)) break;
+      }
+      return r || {};
+    };
+    const iphone = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1';
+    const ipad = 'Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/604.1';
+    let v = await visit(iphone, 390, 844);
+    check(/mobile\.html$/.test(v.path) && /Sorry, not available on mobile yet\. Please use a computer or tablet\./.test(v.text),
+      'a phone gets the not-available page (' + v.path + ')');
+    await shot('web-5-phone.png');
+    v = await visit(ipad, 820, 1180);
+    check(!/mobile\.html$/.test(v.path) && v.live, 'a tablet plays (' + v.path + ', live ' + v.live + ')');
   } catch (e) {
     check(false, e.message);
   } finally {

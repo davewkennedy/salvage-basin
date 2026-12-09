@@ -14,6 +14,7 @@
 #   replays.html   the replay viewer with the sample replays
 #   local-engine.js local-worker.js viewer.js viewer.css replay-parse.js
 #   samples.js     the sample replays packed for replays.html
+#   phone-check.js mobile.html  phones get "not available on mobile yet"
 #   replays/seed-4.rtsr  stand-in build only: what it plays back
 #   rts.js rts.wasm  the engine (stand-in build: rts.js only)
 #   web.config     IIS: .wasm served as application/wasm, no stale cache
@@ -36,7 +37,8 @@ out=build-web/site
 rm -rf "$out"
 mkdir -p "$out"
 cp viewer/viewer.js viewer/viewer.css viewer/replay-parse.js \
-   viewer/local-engine.js viewer/local-worker.js viewer/samples.js "$out/"
+   viewer/local-engine.js viewer/local-worker.js viewer/samples.js \
+   viewer/phone-check.js viewer/mobile.html "$out/"
 if [ $standin = 1 ]; then
     cp viewer/local-standin.js "$out/rts.js"
     mkdir -p "$out/replays"
@@ -49,12 +51,16 @@ fi
 
 # index.html: the viewer page with local-engine.js in place of
 # samples.js (it sets RTS_LIVE, so the page plays). An empty icon
-# avoids a favicon.ico request.
+# avoids a favicon.ico request. phone-check.js runs first and sends
+# phones to mobile.html before the game loads.
 icon='<link rel="icon" href="data:,">'
+phone='<script src="phone-check.js"></script>'
 sed -e 's#<script src="samples.js"></script>#<script src="local-engine.js"></script>#' \
     -e 's#<title>Salvage Basin - replay viewer</title>#<title>Salvage Basin</title>#' \
-    -e "s#<link rel=\"stylesheet\" href=\"viewer.css\">#&\n$icon#" \
+    -e "s#<link rel=\"stylesheet\" href=\"viewer.css\">#&\n$icon\n$phone#" \
     viewer/index.html > "$out/index.html"
+grep -q "$phone" "$out/index.html" || {
+    echo "build_web: cannot place phone-check.js in index.html"; exit 1; }
 grep -q '<script src="local-engine.js"></script>' "$out/index.html" || {
     echo "build_web: viewer/index.html changed; cannot place local-engine.js"; exit 1; }
 # replays.html: the replay viewer as is, plus a link back to play.
