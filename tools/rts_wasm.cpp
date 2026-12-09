@@ -1,0 +1,106 @@
+// WebAssembly entry points (docs/WASM.txt): the playable match of
+// tools/rts_live, driven from JavaScript with no server and no threads.
+// The caller's timer calls rts_tick() 20 times a second; each call is one
+// pass of the rts_live loop (LiveMatch, tools/live_match.h), so the text
+// it returns is byte for byte what rts_live prints for the same seed and
+// the same input lines at the same ticks.
+//
+//   int rts_start(unsigned seed)       new match (default map, data and
+//                                      names; player 1 human, the rest
+//                                      basic AI), paused; 0 = ok
+//   void rts_input(const char* line)   one rts_live stdin line
+//   const char* rts_tick()             one tick if running; all output
+//                                      since the last rts_tick/rts_start
+//   const char* rts_replay()           the replay file so far
+//   const char* rts_verify(const char* text)
+//                                      rts_live --verify on replay text:
+//                                      warnings, then the verdict line
+// Returned pointers stay valid until the next call of the same function
+// (rts_tick, rts_replay or rts_verify).
+#include <cstdio>
+#include <memory>
+#include <string>
+
+#include <emscripten/emscripten.h>
+
+#include "live_match.h"
+
+using namespace rts;
+
+namespace {
+
+const char* kReplayPath = "/live.rtsr";  // in the in-memory file system
+
+std::unique_ptr<LiveMatch> g_match;
+std::FILE* g_rf = nullptr;
+std::string g_out;      // output not yet returned by rts_tick
+std::string g_ret;      // what rts_tick returned last
+std::string g_replay;   // what rts_replay returned last
+std::string g_verify;   // what rts_verify returned last
+
+void endMatch() {
+    g_match.reset();
+    if (g_rf) std::fclose(g_rf);
+    g_rf = nullptr;
+}
+
+}  // namespace
+
+extern "C" {
+
+EMSCRIPTEN_KEEPALIVE int rts_start(unsigned seed) {
+    endMatch();
+    g_out.clear();
+    LiveSetup s;
+    s.seed = seed;
+    g_rf = std::fopen(kReplayPath, "wb");
+    if (!g_rf) return 2;
+    auto m = std::make_unique<LiveMatch>();
+    std::string err;
+    if (!m->start(s, g_rf, [](const std::string& b) { g_out += b; }, err)) {
+        std::fprintf(stderr, "rts_start: %s\n", err.c_str());
+        g_out.clear();
+        endMatch();
+        return 1;
+    }
+    g_match = std::move(m);
+    return 0;
+}
+
+EMSCRIPTEN_KEEPALIVE void rts_input(const char* line) {
+    if (!g_match || !line) return;
+    std::string l = line;
+    while (!l.empty() && (l.back() == '\n' || l.back() == '\r')) l.pop_back();
+    g_match->input(l);
+}
+
+EMSCRIPTEN_KEEPALIVE const char* rts_tick() {
+    if (g_match && !g_match->finished()) {
+        g_match->tick();
+        if (!g_match->running()) {
+            g_match->finish();
+            std::fflush(g_rf);
+        }
+    }
+    g_ret.swap(g_out);
+    g_out.clear();
+    return g_ret.c_str();
+}
+
+EMSCRIPTEN_KEEPALIVE const char* rts_replay() {
+    g_replay.clear();
+    if (!g_rf) return g_replay.c_str();
+    std::fflush(g_rf);
+    readTextFile(kReplayPath, g_replay);
+    return g_replay.c_str();
+}
+
+EMSCRIPTEN_KEEPALIVE const char* rts_verify(const char* text) {
+    std::string result, warnings;
+    LiveSetup s;
+    verifyLiveReplay(text ? text : "", "replay", s, result, warnings);
+    g_verify = warnings + result + "\n";
+    return g_verify.c_str();
+}
+
+}  // extern "C"

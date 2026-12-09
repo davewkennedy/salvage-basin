@@ -20,6 +20,22 @@ add_library(rts_sim STATIC
 )
 target_include_directories(rts_sim PUBLIC include)
 
+# WebAssembly build (tools/build_wasm.sh, docs/WASM.txt): only the
+# browser module, rts.js + rts.wasm, with data/ and maps/ embedded.
+if(EMSCRIPTEN)
+  add_executable(rts_wasm tools/rts_wasm.cpp tools/live_match.cpp tools/replay.cpp)
+  target_link_libraries(rts_wasm PRIVATE rts_sim)
+  set_target_properties(rts_wasm PROPERTIES OUTPUT_NAME rts SUFFIX ".js")
+  target_link_options(rts_wasm PRIVATE
+    -sMODULARIZE=1 -sEXPORT_NAME=createRtsModule
+    -sENVIRONMENT=web,worker,node -sALLOW_MEMORY_GROWTH=1
+    "-sEXPORTED_FUNCTIONS=_rts_start,_rts_input,_rts_tick,_rts_replay,_rts_verify,_malloc,_free"
+    "-sEXPORTED_RUNTIME_METHODS=ccall,cwrap,UTF8ToString,stringToUTF8,lengthBytesUTF8"
+    "SHELL:--embed-file ${CMAKE_SOURCE_DIR}/data@/data"
+    "SHELL:--embed-file ${CMAKE_SOURCE_DIR}/maps@/maps")
+  return()
+endif()
+
 add_executable(rts_tests
   tests/test_main.cpp
   tests/test_load.cpp
@@ -51,7 +67,7 @@ add_test(NAME viewer_parser
   COMMAND bash ${CMAKE_SOURCE_DIR}/tools/test_viewer_parser.sh ${CMAKE_SOURCE_DIR} ${CMAKE_BINARY_DIR})
 
 # Playable mode (tools/live_server.js runs it; see tools/play.ps1).
-add_executable(rts_live tools/rts_live.cpp tools/replay.cpp)
+add_executable(rts_live tools/rts_live.cpp tools/live_match.cpp tools/replay.cpp)
 target_link_libraries(rts_live PRIVATE rts_sim)
 find_package(Threads REQUIRED)
 target_link_libraries(rts_live PRIVATE Threads::Threads)

@@ -1,0 +1,153 @@
+THE ENGINE AS WEBASSEMBLY
+==============================================================================
+Document:  docs/WASM.txt
+Author:    Dale, 2026-12-08.
+Source:    tools/rts_wasm.cpp, tools/live_match.h/.cpp, tools/build_wasm.sh
+Tests:     tools/test_wasm_parity.sh, tools/wasm_parity.js
+See also:  docs/WEB-BUILD.txt (the browser side), tools/rts_live.cpp.
+
+The whole playable match (the sim, the basic AI, the replay writer) is
+compiled to WebAssembly, so a browser can play with no server. The
+module prints exactly what rts_live prints: the same blocks, byte for
+byte, for the same seed and the same input at the same ticks. The
+interface below is as briefed; nothing was changed. One function was
+added (rts_verify).
+
+BUILD (WSL)
+  One time: emsdk in your home folder (no sudo needed):
+    git clone https://github.com/emscripten-core/emsdk ~/emsdk
+    cd ~/emsdk && ./emsdk install latest && ./emsdk activate latest
+  Then, from the repository root:
+    bash tools/build_wasm.sh [--clean]
+  It sources ~/emsdk/emsdk_env.sh (EMSDK_DIR overrides the folder),
+  runs emcmake cmake into BUILD_DIR (default build-wasm, git-ignored by
+  the build-*/ rule) and builds only the target rts_wasm. Out come
+  build-wasm/rts.js and build-wasm/rts.wasm. In CMakeLists.txt an
+  if(EMSCRIPTEN) block defines that target and returns, so the native
+  targets and tests are not part of the wasm build. Built and tested
+  with emcc 7.0.4.
+
+  Link settings: MODULARIZE=1, EXPORT_NAME=createRtsModule,
+  ENVIRONMENT=web,worker,node, ALLOW_MEMORY_GROWTH=1 (a long match's
+  replay is several MB). Runtime methods exported: ccall, cwrap,
+  UTF8ToString, stringToUTF8, lengthBytesUTF8; also _malloc and _free.
+
+DATA FILES: --embed-file
+  data/ and maps/ are embedded with --embed-file (as /data and /maps in
+  the in-memory file system), so they are inside rts.wasm itself: no
+  .data file and no fetch beyond rts.js and rts.wasm. The default paths
+  (maps/skirmish_01.txt, data/kinds.txt, data/names-salvage-basin.txt)
+  are relative to the module's working folder, "/". Rebuild the module
+  after changing anything in data/ or maps/.
+
+INTERFACE (extern "C", all exported)
+  int rts_start(unsigned seed)
+      A new match exactly like `rts_live --seed N` with its defaults:
+      player 1 human, the others the basic AI. Replaces any match in
+      progress. Starts paused (waits for "go"). 0 = ok, nonzero = error
+      (1: data or map did not load; 2: replay file not made). Its @H and
+      first @K blocks come out of the next rts_tick().
+  void rts_input(const char* line)
+      One line of the rts_live stdin language: cmd ..., full, go, pause,
+      quit. A trailing \n or \r is dropped. "go" and "pause" print a @P
+      block (returned by the next rts_tick). "quit" ends the match at
+      the next rts_tick, with an @E block, as in rts_live. A bad cmd line
+      is reported on stderr (Module.printErr) and ignored. Input after
+      the match ended is ignored.
+  const char* rts_tick()
+      One pass of the rts_live loop: if the clock runs (after "go"),
+      one sim step; if paused, no step (only a keyframe asked for by
+      "full"). Returns all output since the last rts_tick/rts_start
+      (blocks @H @K @D @P @V @E, each ended by "@."), or "" if there is
+      none. The match ends after the step that makes a winner, or at
+      the rts_tick after "quit": that call's text ends with the @E
+      block. Later calls return "".
+  const char* rts_replay()
+      The replay file rts_live would have saved with --out, for the
+      match so far (complete with its "end" line once the match ended).
+      Can be several MB.
+  const char* rts_verify(const char* text)    (added)
+      rts_live --verify on replay text: any warnings, one per line, then
+      the verdict line (... MATCH or ... MISMATCH). Pass big text through
+      _malloc + stringToUTF8 and cwrap with a 'number' argument, as
+      tools/wasm_parity.js does: a 'string' argument is copied to the
+      wasm stack (64 KB), which a replay overflows.
+  Each returned pointer stays valid until the next call of the same
+  function. cwrap with return type 'string' copies it at once.
+
+  There are no threads: the caller keeps the clock, calling rts_tick()
+  20 times a second (TICKS_PER_SEC). Commands are stamped with the
+  tick about to be simulated, as in rts_live, so input given before a
+  rts_tick() call applies to that tick's step.
+
+  Example (Node; in a page, load rts.js with a script tag, which
+  defines createRtsModule; rts.wasm is fetched from the folder of
+  rts.js):
+    const M = await require('./build-wasm/rts.js')();
+    const start = M.cwrap('rts_start', 'number', ['number']);
+    const input = M.cwrap('rts_input', null, ['string']);
+    const tick = M.cwrap('rts_tick', 'string', []);
+    start(42); input('go');
+    setInterval(() => handleBlocks(tick()), 50);
+
+SHARED CODE
+  The per-tick work of rts_live moved into class LiveMatch
+  (tools/live_match.h/.cpp): input(line), tick(), finish(), and the
+  replay verify. rts_live (real time, stdin reader thread) and
+  rts_wasm (JavaScript timer) both drive it; neither duplicates it.
+  rts_live's output and options are unchanged. One option was added:
+    rts_live --lockstep ...   no clock: stdin is read in order; each
+                              line "tick" is one pass of the loop
+  so a script can drive the native build tick for tick, for the parity
+  check.
+
+PARITY CHECK
+  bash tools/test_wasm_parity.sh [native build dir] [wasm build dir]
+  (defaults build and build-wasm; run tools/build.sh and
+  tools/build_wasm.sh first). Three parts:
+  1. Scripted matches: the same input lines at the same ticks go to
+     rts_live --lockstep and to the module: go, gather, train (twice),
+     build depot, full (running), pause, a move while paused, full
+     (paused), go, move, stop, build shelter, rally, attack, a malformed
+     cmd and a junk line, queued gather, a train the HQ cannot do,
+     pause/go, then seeded random commands (all seven types, good and
+     bad ids, "full") every 23-60 ticks, then quit. Compared: the
+     whole stdout stream, the replay file (--out vs rts_replay) and the
+     end line with its hash. One match ends by player 1 conceding, to
+     cover the winner path.
+  2. Real-time rts_live (--rate 1000, sleeps between input lines) vs
+     the module fed the replay's recorded commands at their recorded
+     ticks: stream and replay compared.
+  3. rts_live --verify vs rts_verify on the real-time replays (both
+     must say MATCH); with MATCHES=1 also every matches/*.rtsr (the
+     two verdict lines must be the same).
+  Env: SEEDS (1,2,3,4,5), TICKS (3000), LONG_TICKS (12000, seed 7; 0
+  skips), MATCHES (0).
+
+RESULTS (2026-12-08, emcc 7.0.4, Node 26 in WSL)
+  Scripted, rts_live --lockstep vs wasm; every one MATCH (stream,
+  replay and end hash):
+    seed  ticks  sim steps  input lines  stream bytes  end hash
+       1   3000       2965           78        713427  e99bf838fbaaf757
+       2   3000       2965           79        734795  3141e20cef1841b0
+       3   3000       2965           83        657587  127af03349045377
+       4   3000       2965           84        702539  7dd3a5ddfcc27175
+       5   3000       2965           80        679184  5a757a57ecbe5658
+       7  12000      11965          304       4590778  8c5187719a7cf1f2
+       6   2000       1466           59        376583  9e4d6f1e67079574
+    (seed 6: player 1 concedes at 1500, winner=2.)
+  Real time vs wasm: seed 11, 1268 ticks, and seed 12, 2272 ticks:
+  stream and replay MATCH (the tick counts differ from run to run: the
+  clock is real; later runs: 1273 and 2265 ticks, MATCH).
+  --verify vs rts_verify: both real-time replays MATCH in both. The 9
+  saved matches/*.rtsr (one still being played, read as a snapshot):
+  the verdicts agree on every one. 3 verify as MATCH; 6 say MISMATCH at
+  tick 0 in BOTH builds. Those 6 were recorded by older builds of the
+  sim: the rts_live in build/ from before this change says the same.
+
+  Size: rts.wasm 328862 bytes (128511 gzipped), rts.js 61072 bytes
+  (17151 gzipped). Data files are inside rts.wasm.
+  Speed (scripted runs, ms per tick): native rts_live --lockstep
+  0.10-0.11 (output through a pipe included), wasm in Node 0.17-0.20,
+  about 2x native. At 20 ticks per second that is under 0.5% of one
+  core. rts_verify replays a 33000-tick match in about 1.8 s.

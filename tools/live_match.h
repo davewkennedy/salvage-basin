@@ -1,0 +1,86 @@
+// One live match, tick by tick (playable mode). Shared by tools/rts_live
+// (real time, stdin/stdout) and tools/rts_wasm (WebAssembly, driven by a
+// JavaScript timer). The caller owns the clock: it feeds input lines and
+// calls tick() once per loop pass; LiveMatch does everything else and
+// sends each output block (the rts_live stdout language, see the comment
+// at the top of tools/rts_live.cpp) to the sink it was given.
+#pragma once
+#include <cstdint>
+#include <cstdio>
+#include <functional>
+#include <string>
+#include <vector>
+
+#include "replay.h"
+#include "rts/ai.h"
+#include "rts/world.h"
+
+namespace rts {
+
+struct LiveSetup {
+    std::string mapPath = "maps/skirmish_01.txt", dataPath = "data/kinds.txt";
+    std::string namesPath = "data/names-salvage-basin.txt";
+    uint64_t seed = 1;
+    int every = 2;  // ticks between delta frames (and replay frames)
+};
+
+// "cmd <type> <units|-> <x> <y> <target> <kind> <queue>" -> Command.
+bool parseLiveCmd(const std::string& line, Command& c);
+
+// Loads the data file and map and makes the world for a setup.
+bool makeLiveWorld(const LiveSetup& s, World& w, std::string& err);
+
+// Re-runs a saved live replay (its text) from its commands and checks
+// every frame hash and the end hash. `label` names it in warnings, which
+// go to `warnings` (one per line); `result` gets the one-line verdict
+// ending in MATCH or MISMATCH. Returns true on MATCH.
+bool verifyLiveReplay(const std::string& text, const std::string& label, LiveSetup s,
+                      std::string& result, std::string& warnings);
+
+class LiveMatch {
+public:
+    using Sink = std::function<void(const std::string&)>;
+
+    // Makes the world and writes the replay header to `replay` (open
+    // until finish(); not owned). Sends @H and the first @K. The match
+    // starts paused.
+    bool start(const LiveSetup& s, std::FILE* replay, Sink sink, std::string& err);
+
+    // One input line: cmd ..., full, go, pause, quit. A bad cmd line is
+    // reported on stderr and ignored.
+    void input(const std::string& line);
+    // Asks the match to end (like "quit"): running() is false after the
+    // next tick().
+    void requestQuit() { quit_ = true; }
+
+    // One pass of the live loop after the input: paused, sends a pending
+    // keyframe; running, steps the sim one tick and sends its blocks.
+    void tick();
+
+    // False once the match is over (a winner) or quit was asked for.
+    bool running() const { return !finished_ && !quit_ && w_.winner() < 0; }
+    bool paused() const { return paused_; }
+    bool finished() const { return finished_; }
+
+    // Writes the replay end and sends @E. Returns the end line.
+    std::string finish();
+
+    const World& world() const { return w_; }
+    const std::string& mapName() const { return mapName_; }
+
+private:
+    void block(const std::string& head, const std::string& body);
+
+    World w_;
+    LiveSetup s_;
+    std::string mapName_;
+    DisplayNames names_;
+    std::FILE* rf_ = nullptr;
+    ReplayWriter file_, stream_;
+    std::vector<BasicAi> ais_;
+    Sink sink_;
+    uint32_t seq_ = 0;
+    bool wantKey_ = false, quit_ = false, paused_ = true, finished_ = false;
+};
+
+}  // namespace rts

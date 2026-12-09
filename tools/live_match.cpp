@@ -1,0 +1,256 @@
+// One live match, tick by tick (see live_match.h). Moved out of
+// tools/rts_live.cpp so the WebAssembly build runs the same code.
+#include "live_match.h"
+
+#include <cstdlib>
+#include <map>
+#include <memory>
+#include <sstream>
+
+namespace rts {
+
+bool parseLiveCmd(const std::string& line, Command& c) {
+    std::istringstream in(line);
+    std::string tag, units;
+    int type = -1, queue = 0;
+    long long x = 0, y = 0, target = 0, kind = 0;
+    if (!(in >> tag >> type >> units >> x >> y >> target >> kind >> queue)) return false;
+    if (tag != "cmd" || type < 0 || type >= NUM_CMD_TYPES) return false;
+    if (x < -100000 || x > 100000 || y < -100000 || y > 100000) return false;
+    if (target < 0 || target > 0xffffffffLL || kind < 0 || kind > 0xffff) return false;
+    c.type = CmdType(type);
+    c.x = int32_t(x);
+    c.y = int32_t(y);
+    c.target = EntityId(target);
+    c.kind = uint16_t(kind);
+    c.queue = queue != 0;
+    c.units.clear();
+    if (units != "-") {
+        std::istringstream u(units);
+        std::string id;
+        while (std::getline(u, id, ',')) {
+            char* end = nullptr;
+            unsigned long v = std::strtoul(id.c_str(), &end, 10);
+            if (id.empty() || *end) return false;
+            c.units.push_back(EntityId(v));
+            if (c.units.size() > 500) return false;
+        }
+    }
+    return true;
+}
+
+bool makeLiveWorld(const LiveSetup& s, World& w, std::string& err) {
+    auto data = std::make_shared<GameData>();
+    MapDef map;
+    if (!GameData::loadFile(s.dataPath, *data, err) || !MapDef::loadFile(s.mapPath, map, err))
+        return false;
+    return World::create(data, map, s.seed, w, err);
+}
+
+// Same seed and map, the AI for players 2+, player 1's recorded commands
+// at their ticks.
+bool verifyLiveReplay(const std::string& text, const std::string& label, LiveSetup s,
+                      std::string& result, std::string& warnings) {
+    std::istringstream in(text);
+    std::string line, wantHash;
+    std::vector<Command> cmds;
+    uint32_t endTick = 0;
+    std::map<uint32_t, uint64_t> frameHash;  // "F <tick> <hash>" lines
+    size_t lineNo = 0, skipped = 0;
+    char buf[512];
+    // Round 3: a command line this build cannot use (unknown type from a
+    // newer build, or malformed) is reported, not skipped silently.
+    auto skip = [&](const std::string& why) {
+        if (++skipped <= 5) {
+            std::snprintf(buf, sizeof buf, "warning: %s line %zu: %s; command skipped\n",
+                          label.c_str(), lineNo, why.c_str());
+            warnings += buf;
+        }
+    };
+    while (std::getline(in, line)) {
+        ++lineNo;
+        if (line.rfind("F ", 0) == 0) {
+            unsigned t;
+            unsigned long long h;
+            if (std::sscanf(line.c_str(), "F %u %llx", &t, &h) == 2) frameHash[t] = h;
+            continue;
+        }
+        if (line.rfind("meta ", 0) == 0) {
+            auto p = line.find(" seed=");
+            if (p != std::string::npos) s.seed = std::strtoull(line.c_str() + p + 6, nullptr, 10);
+            auto m = line.find(" map=");
+            if (m != std::string::npos) {
+                std::string name = line.substr(m + 5, line.find(' ', m + 5) - m - 5);
+                s.mapPath = "maps/" + name;
+            }
+        } else if (line.rfind("C ", 0) == 0) {
+            Command c;
+            unsigned tick, player, seq, type, target, kind;
+            int x, y, q;
+            std::vector<char> units(8192);
+            if (std::sscanf(line.c_str(), "C %u %u %u %u %8191s %d %d %u %u %d", &tick, &player,
+                            &seq, &type, units.data(), &x, &y, &target, &kind, &q) != 10) {
+                skip("malformed command");
+                continue;
+            }
+            if (type >= unsigned(NUM_CMD_TYPES)) {
+                skip("unknown command type " + std::to_string(type) + " (made by a newer build?)");
+                continue;
+            }
+            std::string cl = "cmd " + std::to_string(type) + " " + units.data() + " " +
+                             std::to_string(x) + " " + std::to_string(y) + " " +
+                             std::to_string(target) + " " + std::to_string(kind) + " " +
+                             std::to_string(q);
+            if (!parseLiveCmd(cl, c)) {
+                skip("bad command fields");
+                continue;
+            }
+            c.tick = tick;
+            c.player = uint8_t(player);
+            c.seq = seq;
+            cmds.push_back(c);
+        } else if (line.rfind("end ", 0) == 0) {
+            std::sscanf(line.c_str(), "end tick=%u", &endTick);
+            auto h = line.find("hash=");
+            if (h != std::string::npos) wantHash = line.substr(h + 5, 16);
+        }
+    }
+    World w;
+    std::string err;
+    if (!makeLiveWorld(s, w, err)) {
+        result = "error: " + err;
+        return false;
+    }
+    std::vector<BasicAi> ais;
+    for (int p = 2; p <= w.numPlayers(); ++p) ais.emplace_back(p, s.seed);
+    // Without an end line (match killed), check up to the last frame.
+    uint32_t last = endTick;
+    if (wantHash.empty() && !frameHash.empty()) last = frameHash.rbegin()->first;
+    size_t next = 0, checked = 0;
+    long firstBad = -1;
+    auto check = [&] {
+        auto it = frameHash.find(w.tick());
+        if (it == frameHash.end()) return;
+        ++checked;
+        if (it->second != w.hash() && firstBad < 0) firstBad = long(w.tick());
+    };
+    check();
+    while (w.tick() < last) {
+        while (next < cmds.size() && cmds[next].tick == w.tick()) w.submit(cmds[next++]);
+        for (auto& ai : ais)
+            for (auto& c : ai.think(w)) w.submit(c);
+        w.step();
+        check();
+    }
+    char got[17];
+    std::snprintf(got, sizeof got, "%016llx", (unsigned long long)w.hash());
+    if (skipped > 5) {
+        std::snprintf(buf, sizeof buf, "warning: %zu command lines skipped in all\n", skipped);
+        warnings += buf;
+    }
+    bool ok = firstBad < 0 && checked > 0 && (wantHash.empty() || wantHash == got);
+    std::string bad = firstBad >= 0 ? " first_mismatch_tick=" + std::to_string(firstBad) : "";
+    std::snprintf(buf, sizeof buf,
+                  "commands=%zu skipped=%zu frames_checked=%zu last_tick=%u end_hash=%s "
+                  "rerun_hash=%s%s %s",
+                  cmds.size(), skipped, checked, last,
+                  wantHash.empty() ? "(none: match was cut off)" : wantHash.c_str(), got,
+                  bad.c_str(), ok ? "MATCH" : "MISMATCH");
+    result = buf;
+    return ok;
+}
+
+void LiveMatch::block(const std::string& head, const std::string& body) {
+    std::string s = head + "\n" + body;
+    if (!s.empty() && s.back() != '\n') s += '\n';
+    s += "@.\n";
+    sink_(s);
+}
+
+bool LiveMatch::start(const LiveSetup& s, std::FILE* replay, Sink sink, std::string& err) {
+    s_ = s;
+    if (s_.every < 1) s_.every = 1;
+    sink_ = std::move(sink);
+    if (!makeLiveWorld(s_, w_, err)) return false;
+    std::string nerr;
+    if (!names_.load(s_.namesPath, nerr)) names_.names.clear();
+    mapName_ = s_.mapPath.substr(s_.mapPath.find_last_of('/') + 1);
+    rf_ = replay;
+    file_.begin(rf_, w_, mapName_, s_.seed, s_.every, &names_, "live");
+    block("@H", ReplayWriter::headerText(w_, mapName_, s_.seed, s_.every, &names_, "live"));
+    block("@K " + std::to_string(w_.tick()), stream_.frameText(w_, false));
+    ais_.clear();
+    for (int p = 2; p <= w_.numPlayers(); ++p) ais_.emplace_back(p, s_.seed);
+    return true;
+}
+
+void LiveMatch::input(const std::string& l) {
+    if (finished_) return;
+    if (l == "quit") quit_ = true;
+    else if (l == "full") wantKey_ = true;
+    else if (l == "go" || l == "pause") {
+        paused_ = l == "pause";
+        block(std::string("@P ") + (paused_ ? "1" : "0"), "");
+    } else {
+        Command c;
+        if (!parseLiveCmd(l, c)) {
+            std::fprintf(stderr, "rts_live: bad command line: %s\n", l.c_str());
+            return;
+        }
+        c.tick = w_.tick();
+        c.player = 1;
+        c.seq = seq_++;
+        file_.command(c);
+        w_.submit(c);
+    }
+}
+
+void LiveMatch::tick() {
+    if (finished_) return;
+    if (paused_) {
+        if (wantKey_) {
+            ReplayWriter fresh;
+            block("@K " + std::to_string(w_.tick()), fresh.frameText(w_, true));
+            wantKey_ = false;
+        }
+        return;
+    }
+    for (auto& ai : ais_)
+        for (auto& c : ai.think(w_)) w_.submit(c);
+    w_.step();
+    file_.afterStep(w_);
+    {
+        std::string ev;
+        char buf[128];
+        for (const Event& e : w_.events()) {
+            if (e.player != 1) continue;
+            std::snprintf(buf, sizeof buf, "%d %d %d %u %u %d %d %d %d\n", int(e.type),
+                          int(e.cmd), int(e.reason), e.unit, e.target, e.a, e.b, e.c, e.d);
+            ev += buf;
+        }
+        if (!ev.empty()) block("@V " + std::to_string(w_.tick() - 1), ev);
+    }
+    if (w_.tick() % TICKS_PER_SEC == 0 && rf_) std::fflush(rf_);  // a killed match keeps its replay
+    if (w_.tick() % uint32_t(s_.every) == 0 || w_.winner() >= 0) {
+        std::string tk = std::to_string(w_.tick());
+        if (wantKey_) {
+            ReplayWriter fresh;
+            block("@K " + tk, fresh.frameText(w_, true));
+            wantKey_ = false;
+        }
+        block("@D " + tk, stream_.frameText(w_, false));
+    }
+}
+
+std::string LiveMatch::finish() {
+    char end[96];
+    std::snprintf(end, sizeof end, "end tick=%u winner=%d hash=%016llx", w_.tick(), w_.winner(),
+                  (unsigned long long)w_.hash());
+    if (finished_) return end;
+    finished_ = true;
+    file_.end(w_);
+    block("@E", end);
+    return end;
+}
+
+}  // namespace rts
