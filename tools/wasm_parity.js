@@ -228,7 +228,7 @@ async function verify(mod, native, files, strict, tmp) {
 
 (async () => {
   const mod = await loadModule(arg('--wasm', 'build-wasm/rts.js'));
-  const native = arg('--native', 'build-dale/rts_live');
+  const native = arg('--native', 'build/rts_live');
   let ok;
   const tmp = arg('--tmp', require('os').tmpdir());
   const vi = process.argv.indexOf('--verify');

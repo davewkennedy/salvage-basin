@@ -21,6 +21,25 @@ function report(e) {
   postMessage({ type: 'error', message: (e && e.message) || String(e) });
 }
 
+// The engine did not start: say why in words a site owner can act on.
+// The usual cause is a server that will not serve rts.wasm (IIS answers
+// 404 for an unknown file type unless the game's web.config is there).
+function diagnose(e) {
+  var why = (e && e.message) || String(e);
+  fetch('rts.wasm', { cache: 'no-store' }).then(function (r) {
+    if (!r.ok) {
+      report(new Error('rts.wasm could not be downloaded (HTTP ' + r.status + '). ' +
+        'The server must serve .wasm files: keep the web.config that comes with the game.'));
+    } else {
+      var type = r.headers.get('content-type') || 'none';
+      report(new Error(why + (/application\/wasm/.test(type) ? '' :
+        ' (rts.wasm is served as ' + type + ', not application/wasm)')));
+    }
+  }, function () {
+    report(new Error('rts.wasm could not be downloaded (network error). ' + why));
+  });
+}
+
 try {
   importScripts('rts.js');
 } catch (e) {
@@ -58,7 +77,7 @@ if (typeof createRtsModule === 'function') {
     var q = queue;
     queue = [];
     q.forEach(handle);
-  }, report);
+  }, diagnose);
 } else {
   report(new Error('rts.js did not define createRtsModule'));
 }
