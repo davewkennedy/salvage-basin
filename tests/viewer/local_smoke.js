@@ -213,6 +213,11 @@ const newLines = async (n0, re) => (await evalJs(SENT)).slice(n0).filter((l) => 
     await click(bc.x, bc.y);  // must not throw (the file itself is not checked)
     await sleep(300);
 
+    // Leaving mid-match asks first (beforeunload is cancelled). New match
+    // below reloads the page; it would hang on the dialog if it asked too.
+    const asks = await evalJs(`(() => { const e = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(e); return e.defaultPrevented; })()`);
+    check(asks === true, 'leaving or reloading mid-match asks first (' + asks + ')');
+
     // New match: next seed, back to tick 0, playing.
     const seed0 = await evalJs('RTS_LOCAL.seed');
     const tBefore = (await evalJs(LATEST)).tick;
@@ -232,7 +237,15 @@ const newLines = async (n0, re) => (await evalJs(SENT)).slice(n0).filter((l) => 
     await shot('web-3-new-match.png');
 
     // The replays page: samples, file:// style replay mode.
-    await cdp('Page.navigate', { url: base + 'replays.html' });
+    // Leaving mid-match: the browser shows the leave dialog; accept it.
+    const nav = cdp('Page.navigate', { url: base + 'replays.html' });
+    let dialog = false;
+    for (let i = 0; i < 20 && !dialog; i++) {
+      await sleep(150);
+      dialog = await cdp('Page.handleJavaScriptDialog', { accept: true }).then(() => true, () => false);
+    }
+    check(dialog, 'a real navigation mid-match shows the leave dialog');
+    await nav;
     let rp = null;
     for (let i = 0; i < 60 && !rp; i++) {
       await sleep(250);

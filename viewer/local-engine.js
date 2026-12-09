@@ -213,6 +213,7 @@
       } else if (path === 'pause' || path === 'go') {
         toSim(path);
       } else if (path === 'new') {
+        newMatchReload = true;  // viewer.js reloads next: no leave warning
         seed += 1;
         api.seed = seed;
         try { sessionStorage.setItem(SEED_KEY, String(seed)); } catch (e) { /* no storage */ }
@@ -249,6 +250,16 @@
       setTimeout(function () { URL.revokeObjectURL(a.href); }, 10000);
     });
   }
+
+  // The match lives in this page, so leaving or reloading ends it. Ask
+  // first while a match is running (not after it ends, and not for the
+  // reload that New match does). Browsers show their own wording.
+  var newMatchReload = false;
+  window.addEventListener('beforeunload', function (e) {
+    if (newMatchReload || !game || !game.started || game.ended) return;
+    e.preventDefault();
+    e.returnValue = '';
+  });
 
   // Extra top-bar items, after viewer.js has added its own.
   document.addEventListener('DOMContentLoaded', function () {
