@@ -1,0 +1,670 @@
+SOFTWARE REQUIREMENTS SPECIFICATION (DRAFT)
+Real-Time Strategy Game (working title: "RTS"; name TBD)
+==============================================================================
+Document:  docs/SRS-draft.txt
+Status:    DRAFT for David's review. Not approved.
+Author:    Dale (AI helper), for Hank (lead), overnight 2026-12-06.
+
+
+REVISION HISTORY
+------------------------------------------------------------------------------
+Rev   Date        Author  Description
+----  ----------  ------  ---------------------------------------------------
+0.1   2026-12-06  Dale    First draft. Phase 1 in detail, phases 2-5 as
+                          headlines.
+0.2   2026-12-07  Dale    Setting chosen: Salvage Basin (O-1 closed).
+                          Requirements stay key-based; display names in
+                          data/names-salvage-basin.txt (placeholders).
+
+
+APPROVAL (unsigned)
+------------------------------------------------------------------------------
+Role                 Name             Signature            Date
+-------------------  ---------------  -------------------  ----------
+Product owner        David Kennedy    ___________________  __________
+Technical lead       Hank             ___________________  __________
+
+
+1. INTRODUCTION
+------------------------------------------------------------------------------
+1.1 Purpose
+This document states WHAT the game's software must do, not how. Each
+requirement is a single "shall" that can be tested. Design choices live
+in docs/SDD-draft.txt.
+
+1.2 Scope
+The product is an ORIGINAL real-time strategy (RTS) game in the spirit of
+the genre: gathering, workers, ages, build orders, counter units, walls,
+fog of war and random maps. The setting is Salvage Basin (David,
+2026-12-07; docs/SETTING-OPTIONS.txt option 4), a post-collapse desert
+with its own original place name (not yet chosen).
+Requirements still name kinds by neutral data keys; display names live
+in data/names-salvage-basin.txt and are placeholders.
+
+Delivery is in phases (from ideas/rts-game.txt, "Suggested order"):
+  Phase 1  Core engine: a skirmish on a hand-made map against a basic AI.
+  Phase 2  Scenario and trigger system.
+  Phase 3  Campaign mission 1 (first real milestone).
+  Phase 4  Random maps, then more missions.
+  Phase 5  Multiplayer (lockstep), much later.
+Phase 1 is specified in detail (section 3). Phases 2-5 are headlines
+(section 4) so that phase 1 does not paint them into a corner.
+
+1.3 Definitions
+  Tick        One fixed step of the game simulation.
+  Simulation  The game rules and state, with no display ("sim").
+  View        Anything that draws the sim or takes player input.
+  Entity      Any unit, building or resource node in the sim.
+  Unit        A mobile entity (for example a worker or a combat unit).
+  Worker      A unit kind that can gather and construct.
+  Node        A resource entity that workers gather from.
+  Drop-off    A building kind that accepts gathered resources.
+  Command     A player (or AI) order applied by the sim at a given tick.
+  State hash  A fixed-size digest of the whole sim state at a tick.
+  Fog of war  Hiding of map areas a player cannot currently see.
+  Lockstep    Multiplayer method where every peer runs the same sim on
+              the same commands and only commands cross the network.
+
+1.4 References
+  R1  IDEAS.txt, entry #6 (David, 2026-11-30).
+  R2  ideas/rts-game.txt (David and Hank, 2026-11-30).
+  R3  Overnight job brief from Hank to Dale, 2026-12-06 ("brief").
+  R4  docs/SDD-draft.txt, docs/SETTING-OPTIONS.txt.
+
+1.5 Requirement format
+Each requirement has:
+  ID         SRS-<area>-<nnn>. IDs are never reused.
+  Text       One "shall".
+  Rationale  Why it exists.
+  Source     R1, R2, R3, or "assumption" (Dale's proposal; David to
+             confirm).
+  Priority   P1 = must for the phase, P2 = should, P3 = could.
+  Verify     T = automated test, I = inspection, D = demonstration.
+
+
+2. OVERALL DESCRIPTION
+------------------------------------------------------------------------------
+2.1 Product perspective
+A desktop game first (C++ with a Qt view), with a web port later, built
+the way Garden Guard was: the game logic runs with no screen, so it can
+be tested headless and driven by an AI. (R2, "Stack" and "Roots".)
+
+2.2 Users
+  Player       Plays skirmishes and, later, campaign missions.
+  Designer     Edits data files and hand-made maps (David and the team).
+  Tester/CI    Runs the sim headless with scripted commands.
+
+2.3 Constraints
+  CON-1  Original content only: no name, civilization, unit, art, music,
+         or map from Age of Empires or any other existing game. (R1, R2)
+  CON-2  Language C++ (17 or later); build with CMake; the view uses Qt.
+         (R2, R3)
+  CON-3  Determinism is designed in from day one so lockstep multiplayer
+         stays possible. (R1, R2)
+  CON-4  Setting: Salvage Basin (decided 2026-12-07). Requirements and
+         engine stay key-based; names are data. (R3)
+
+2.4 Assumptions
+  A-1  Phase 1 is single-player only (one human, one or more AIs).
+  A-2  Phase 1 maps are at most 256 x 256 tiles.
+  A-3  Phase 1 supports up to 8 players in the sim, 2 in the UI.
+  A-4  Phase 1 has no ages/tech tree beyond what the data files allow;
+       ages are a phase 1 P2 item (SRS-ECO-008).
+
+
+3. PHASE 1 REQUIREMENTS (core engine and skirmish)
+------------------------------------------------------------------------------
+
+3.1 Simulation and determinism  (area SIM)
+
+SRS-SIM-001  The simulation shall advance only in whole ticks at a fixed
+             rate of 20 ticks per simulated second.
+  Rationale: Fixed steps make results independent of frame rate and are
+             required for lockstep.
+  Source: R1/R2 (determinism); rate is an assumption.
+  Priority: P1   Verify: T
+
+SRS-SIM-002  The simulation shall run with no display, window, or GUI
+             library linked.
+  Rationale: Headless tests, AI self-play and servers (Garden Guard
+             precedent).
+  Source: R2 ("Roots"), R3.   Priority: P1   Verify: I, T
+
+SRS-SIM-003  Given the same map, data files, seed and command list, the
+             simulation shall produce an identical state hash at every
+             tick on every run.
+  Rationale: Lockstep and replays depend on it.
+  Source: R1, R2, R3.   Priority: P1   Verify: T
+
+SRS-SIM-004  The simulation shall produce identical state hashes for the
+             same inputs when built by different supported compilers and
+             optimization levels on x86-64.
+  Rationale: Peers in a match will not all use the same build.
+  Source: R2 (lockstep); assumption (scope of "supported").
+  Priority: P2   Verify: T
+
+SRS-SIM-005  The simulation shall compute a state hash after every tick
+             and make it available to the caller.
+  Rationale: Desync detection in multiplayer and determinism tests.
+  Source: R3.   Priority: P1   Verify: T
+
+SRS-SIM-006  All randomness in the simulation shall come from a random
+             number generator seeded by the match seed.
+  Rationale: Unseeded randomness breaks determinism.
+  Source: R3.   Priority: P1   Verify: T, I
+
+SRS-SIM-007  The simulation shall change its state only in response to
+             tick advancement and commands applied at a tick.
+  Rationale: One input channel means lockstep only has to share commands.
+  Source: R2 (lockstep).   Priority: P1   Verify: I, T
+
+SRS-SIM-008  The simulation shall be able to save its complete state and
+             restore it so that the restored run matches the original
+             state hash at every later tick.
+  Rationale: Save games, mission retries, desync debugging.
+  Source: assumption.   Priority: P2   Verify: T
+
+3.2 Map  (area MAP)
+
+SRS-MAP-001  The game shall load a hand-made map from a plain-text file
+             that defines size, terrain per tile, start positions and
+             initial entities.
+  Rationale: Phase 1 is played on a hand-made map; text is diffable.
+  Source: R2 (plan step 1); format is an assumption.
+  Priority: P1   Verify: T
+
+SRS-MAP-002  The map loader shall reject a malformed map file with an
+             error message naming the line and the problem.
+  Rationale: Designers edit maps by hand.
+  Source: assumption.   Priority: P1   Verify: T
+
+SRS-MAP-003  The map shall support at least the terrain classes "open",
+             "blocked" (impassable to all units) and "water" (impassable
+             to land units).
+  Rationale: Obstacles and chokepoints are core to RTS play.
+  Source: R1 ("terrain"); classes are an assumption.
+  Priority: P1   Verify: T
+
+SRS-MAP-004  The game shall support maps of any size from 32 x 32 up to
+             at least 256 x 256 tiles.
+  Rationale: Garden Guard's "big maps"; perf budget is sized for this.
+  Source: R2 ("Roots"); sizes are an assumption.
+  Priority: P1   Verify: T
+
+3.3 Entities and data  (area DAT)
+
+SRS-DAT-001  Every unit, building and resource-node kind shall be defined
+             in data files, not in program code.
+  Rationale: The setting is undecided; designers balance without builds.
+  Source: R3.   Priority: P1   Verify: I, T
+
+SRS-DAT-002  A kind definition shall at least include: hit points, sight
+             radius, size, cost, build or train time, and (where
+             relevant) speed, attack, range, armor, carry capacity and
+             gather rate.
+  Rationale: Minimum stats for economy, combat and fog.
+  Source: assumption.   Priority: P1   Verify: T
+
+SRS-DAT-003  The data loader shall reject a kind definition with a
+             missing required field or an out-of-range value, naming
+             the file, line and field.
+  Rationale: Bad data must fail loudly, not desync later.
+  Source: assumption.   Priority: P1   Verify: T
+
+SRS-DAT-004  Each entity shall have an identifier that is unique within
+             a match and is never reused in that match.
+  Rationale: Commands refer to entities by ID across the network.
+  Source: R2 (lockstep).   Priority: P1   Verify: T
+
+3.4 Movement, pathfinding and collision  (area MOV)
+
+SRS-MOV-001  A unit ordered to a reachable location shall arrive within
+             one tile of it without passing through blocked or water
+             tiles.
+  Rationale: Basic movement.
+  Source: R1 (pathfinding).   Priority: P1   Verify: T
+
+SRS-MOV-002  A unit ordered to an unreachable location shall move to the
+             reachable tile nearest to it and stop.
+  Rationale: Players click on cliffs and into lakes; units must not
+             freeze or wander.
+  Source: assumption (genre convention).   Priority: P1   Verify: T
+
+SRS-MOV-003  A unit shall never occupy a tile that is blocked for its
+             movement class at the end of a tick.
+  Rationale: No units inside walls, buildings or water.
+  Source: R1.   Priority: P1   Verify: T
+
+SRS-MOV-004  Units shall not end a tick overlapping each other by more
+             than a data-defined fraction of their radius, except while
+             passing through a gap no wider than one unit, and except a
+             player's workers that are both gathering or returning
+             (they pass through each other; round 3).
+  Rationale: Hundreds of units must not stack into a single point.
+  Source: R1 ("collisions for hundreds of units").
+  Priority: P1   Verify: T
+
+SRS-MOV-005  The game shall move a group of at least 300 units, each
+             with its own pathing, on a 128 x 128 map with obstacles at
+             no less than 200 ticks per wall-clock second on the
+             reference PC.
+  Rationale: 10x real time leaves room for AI, fog and rendering.
+  Source: R1 (hundreds of units); numbers are an assumption.
+  Priority: P1   Verify: T (perf smoke test)
+
+SRS-MOV-006  When a group is ordered to one location, its units shall
+             arrive spread around that location rather than all aiming
+             at a single point.
+  Rationale: Avoids endless pushing at the goal.
+  Source: assumption.   Priority: P2   Verify: T
+
+SRS-MOV-007  Units moving as a group shall support formations (line,
+             box, staggered) chosen by the player.
+  Rationale: Genre feature named in the hard parts list.
+  Source: R2 ("formations").   Priority: P3   Verify: T
+
+SRS-MOV-008  A path shall be re-planned when the tiles it uses become
+             blocked (for example by a new building or wall).
+  Rationale: Walls are a core mechanic.
+  Source: R1 ("walls").   Priority: P1   Verify: T
+
+SRS-MOV-009  A unit shall not be held still by other units for the rest
+             of a match: a moving unit shall steer around a unit in its
+             way, and a unit that makes no progress for 10 seconds shall
+             act on it. If its target can still be reached, it shall
+             wait briefly and try again; near a building or node, from
+             another side of it (a gatherer first tries another node
+             of the same kind). It shall give up its order only when
+             the target is cut off, or no side of it can be stood on,
+             and shall report which of the two it was. A unit on its
+             way shall not be held up by teammates standing at work.
+  Rationale: Two workers nose to nose froze for the rest of the match,
+             silently (Peggy's round-2 review, N1). Giving up on any
+             10-second jam then made the back of an attacking crowd
+             quit, blaming "no path" (round 3, R3-N1). Waiting instead
+             left a soldier standing for minutes behind workers at a
+             node (round 4, R4-N1).
+  Source: review finding.   Priority: P1   Verify: T
+
+3.5 Commands  (area CMD)
+
+SRS-CMD-001  Every player and AI action that changes the simulation
+             shall be expressed as a command with an issuing player, a
+             target tick and its parameters.
+  Rationale: Lockstep, replays and headless scripting.
+  Source: R2 (lockstep), R3.   Priority: P1   Verify: I, T
+
+SRS-CMD-002  Commands for the same tick shall be applied in an order
+             that depends only on the commands themselves, not on
+             arrival order.
+  Rationale: Peers receive commands in different orders.
+  Source: R2 (lockstep).   Priority: P1   Verify: T
+
+SRS-CMD-003  The simulation shall ignore a command that refers to an
+             entity the issuing player does not own, or to an entity
+             that no longer exists, and count it as rejected.
+  Rationale: Stale clicks and cheating attempts must be harmless.
+  Source: assumption.   Priority: P1   Verify: T
+
+SRS-CMD-004  The simulation shall support at least these commands: move,
+             stop, gather, attack, construct, and train.
+  Rationale: Minimum for a skirmish.
+  Source: R1, R2.   Priority: P1   Verify: T
+
+SRS-CMD-005  Move, gather, attack and construct commands shall accept a
+             "queue" flag that appends the order after the unit's
+             current orders instead of replacing them.
+  Rationale: Shift-queueing; build orders.
+  Source: R1 ("build orders"); assumption.   Priority: P2   Verify: T
+
+SRS-CMD-006  The game shall be able to record the command list of a
+             match and replay it to the identical final state hash.
+  Rationale: Replays, bug reports, regression tests.
+  Source: assumption.   Priority: P2   Verify: T
+
+3.6 Economy  (area ECO)
+
+SRS-ECO-001  The game shall support at least four resource kinds, each
+             defined in data.
+  Rationale: Genre convention; kinds depend on the setting.
+  Source: R1 ("gathering"); count is an assumption.
+  Priority: P1   Verify: T
+
+SRS-ECO-002  A worker ordered to gather from a node shall repeatedly
+             gather up to its carry capacity, deliver to the nearest
+             drop-off its owner owns that accepts that kind, and return
+             to the node, until ordered otherwise.
+  Rationale: The core gathering loop.
+  Source: R1, R3.   Priority: P1   Verify: T
+
+SRS-ECO-003  Delivered resources shall be added to the owning player's
+             stockpile in the tick of delivery and never otherwise.
+  Rationale: Clear, testable economy.
+  Source: assumption.   Priority: P1   Verify: T
+
+SRS-ECO-004  A node shall be removed from the map when its remaining
+             amount reaches zero.
+  Rationale: Resources run out; maps change over a match.
+  Source: assumption (genre).   Priority: P1   Verify: T
+
+SRS-ECO-005  When its node is exhausted, a gathering worker shall move to
+             the nearest node of the same kind within a data-defined
+             search radius, or go idle if there is none.
+  Rationale: Avoids micromanagement of every worker.
+  Source: assumption.   Priority: P2   Verify: T
+
+SRS-ECO-006  A player shall not be able to spend more of any resource
+             than its stockpile holds.
+  Rationale: Basic economy rule.
+  Source: assumption.   Priority: P1   Verify: T
+
+SRS-ECO-007  The game shall enforce a population limit per player, raised
+             by buildings defined in data, up to a data-defined maximum.
+  Rationale: Genre convention; bounds unit counts for performance.
+  Source: assumption.   Priority: P2   Verify: T
+
+SRS-ECO-008  The game shall support "ages": player-wide advancements
+             that cost resources and time and unlock kinds defined in
+             data.
+  Rationale: Named genre mechanic.
+  Source: R1 ("ages").   Priority: P2   Verify: T
+
+3.7 Construction and training  (area BLD)
+
+SRS-BLD-001  A player shall be able to place a building only on tiles
+             that are open, unoccupied by other buildings or nodes, and
+             explored by that player.
+  Rationale: No building in the dark or on cliffs.
+  Source: assumption.   Priority: P1   Verify: T
+
+SRS-BLD-002  A placed building shall start as an unfinished foundation
+             and become complete only after workers have spent its
+             build time constructing it.
+  Rationale: Genre build model; more workers build faster.
+  Source: R1.   Priority: P1   Verify: T
+
+SRS-BLD-003  A building shall train a unit kind it lists in data,
+             charging the cost when the unit is queued and producing the
+             unit after the train time.
+  Rationale: Core production loop.
+  Source: R1.   Priority: P1   Verify: T
+
+SRS-BLD-004  A building shall hold a training queue of at least five
+             entries, and cancelling an entry shall refund its cost.
+  Rationale: Genre convention.
+  Source: assumption.   Priority: P2   Verify: T
+
+SRS-BLD-005  A newly trained unit shall appear on an open tile next to
+             its building and then move to the building's rally point
+             if one is set.
+  Rationale: Units must never spawn inside walls.
+  Source: assumption.   Priority: P1 (spawn) / P2 (rally)   Verify: T
+
+SRS-BLD-007  A player shall be able to order workers to resume or help
+             construction of any of their unfinished foundations.
+  Rationale: Builders get killed or reassigned; foundations must not be
+             stranded.
+  Source: assumption (found while building the AI).
+  Priority: P1   Verify: T
+
+SRS-BLD-006  The game shall support wall segments that block movement
+             and can be destroyed.
+  Rationale: Named genre mechanic.
+  Source: R1 ("walls").   Priority: P2   Verify: T
+
+3.8 Combat  (area CBT)
+
+SRS-CBT-001  A unit ordered to attack an entity shall move into its
+             attack range and deal damage at its data-defined rate until
+             the target is destroyed or the order changes.
+  Rationale: Core combat.
+  Source: R1.   Priority: P1   Verify: T
+
+SRS-CBT-002  Damage shall be computed from attack, armor and a
+             data-defined bonus table between attacker class and target
+             class.
+  Rationale: Counter units are a named genre mechanic.
+  Source: R1 ("counter units").   Priority: P1   Verify: T
+
+SRS-CBT-003  An entity whose hit points reach zero shall be removed from
+             the simulation in the same tick.
+  Rationale: Clear, deterministic death.
+  Source: assumption.   Priority: P1   Verify: T
+
+SRS-CBT-004  An idle combat unit shall attack an enemy that enters its
+             sight radius, unless it can neither reach that enemy nor
+             hit it from where it stands, or gave up attacking it in the
+             last 30 seconds.
+  Rationale: Units should defend themselves. (The exceptions, round 3:
+             a unit looped "attack, give up, attack" on an enemy it
+             could not reach; Peggy N3.)
+  Source: assumption (genre).   Priority: P2   Verify: T
+
+SRS-CBT-005  Ranged attacks shall be able to miss based on a data-
+             defined accuracy, using the seeded random number generator.
+  Rationale: Genre feel; exercises seeded RNG.
+  Source: assumption.   Priority: P3   Verify: T
+
+3.9 Fog of war  (area FOW)
+
+SRS-FOW-001  For each player, every tile shall be in exactly one of
+             three states: unexplored, explored-not-visible, or visible.
+  Rationale: Standard fog of war.
+  Source: R1 ("fog of war").   Priority: P1   Verify: T
+
+SRS-FOW-002  A tile shall be visible to a player in a tick if and only if
+             it lies within the sight radius of at least one living
+             entity that player owns (or an ally owns, when alliances
+             exist).
+  Rationale: Defines line of sight.
+  Source: R1.   Priority: P1   Verify: T
+
+SRS-FOW-003  A tile that has once been visible to a player shall never
+             return to unexplored for that player.
+  Rationale: Explored terrain stays on the map.
+  Source: assumption (genre).   Priority: P1   Verify: T
+
+SRS-FOW-004  The view shall not reveal enemy units on tiles that are not
+             visible to the viewing player, in the map or in messages;
+             and no order the game gives on its own (such as a gatherer
+             switching nodes) shall send a unit to a resource node its
+             player has not explored.
+  Rationale: Fog is meaningless if the view leaks it.
+  Source: R1.   Priority: P1   Verify: T, D
+
+SRS-FOW-005  The AI shall decide using only what its player can see or
+             has seen, unless a difficulty level explicitly allows
+             cheating.
+  Rationale: Fair AI; honest difficulty levels.
+  Source: R1 (AI); assumption (no-cheat default).
+  Priority: P2   Verify: T, I
+
+SRS-FOW-006  Line of sight shall be blocked by terrain marked as sight-
+             blocking in data.
+  Rationale: Forests and cliffs as tactical cover.
+  Source: assumption.   Priority: P3   Verify: T
+
+3.10 Victory and defeat  (area WIN)
+
+SRS-WIN-001  A player shall be defeated when they own no units and no
+             buildings.
+  Rationale: Simple, standard conquest rule for phase 1.
+  Source: assumption.   Priority: P1   Verify: T
+
+SRS-WIN-002  The match shall end with a winner when exactly one player
+             (or one alliance) remains undefeated.
+  Rationale: Skirmish needs an end.
+  Source: assumption.   Priority: P1   Verify: T
+
+SRS-WIN-003  A player shall be able to concede by a command; they are
+             then defeated at once.
+  Rationale: A player who cannot recover should not have to wait for
+             the time limit (Peggy's round-2 review, N6).
+  Source: review finding.   Priority: P2   Verify: T
+
+SRS-WIN-004  In live play the view shall tell the player when they
+             cannot recover (no combat units, and either no workers and
+             no way to train one, or nowhere to deliver resources and no
+             way to pay for a drop-off) and offer to concede or start a
+             new match.
+  Rationale: As SRS-WIN-003; the match otherwise runs on silently.
+  Source: review finding.   Priority: P2   Verify: T (viewer smoke)
+
+SRS-WIN-005  In live play the view shall let the player concede at any
+             time, after a confirmation.
+  Rationale: Once the "cannot recover" message was dismissed there was
+             no way to concede (round 3, R3-N2).
+  Source: review finding.   Priority: P3   Verify: T (viewer smoke)
+
+3.11 Basic AI  (area AI)
+
+SRS-AI-001   The AI shall act only by issuing commands through the same
+             command channel as a human player.
+  Rationale: AI must work unchanged in lockstep and replays.
+  Source: R2 (lockstep), R3.   Priority: P1   Verify: I, T
+
+SRS-AI-002   The basic AI shall train workers, gather at least two
+             resource kinds, construct at least one production building,
+             train combat units and attack the enemy.
+  Rationale: Phase 1 is "a skirmish against a basic AI".
+  Source: R2 (plan step 1).   Priority: P1   Verify: T
+
+SRS-AI-003   Given the same seed, the AI shall issue the same commands.
+  Rationale: Determinism includes the AI.
+  Source: R2.   Priority: P1   Verify: T
+
+SRS-AI-004   The AI shall offer at least three difficulty levels.
+  Rationale: Named in the hard parts list.
+  Source: R1, R2.   Priority: P2 (phase 1) / P1 (phase 3)   Verify: T
+
+SRS-AI-005   Two AIs playing each other headless shall finish a match
+             with a winner within 60 simulated minutes on the phase 1
+             test map in at least 9 of 10 seeds.
+  Rationale: Proves the AI actually plays and the economy works.
+  Source: assumption.   Priority: P2   Verify: T
+
+SRS-AI-006   On a map with mirror-symmetric starts, each of two
+             identical AIs shall win between 40% and 60% of the
+             decisive matches over 20 seeds.
+  Rationale: Player slot or map side must not decide the game; tie-
+             breaks that always favour one direction or low IDs are
+             real bugs for fairness and later for multiplayer.
+  Source: assumption (found by self-play, 2026-12-06).
+  Priority: P2   Verify: T (tools/selfplay.sh)
+
+3.12 Headless tools  (area TOOL)
+
+SRS-TOOL-001 The project shall include a command-line program that runs
+             a match headless from a map, data, seed and command script,
+             and prints a summary with the final tick and state hash.
+  Rationale: Scripted testing and CI; AI self-play.
+  Source: R3.   Priority: P2   Verify: T
+
+SRS-TOOL-002 The automated test suite shall run without a display and
+             report pass or fail for each test.
+  Rationale: Team test discipline (Garden Guard precedent).
+  Source: R2 ("same test discipline").   Priority: P1   Verify: D
+
+3.13 View and input (phase 1, after the core)  (area UI)
+
+These are headlines for the Qt view; detailed UI requirements come in a
+later revision once the setting and art plan are chosen.
+
+SRS-UI-001   The view shall let the player select units by click, box
+             and double-click-to-select-all-of-a-kind on screen.
+  Source: R2 ("Roots": Garden Guard input model).   Priority: P1   Verify: D
+
+SRS-UI-002   The view shall support control groups bound to number keys.
+  Source: R2 ("Roots").   Priority: P1   Verify: D
+
+SRS-UI-003   The view shall support zoom and pan with mouse and with
+             touch.
+  Source: R2 ("Roots").   Priority: P1 (mouse) / P2 (touch)   Verify: D
+
+SRS-UI-004   The view shall show the player's resources, population and
+             idle worker count at all times. When population is full,
+             it shall say what adds room, or what is missing to add it.
+  Source: assumption; round-3 review (R3-N6).   Priority: P1   Verify: D
+
+SRS-UI-006   In live play the view shall warn the player when their
+             buildings or units take damage, at most once per 20 seconds
+             of game time.
+  Rationale: The base was razed with no warning (round 3, R3-N3).
+  Source: review finding.   Priority: P2   Verify: T (viewer smoke)
+
+SRS-UI-005   The view shall render without changing the simulation's
+             state hash sequence.
+  Rationale: Rendering must never feed back into game rules.
+  Source: R2.   Priority: P1   Verify: T
+
+3.14 Originality  (area IP)
+
+SRS-IP-001   No shipped name, text, image, sound, music, or map shall be
+             copied or derived from Age of Empires or any other existing
+             game.
+  Rationale: Portfolio piece; legal safety.
+  Source: R1, R2.   Priority: P1   Verify: I
+
+
+4. LATER PHASES (headline level)
+------------------------------------------------------------------------------
+4.1 Phase 2: scenarios and triggers  (area SCN)
+SRS-SCN-001  The game shall load scenarios that define a map, players,
+             starting entities, starting resources and triggers.
+SRS-SCN-002  Triggers shall combine conditions (time, area entered,
+             entity destroyed, resource total, custom flag) with effects
+             (message, spawn, grant, objective change, victory, defeat).
+SRS-SCN-003  Trigger evaluation shall be part of the deterministic
+             simulation (same state hash rules as phase 1).
+SRS-SCN-004  The game shall show objectives and their status to the
+             player.
+Source: R1, R2 (plan step 2). Priority: P1 for phase 2.
+
+4.2 Phase 3: campaign mission 1  (area CMP)
+SRS-CMP-001  The game shall include one complete campaign mission with
+             an intro, objectives, at least one scripted event and a
+             win and loss outcome.
+SRS-CMP-002  The campaign shall remember which missions the player has
+             completed.
+SRS-CMP-003  The campaign shall carry chosen state between missions
+             (Garden Guard precedent: "lives carried over").
+Source: R1, R2 (plan step 3; "10-map campaign with lives carried over").
+Priority: P1 for phase 3 (CMP-003 P2).
+
+4.3 Phase 4: random maps  (area RMG)
+SRS-RMG-001  The game shall generate a playable map from a seed and a
+             map-type setting.
+SRS-RMG-002  Every player's start shall have resources within a data-
+             defined tolerance of every other player's.
+SRS-RMG-003  Every start position shall have a land path to every other
+             start position (no one boxed in) unless the map type is
+             water-based by design.
+SRS-RMG-004  The same seed and settings shall always produce the same map.
+Source: R1, R2 ("fair random map generator"). Priority: P1 for phase 4.
+
+4.4 Phase 5: multiplayer  (area NET)
+SRS-NET-001  Two to eight players shall be able to play one match over a
+             network by exchanging only commands (lockstep).
+SRS-NET-002  The game shall detect a desync by comparing state hashes and
+             report it to all players.
+SRS-NET-003  The game shall stay playable at up to 200 ms round-trip
+             latency.
+Source: R1, R2 ("Multiplayer, much later"). Priority: P1 for phase 5.
+
+4.5 Also later (no phase yet)
+Web port (R2 "Stack"), tech tree and balance tools (R1), art pipeline
+(R2: "the biggest bottleneck"), naval play if the setting calls for it.
+
+
+5. OPEN ITEMS FOR DAVID
+------------------------------------------------------------------------------
+O-1  CLOSED 2026-12-07: Salvage Basin. Still open under it: the
+     basin's place name, and approval of the placeholder names.
+O-2  Tick rate 20/s (SRS-SIM-001): OK, or prefer 10/s like many classic
+     RTS games with interpolated rendering?
+O-3  Victory rule (SRS-WIN-001): conquest only for phase 1, or also a
+     alternate win such as holding a map location for a set time? (Any
+     such mechanic needs its own original form.)
+O-4  Top-down vs isometric (R2 open question). Does not affect the sim.
+O-5  Population cap default and maximum (SRS-ECO-007).
+O-6  Ages in phase 1 (SRS-ECO-008 is P2) or deferred to phase 3?

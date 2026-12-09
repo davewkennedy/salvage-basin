@@ -1,0 +1,119 @@
+/* Salvage Basin viewer: plain CSS, desert palette. */
+:root {
+  --bg: #2a2119;
+  --panel: #3a2e23;
+  --ink: #f1e6d2;
+  --muted: #c2b096;
+  --accent: #e0a458;
+  --p1: #c8553d;
+  --p2: #3f7cac;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  background: var(--bg); color: var(--ink);
+  font: 13px/1.35 "Segoe UI", Tahoma, Verdana, sans-serif;
+  display: flex; flex-direction: column;
+}
+header, footer {
+  display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+  padding: 6px 10px; background: var(--panel);
+}
+.title { font-weight: 600; color: var(--accent); font-size: 15px; }
+.title small { color: var(--muted); font-weight: 400; font-size: 11px; }
+.file { cursor: pointer; border: 1px solid var(--muted); padding: 2px 8px; border-radius: 3px; }
+.file input { display: none; }
+main { flex: 1; display: flex; min-height: 0; }
+#stage { flex: 1; position: relative; min-width: 0; overflow: hidden; }
+#map { display: block; width: 100%; height: 100%; cursor: crosshair; }
+#msg {
+  position: absolute; left: 50%; top: 40%; transform: translate(-50%, -50%);
+  background: rgba(0, 0, 0, .7); padding: 12px 18px; border-radius: 6px; max-width: 80%;
+}
+#goal {
+  position: absolute; left: 50%; top: 18px; transform: translateX(-50%);
+  background: rgba(20, 12, 8, .88); border: 1px solid var(--accent);
+  padding: 10px 18px; border-radius: 6px; text-align: center;
+  font-size: 15px; max-width: 80%; transition: opacity .6s; pointer-events: none;
+}
+#goal b { color: var(--accent); font-size: 17px; }
+#stuck {
+  position: absolute; left: 50%; top: 30%; transform: translateX(-50%);
+  background: rgba(20, 12, 8, .94); border: 1px solid #ff8a6a;
+  padding: 12px 18px; border-radius: 6px; text-align: center;
+  font-size: 15px; max-width: 70%; z-index: 5;
+}
+#stuck-text { margin-bottom: 10px; }
+#stuck-text b { color: #ff8a6a; font-size: 17px; }
+.popfull { color: #ff8a6a; }
+#goal.fade { opacity: 0; }
+/* Round 3 (Peggy N7): the minimap lives in the side panel, so it never
+   covers a corner of the map; the map is centred in it. */
+#mini-box { margin: 4px 0 6px; }
+#minimap {
+  display: block; width: 100%; height: 110px;
+  border: 1px solid var(--muted); background: #140f0b; cursor: pointer;
+}
+#zoom-box { position: absolute; right: 8px; top: 8px; display: flex; flex-direction: column; gap: 3px; }
+#zoom-box button { width: 28px; height: 26px; padding: 0; font-size: 16px; line-height: 1; }
+#tip {
+  position: absolute; pointer-events: none; z-index: 5;
+  background: rgba(20, 12, 8, .9); border: 1px solid var(--muted);
+  padding: 3px 8px; border-radius: 3px; font-size: 12px; white-space: nowrap;
+}
+#tip .kv { margin-left: 4px; }
+#legend-body .row { display: flex; align-items: center; gap: 6px; margin: 1px 0; }
+#legend-body img { width: 18px; height: 18px; }
+#legend-body .sw { display: inline-block; width: 14px; height: 14px; border-radius: 50%; margin: 0 4px; border: 1px solid #000; }
+#toasts {
+  position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%);
+  display: flex; flex-direction: column; align-items: center; gap: 4px;
+  pointer-events: none; max-width: 90%;
+}
+.toast {
+  background: rgba(20, 12, 8, .85); border: 1px solid #ff8a6a; color: #ffe2d6;
+  padding: 5px 12px; border-radius: 4px; font-size: 14px; transition: opacity .4s;
+}
+.toast.info { border-color: var(--accent); color: var(--ink); }
+.toast.fade { opacity: 0; }
+.toast.alert { border-color: #e05a4a; color: #ffd2c8; font-weight: bold; }
+.cost { display: block; font-size: 11px; color: var(--muted); }
+kbd {
+  display: inline-block; min-width: 15px; padding: 0 3px; margin-right: 5px;
+  border: 1px solid var(--muted); border-radius: 3px; font: 11px/14px Consolas, monospace;
+  text-align: center; color: var(--accent); background: rgba(0, 0, 0, .25);
+}
+#groups { color: var(--muted); font-size: 12px; }
+#groups b { color: var(--ink); }
+button.short .cost { color: #ff9a85; }
+button.short { opacity: .8; }
+#side {
+  width: 270px; overflow-y: auto; background: var(--panel);
+  border-left: 1px solid #000; padding: 6px 10px;
+}
+#side h3 { margin: 10px 0 4px; font-size: 13px; color: var(--accent); }
+.pl { margin: 6px 0 8px; padding: 4px 6px; border-left: 4px solid; background: rgba(0, 0, 0, .15); }
+.pl.p1 { border-color: var(--p1); }
+.pl.p2 { border-color: var(--p2); }
+.pl .name { font-weight: 600; }
+.pl .defeated { color: #ff8a7a; font-weight: 600; }
+.res { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; }
+.kv { color: var(--muted); }
+#info-body table { border-collapse: collapse; width: 100%; }
+#info-body td { padding: 1px 4px 1px 0; vertical-align: top; }
+#info-body td:first-child { color: var(--muted); white-space: nowrap; }
+#build-buttons button, #info-body button { margin: 2px 4px 2px 0; text-align: left; }
+#build-hint { color: var(--muted); font-size: 12px; margin-top: 4px; }
+#help-box { margin-top: 10px; }
+#help-box summary { cursor: pointer; color: var(--accent); font-size: 13px; font-weight: 600; }
+#help { color: var(--muted); font-size: 12px; margin-top: 4px; }
+#scrub { flex: 1; min-width: 200px; }
+#clock { font-variant-numeric: tabular-nums; min-width: 92px; }
+button, select {
+  background: #4b3c2e; color: var(--ink); border: 1px solid var(--muted);
+  border-radius: 3px; padding: 2px 8px; font: inherit;
+}
+button:hover { background: #5c4a39; }
+button.on { background: var(--accent); color: #231a12; }
+#live-status { color: var(--accent); }
+#idle.has { background: #8a5a1c; border-color: var(--accent); }

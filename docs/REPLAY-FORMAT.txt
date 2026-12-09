@@ -1,0 +1,88 @@
+REPLAY FORMAT ("RTSR", version 1)
+==============================================================================
+Document:  docs/REPLAY-FORMAT.txt
+Author:    Dale, 2026-12-07.
+Writer:    tools/replay.cpp (rts_headless --replay F; live_server too).
+Reader:    viewer/replay-parse.js (tests: tests/viewer/test_parse.js).
+
+A replay is plain text, one record per line, fields split by single
+spaces. It stores what the viewer needs to draw a match, not the inputs
+needed to re-simulate it (a later, smaller "commands only" replay can
+re-run the sim; SRS-CMD-006). Positions are sim sub-units (256 per
+tile); ticks are sim ticks (20 per second). Readers skip lines whose tag
+they do not know, and lines starting with '#'.
+
+HEADER (once, in this order)
+  RTSR 1
+  meta seed=<n> map=<name> tps=<ticks/s> sub=<sub-units/tile>
+       every=<ticks between frames> players=<n> mode=<ai|live>
+                                           (one line; key=value pairs)
+  res <index> <key>                        x4 (res_a ... res_d)
+  kind <index> <key> <u|b|n> <size> <radius> <hp> <sight> <attack>
+       <range> <buildTicks> <trainTicks> <carry> <resource> <canBuild>
+       <dropoffMask> <popProvided> <trains> <cost>
+                                           one line per kind; <trains>
+                                           is "-" or kind indexes
+                                           "1,2,3"; <cost> is "a,b,c,d"
+  name <key> <display name ...>            from data/names-*.txt; the
+                                           rest of the line is the name
+  map <w> <h>
+  row <w characters>                       x h: '.' open, '#' blocked,
+                                           '~' water
+
+FRAMES (one every <every> ticks, plus the first and the last tick)
+  F <tick> <hash>                          starts a frame; <hash> is
+                                           the sim state hash (16 hex),
+                                           used by rts_live --verify
+  P <player> <stock a> <b> <c> <d> <pop> <popCap> <defeated 0|1>
+                                           every player, every frame
+  V <player> <runs>                        visible tiles, only when
+                                           changed since the last frame
+  Q <player> <runs>                        explored tiles, same rule
+  E <id> <kind> <owner> <x> <y> <hp> <order> <target> <ox> <oy>
+    <carry> <carryKind> <built 0|1> <progress> <amount> <trainQ>
+    <queued> [<rally>]                     only entities that changed
+  X <id>                                   entity gone since last frame
+
+  <runs> is a run-length code over the w*h tiles in row order: run
+  lengths alternating "not set", "set", "not set" ..., starting with
+  "not set" (so it may start with 0), comma-separated; they sum to w*h.
+  <order>: 0 Idle, 1 Move, 2 Gather, 3 Return, 4 Attack, 5 Construct.
+  <ox> <oy>: the order's x/y (Move: target tile; Gather/Return: x is
+  the resource kind). <trainQ>: "-" or "kind:ticksLeft,...".
+  <queued>: number of queued follow-up orders.
+  <rally>: a building's rally point, "x,y" (tile) or "x,y,node" (new
+  gatherers gather that node), "-" if none. Added 2026-12-07 (round
+  2); readers treat a missing field as "-", so older files still load.
+
+  A frame is a DELTA: an entity not listed keeps its last E line; the
+  reader rebuilds a full snapshot per frame. A full frame (every entity
+  listed) is the same format, which is what a live client gets first.
+
+OTHER RECORDS
+  C <tick> <player> <seq> <type> <units|-> <x> <y> <target> <kind>
+    <queue 0|1>                            a command (live play only);
+                                           type 0 Move, 1 Stop,
+                                           2 Gather, 3 Attack, 4 Build,
+                                           5 Train, 6 Rally (units =
+                                           buildings, target = node
+                                           or 0), 7 Concede (round
+                                           3; no other fields)
+  end tick=<t> winner=<p> hash=<16 hex>    last line; winner -1 = none,
+                                           0 = draw
+
+SIZE
+  About 1.5-1.8 MB for a 13-16 minute match at one frame per second
+  (every=20), two players, about 100 entities. The viewer interpolates
+  unit positions between frames, so one frame per second still plays
+  smoothly at normal speed.
+
+COMPATIBILITY
+  Changing a field means a new version number in the first line. New
+  record tags may be added within version 1; old readers skip them.
+  New command types may also be added within version 1 (Rally, type 6,
+  was added in round 2). Builds before round 3 skipped an unknown type
+  silently; from round 3 the viewer lists the command but shows a
+  warning toast (and logs every such line to the console), and
+  rts_live --verify prints a warning per line on stderr (first five)
+  and skipped=<n> in its result line.

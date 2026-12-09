@@ -1,0 +1,150 @@
+SETTING OPTIONS (for David to pick)
+==============================================================================
+Document:  docs/SETTING-OPTIONS.txt
+Status:    DECIDED 2026-12-07: David chose option 4, SALVAGE BASIN.
+           The basin gets its own original place name, still open.
+           Placeholder display names: data/names-salvage-basin.txt.
+           The engine stays neutral: every unit, building and resource
+           is a data key (worker, melee_a, hq, res_a ...).
+           Other open questions (ages, renewable resource, victory
+           types) are NOT decided by this choice.
+Author:    Dale, overnight 2026-12-06; decision recorded 2026-12-07.
+
+Ground rule for all five: original names, factions, units and art. The
+genre's mechanics (gathering, workers, ages, counters, walls, fog,
+random maps) are fair game; anything that reads as a reskin of an
+existing game is not.
+
+The engine needs from any setting:
+  - four resource kinds (one plentiful/renewable, one for building, two
+    scarcer ones for advanced units);
+  - a worker, a counter triangle (three or more combat roles), walls or
+    an equivalent, and "ages" (three or four eras of advancement);
+  - readable silhouettes at small size, because there will be hundreds
+    of units on screen.
+
+
+1. RIVER KINGDOMS (historical-flavoured, fictional)
+------------------------------------------------------------------------------
+Pitch: A great river delta in an invented Bronze-to-Iron-Age world.
+City-states of reed, mud brick and later stone compete for the fertile
+banks. The river floods on a schedule: farmland renews, low ground goes
+under for a while, and fords open and close, so the map itself has
+seasons. Ages are crafts (reed, bronze, iron, stone), resources are
+grain, timber, stone and copper, and walls are earthworks that become
+masonry. Factions differ by geography (upriver herders, delta traders,
+marsh people), not by real cultures.
+
+Pros
+  + Closest to what David loves in the genre; players read it at once.
+  + Flood seasons give a signature mechanic that is ours.
+  + Art is simple and stylisable (mud brick, reeds, linen, bronze).
+  + No real cultures to get wrong; still "historical" in feel.
+Cons
+  - The most crowded space; hardest to look original at a glance.
+  - Needs care to avoid any echo of existing civ-based games.
+  - Spear/bow/rider counters are expected, so less room to surprise.
+
+
+2. LANTERN WILDS (fantasy)
+------------------------------------------------------------------------------
+Pitch: Settlers push into an ancient forest where the dark is alive.
+Light is territory: lanterns, bonfires and later lighthouses push back
+a creeping gloom that hides the map and slowly reclaims anything left
+unlit. Fog of war becomes part of the fiction, and expanding your light
+is expanding your empire. Resources: food, timber, oil (fuel for light)
+and amber (magic). Ages are "kindlings". Rival settlers are not the only
+enemy; the woods have their own creatures as neutral threats.
+
+Pros
+  + Fog of war as a core mechanic, not just a rule; very original.
+  + Lit/unlit areas give strong visual identity and a clear art style.
+  + Neutral forest creatures give campaign missions natural goals.
+Cons
+  - The light/gloom mechanic is new engine work (light radius
+    gameplay, gloom spreading) beyond a standard RTS.
+  - Fantasy invites big feature creep (spells, heroes).
+  - Dark scenes are harder to read; art direction must be strong.
+
+
+3. DRIFT COLONIES (science fiction)
+------------------------------------------------------------------------------
+Pitch: Colony ships crash-land on a slowly rotating world whose
+habitable band drifts across the map. The safe zone moves over a match,
+so bases must expand, relocate or fortify against the cold. Resources:
+biomass, alloy, crystal and power. Ages are "tech tiers". Walls are
+energy fences that need power. Units are drones, walkers and hover
+craft with clear role shapes.
+
+Pros
+  + The drifting band is a strong, original twist that also keeps late
+    games moving (no endless stalemates).
+  + Sci-fi shapes (drones, walkers) are easy to model or generate and
+    read well at small size.
+  + Power networks are a natural, fun "wall" and economy layer.
+Cons
+  - Sci-fi RTS is a crowded genre with strong famous examples.
+  - A moving habitable band is significant engine and AI work.
+  - Less of the cosy "build a civilisation" feel David likes.
+
+
+4. SALVAGE BASIN (post-collapse desert)  <-- CHOSEN 2026-12-07
+------------------------------------------------------------------------------
+Pitch: Generations after a collapse, desert clans rebuild in a vast
+basin of dry lakes, highways and buried towns. Water is power. Workers
+salvage scrap from ruins (finite, contested nodes), pump water, grow
+hardy crops and mine salt. Ages are eras of recovery (scavenge, forge,
+rail, grid). Walls are car-hulk barricades that become concrete. Flash
+floods and dust storms are weather that blocks sight and movement.
+
+Pros
+  + Desert colours and ruins give a striking, achievable art style.
+  + "Water is power" gives a clear economic heart and map control.
+  + Weather (dust storms hiding units) fits our fog and terrain systems
+    and Garden Guard already had weather.
+  + Named in the idea notes ("desert salvage factions?").
+Cons
+  - Post-apocalypse is crowded and invites comparisons with famous
+    series; tone must stay hopeful (rebuilding, not grimdark).
+  - The game should use its own original place name, not a real one.
+  - Ruins as resources can look samey without careful variety.
+
+
+5. DEEPWATER (ocean and diving)
+------------------------------------------------------------------------------
+Pitch: Rival undersea settlements grow along a reef wall and down into
+the deep. The map is a cross-section of depths: shallows (light, kelp
+farms), reef (coral and fish), slope and abyss (vents, rare minerals).
+Pressure and light set what each unit can reach, so "ages" are about
+diving deeper. Resources: kelp, coral limestone, vent minerals and
+pearls. Walls are reef barriers and nets. Currents are terrain that
+speeds or slows movement. Divers, subs and trained sea animals fill the
+counter roles.
+
+Pros
+  + Truly unusual for the genre; strong portfolio story, and the
+    "something personal" option in the idea notes (diving, ocean).
+  + Depth layers are a fresh "ages" idea with clear goals per era.
+  + Beautiful, calm palette; photography skills can shape the look.
+Cons
+  - Movement in 3D water must be faked as 2D; currents and depth zones
+    need new terrain rules (the engine has land-only movement today).
+  - Readability: blue-on-blue scenes need careful art direction.
+  - Hardest to explain in one screenshot; less instant genre read.
+
+
+DALE'S TAKE (for discussion, not a decision)
+------------------------------------------------------------------------------
+For the first campaign, the cheapest strong option is River Kingdoms
+(1): it maps one-to-one onto what the engine already does, and the
+flood seasons give it an identity. The most original are Lantern Wilds
+(2) and Deepwater (5); both need one new engine mechanic each (light
+territory; depth and currents). Salvage Basin (4) is a good middle: an
+original twist (water, storms) on standard mechanics, as long as it
+gets its own place name. Whichever wins, the engine stays neutral so
+the choice can be made late.
+
+Questions that would help David decide:
+  - Which would you most enjoy playing at 1 a.m. on a random map?
+  - Is one signature mechanic (floods, light, depth) worth a few weeks?
+  - Which art style can the team actually produce in volume?

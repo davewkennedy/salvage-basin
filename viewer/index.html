@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Salvage Basin - replay viewer</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="viewer.css">
+</head>
+<body>
+<header id="top">
+  <span class="title">Salvage Basin <small>(placeholder names and art)</small></span>
+  <label class="pick">Replay:
+    <select id="sample"></select>
+  </label>
+  <label class="file">Open file&hellip; <input type="file" id="file" accept=".rtsr,.txt"></label>
+  <span id="live-status" hidden></span>
+  <button id="idle" hidden title="Select the next idle worker (.)">Idle workers: 0</button>
+  <span id="groups" hidden></span>
+</header>
+<main>
+  <div id="stage">
+    <canvas id="map"></canvas>
+    <div id="msg" hidden></div>
+    <div id="toasts" aria-live="polite"></div>
+    <div id="goal" hidden></div>
+    <div id="stuck" hidden><div id="stuck-text"></div>
+      <button id="stuck-concede">Concede</button> <button id="stuck-new">New match</button>
+      <button id="stuck-keep">Keep playing</button></div>
+    <div id="tip" hidden></div>
+    <div id="zoom-box"><button id="zoom-in" title="Zoom in (wheel, +)">+</button><button id="zoom-out" title="Zoom out (wheel, -)">&minus;</button></div>
+  </div>
+  <aside id="side">
+    <section id="hud"></section>
+    <section id="mini-box" hidden><canvas id="minimap" title="Minimap: click or drag to look there"></canvas></section>
+    <section id="info"><h3>Selection</h3><div id="info-body">Click a unit, building or resource.</div></section>
+    <section id="build" hidden><h3>Build</h3><div id="build-buttons"></div><div id="build-hint"></div></section>
+    <section id="legend"><h3>Map key</h3><div id="legend-body"></div></section>
+    <details id="help-box"><summary>How to play (keys and mouse)</summary><div id="help"></div></details>
+  </aside>
+</main>
+<footer id="controls">
+  <button id="play" title="Play / pause (space)">Play</button>
+  <label id="speed-box">Speed
+    <select id="speed">
+      <option value="0.5">0.5x</option>
+      <option value="1">1x</option>
+      <option value="2">2x</option>
+      <option value="4" selected>4x</option>
+      <option value="8">8x</option>
+      <option value="16">16x</option>
+      <option value="32">32x</option>
+    </select>
+  </label>
+  <input type="range" id="scrub" min="0" max="0" value="0" step="1">
+  <span id="clock">0:00</span>
+  <label>Fog
+    <select id="fog">
+      <option value="0">All (no fog)</option>
+      <option value="1">Player 1 view</option>
+      <option value="2">Player 2 view</option>
+    </select>
+  </label>
+</footer>
+<script src="replay-parse.js"></script>
+<script src="samples.js"></script>
+<script src="viewer.js"></script>
+</body>
+</html>

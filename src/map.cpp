@@ -1,0 +1,131 @@
+#include "rts/map.h"
+
+#include <cstdlib>
+#include <sstream>
+
+namespace rts {
+
+namespace {
+
+bool toInt(const std::string& s, int& v) {
+    if (s.empty()) return false;
+    char* end = nullptr;
+    long long r = std::strtoll(s.c_str(), &end, 10);
+    if (!end || *end != '\0' || r < -1000000 || r > 1000000) return false;
+    v = int(r);
+    return true;
+}
+
+}  // namespace
+
+bool MapDef::parse(const std::string& text, const std::string& file, MapDef& out,
+                   std::string& err) {
+    auto fail = [&](int line, const std::string& msg) {
+        err = file + ":" + std::to_string(line) + ": " + msg;
+        return false;
+    };
+    MapDef m;
+    std::istringstream in(text);
+    std::string raw;
+    int lineNo = 0;
+    bool header = false, inRows = false, rowsDone = false;
+    int row = 0;
+    while (std::getline(in, raw)) {
+        ++lineNo;
+        if (!raw.empty() && raw.back() == '\r') raw.pop_back();
+        if (inRows) {
+            if (raw == "end") {
+                if (row != m.h)
+                    return fail(lineNo, "expected " + std::to_string(m.h) + " rows, got " +
+                                            std::to_string(row));
+                inRows = false;
+                rowsDone = true;
+                continue;
+            }
+            if (row >= m.h) return fail(lineNo, "too many rows (missing 'end'?)");
+            if (int(raw.size()) != m.w)
+                return fail(lineNo, "row has " + std::to_string(raw.size()) + " tiles, expected " +
+                                        std::to_string(m.w));
+            for (int x = 0; x < m.w; ++x) {
+                char c = raw[x];
+                uint8_t t;
+                if (c == '.') t = T_OPEN;
+                else if (c == '#') t = T_BLOCKED;
+                else if (c == '~') t = T_WATER;
+                else return fail(lineNo, std::string("unknown tile '") + c + "' at column " +
+                                             std::to_string(x + 1));
+                m.terrain[size_t(row) * m.w + x] = t;
+            }
+            ++row;
+            continue;
+        }
+        // '#' is a tile char, so comments are lines starting with "//".
+        std::istringstream ls(raw);
+        std::vector<std::string> w;
+        std::string tok;
+        while (ls >> tok) w.push_back(tok);
+        if (w.empty() || w[0].rfind("//", 0) == 0) continue;
+        if (!header) {
+            if (w.size() != 2 || w[0] != "map" || w[1] != "1")
+                return fail(lineNo, "first line must be 'map 1'");
+            header = true;
+            continue;
+        }
+        if (w[0] == "size") {
+            if (m.w) return fail(lineNo, "duplicate 'size'");
+            if (w.size() != 3 || !toInt(w[1], m.w) || !toInt(w[2], m.h))
+                return fail(lineNo, "expected 'size <width> <height>'");
+            if (m.w < 32 || m.h < 32 || m.w > 256 || m.h > 256)
+                return fail(lineNo, "size must be 32..256 in each dimension");
+            m.terrain.assign(size_t(m.w) * m.h, T_OPEN);
+        } else if (w[0] == "rows") {
+            if (!m.w) return fail(lineNo, "'rows' before 'size'");
+            if (rowsDone) return fail(lineNo, "duplicate 'rows'");
+            inRows = true;
+        } else if (w[0] == "player") {
+            MapPlayer p;
+            if (w.size() != 3 + NUM_RES || w[2] != "stock" || !toInt(w[1], p.id))
+                return fail(lineNo, "expected 'player <id> stock <a> <b> <c> <d>'");
+            if (p.id != int(m.players.size()) + 1)
+                return fail(lineNo, "player ids must be 1, 2, 3... in order");
+            if (p.id > 8) return fail(lineNo, "at most 8 players");
+            for (int r = 0; r < NUM_RES; ++r) {
+                int v;
+                if (!toInt(w[3 + r], v) || v < 0) return fail(lineNo, "bad stock value");
+                p.stock[r] = v;
+            }
+            m.players.push_back(p);
+        } else if (w[0] == "entity") {
+            MapEntity e;
+            if (w.size() != 5 || !toInt(w[2], e.owner) || !toInt(w[3], e.x) || !toInt(w[4], e.y))
+                return fail(lineNo, "expected 'entity <kind> <owner> <x> <y>'");
+            if (!m.w) return fail(lineNo, "'entity' before 'size'");
+            if (e.x < 0 || e.y < 0 || e.x >= m.w || e.y >= m.h)
+                return fail(lineNo, "entity position outside the map");
+            e.kind = w[1];
+            e.line = lineNo;
+            m.entities.push_back(e);
+        } else {
+            return fail(lineNo, "unknown directive '" + w[0] + "'");
+        }
+    }
+    if (!header) return fail(lineNo, "empty map file");
+    if (inRows) return fail(lineNo, "missing 'end' after rows");
+    if (!rowsDone) return fail(lineNo, "missing 'rows' section");
+    for (auto& e : m.entities)
+        if (e.owner < 0 || e.owner > int(m.players.size()))
+            return fail(e.line, "entity owner " + std::to_string(e.owner) + " is not a player");
+    out = std::move(m);
+    return true;
+}
+
+bool MapDef::loadFile(const std::string& path, MapDef& out, std::string& err) {
+    std::string text;
+    if (!readTextFile(path, text)) {
+        err = path + ": cannot open";
+        return false;
+    }
+    return parse(text, path, out, err);
+}
+
+}  // namespace rts

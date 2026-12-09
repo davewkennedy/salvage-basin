@@ -1,0 +1,134 @@
+# Kind definitions, setting-neutral. Names are keys, not display names;
+# display names arrive with the setting (docs/SETTING-OPTIONS.txt).
+#
+# Units: distances in centitiles (1/100 tile) except sight (tiles);
+# speed in centitiles per second; train_time and build_time in seconds;
+# reload_ms in milliseconds; gather_rate in resource per 10 seconds.
+
+[resources]
+names = res_a res_b res_c res_d
+
+[settings]
+pop_max = 200
+
+[classes]
+names = worker melee ranged fast structure
+
+# Counter table, percent damage (default 100). A rock-paper-scissors
+# triangle: melee beats fast, fast beats ranged, ranged beats melee.
+[counters]
+melee fast = 200
+fast ranged = 200
+ranged melee = 150
+melee structure = 150
+ranged structure = 50
+
+[unit worker]
+class = worker
+hp = 25
+sight = 5
+radius = 22
+speed = 110
+cost = 50 0 0 0
+train_time = 12
+attack = 3
+reload_ms = 1500
+carry = 10
+gather_rate = 8
+can_build = 1
+
+[unit melee_a]
+class = melee
+hp = 60
+sight = 5
+radius = 25
+speed = 100
+cost = 60 20 0 0
+train_time = 18
+attack = 7
+armor = 1
+reload_ms = 1500
+
+[unit ranged_a]
+class = ranged
+hp = 35
+sight = 7
+radius = 22
+speed = 105
+cost = 25 45 0 0
+train_time = 20
+attack = 5
+range = 450
+reload_ms = 2000
+accuracy = 85
+
+[unit fast_a]
+class = fast
+hp = 80
+sight = 6
+radius = 30
+speed = 160
+cost = 80 0 0 60
+train_time = 25
+attack = 8
+reload_ms = 1800
+
+[building hq]
+class = structure
+hp = 1500
+sight = 7
+size = 3
+cost = 0 250 150 0
+build_time = 120
+armor = 3
+dropoff = 0 1 2 3
+trains = worker
+pop_provided = 5
+
+[building shelter]
+class = structure
+hp = 400
+sight = 2
+size = 2
+cost = 0 30 0 0
+build_time = 20
+pop_provided = 5
+
+[building depot]
+class = structure
+hp = 500
+sight = 3
+size = 2
+cost = 0 60 0 0
+build_time = 25
+dropoff = 1 2 3
+
+[building trainer_a]
+class = structure
+hp = 900
+sight = 4
+size = 3
+cost = 0 150 0 0
+build_time = 40
+armor = 2
+trains = melee_a ranged_a fast_a
+
+[node node_a]
+size = 1
+resource = 0
+amount = 600
+
+[node node_b]
+size = 1
+resource = 1
+amount = 150
+
+[node node_c]
+size = 1
+resource = 2
+amount = 400
+
+[node node_d]
+size = 1
+resource = 3
+amount = 400

@@ -1,0 +1,243 @@
+// The simulation: a plain value type (copy = snapshot, SDD rule D7).
+#pragma once
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "rts/command.h"
+#include "rts/data.h"
+#include "rts/fixed.h"
+#include "rts/map.h"
+#include "rts/path.h"
+#include "rts/rng.h"
+
+namespace rts {
+
+enum class OrderType : uint8_t { Idle, Move, Gather, Return, Attack, Construct };
+
+struct Order {
+    OrderType type = OrderType::Idle;
+    EntityId target = 0;
+    int32_t x = 0, y = 0;  // tile target for Move
+    bool autoAcquired = false;
+};
+
+struct TrainItem {
+    uint16_t kind = 0;
+    int32_t ticksLeft = 0;
+};
+
+struct Entity {
+    EntityId id = 0;
+    uint16_t kind = 0;
+    uint8_t owner = 0;
+    bool alive = true;
+    Vec2 pos;              // centre, sub-units
+    int32_t tx = 0, ty = 0;  // footprint top-left (buildings, nodes)
+    int32_t hp = 0;
+
+    Order order;
+    std::vector<Order> queue;
+
+    // Movement
+    std::vector<Vec2> path;
+    uint16_t pathIdx = 0;
+    bool needPath = false;
+    bool moving = false;
+    Goal pathGoal;
+    uint32_t pathVersion = 0;
+    bool useFlow = false;
+    int32_t flowGx = 0, flowGy = 0;
+    int32_t steerTx = -1, steerTy = -1;
+    Vec2 steer;
+    uint32_t moveGroup = 0;
+    bool hasSlot = false;     // group move: own destination point
+    Vec2 slot;
+    int32_t groupRadius = 0;  // sub-units
+    bool arrived = false;
+    Vec2 progressAnchor;
+    int32_t progressTimer = 0;
+    uint8_t stuckCount = 0;   // progress windows without progress, and
+                              // arrivals without contact
+    // Attack target this unit could not reach; not auto-acquired again
+    // before avoidUntil (round 3, Peggy N3).
+    EntityId avoidTarget = 0;
+    uint32_t avoidUntil = 0;
+    // Blocked by other units on the way to a target it can reach: stand
+    // until this tick, then plan again (round 4, Peggy R3-N1).
+    uint32_t waitUntil = 0;
+    // After being blocked short of a building or node: walk to this side
+    // tile of it (approachX/Y) instead of "anywhere around it", while the
+    // target is approachTarget (round 4).
+    EntityId approachTarget = 0;
+    int16_t approachX = 0, approachY = 0;
+
+    // Economy
+    uint8_t carryKind = 0;
+    int32_t carry = 0;
+    int32_t gatherAcc = 0;
+    EntityId lastNode = 0;
+
+    int32_t cooldown = 0;
+
+    // Buildings
+    bool built = true;
+    int32_t progress = 0;
+    std::vector<TrainItem> trainQ;
+    bool hasRally = false;      // new units go to the rally point
+    int32_t rallyX = 0, rallyY = 0;
+    EntityId rallyNode = 0;     // or gather this node (gatherers)
+
+    // Nodes
+    int32_t amount = 0;
+};
+
+struct Player {
+    int32_t stock[NUM_RES] = {0, 0, 0, 0};
+    int32_t pop = 0;
+    int32_t popCap = 0;
+    bool defeated = false;
+    std::vector<uint8_t> fog;  // bit0 visible, bit1 explored
+};
+
+// Things the player should be told about (failed commands, units that
+// gave up). Filled during step(), cleared at the start of the next one.
+// Output only: events never feed back into the sim and are not hashed.
+enum class EventType : uint8_t {
+    CmdRejected = 0,  // cmd = CmdType, reason = RejectReason
+    Retargeted = 1,   // unit's node unreachable: switched to `target`
+                      // (a = the old node; b = 1: it was reachable but
+                      // the worker could not get to it, e.g. crowded)
+    GaveUp = 2,       // unit could not reach its target; cmd = OrderType
+                      // (b = 0: no path, it is cut off; b = 2: there is
+                      // a path but every side of it is blocked)
+};
+
+enum class RejectReason : uint8_t {
+    None = 0,
+    NoUnits = 1,       // none of the listed units can do it
+    BadTarget = 2,     // target missing, dead or of the wrong kind
+    CantAfford = 3,    // a..d = how much of each resource is missing
+    BadPlacement = 4,  // a = PlaceProblem
+    QueueFull = 5,
+    NotBuilt = 6,      // building still under construction
+    CantTrain = 7,     // building does not train that kind
+    Defeated = 8,
+};
+
+enum PlaceProblem : int32_t { PLACE_OK = 0, PLACE_OUTSIDE = 1, PLACE_BLOCKED = 2,
+                              PLACE_UNEXPLORED = 3, PLACE_NOT_BUILDING = 4 };
+
+struct Event {
+    EventType type = EventType::CmdRejected;
+    uint8_t player = 0;
+    uint8_t cmd = 0;
+    RejectReason reason = RejectReason::None;
+    EntityId unit = 0;
+    EntityId target = 0;
+    int32_t a = 0, b = 0, c = 0, d = 0;
+};
+
+struct WorldStats {
+    uint64_t commandsApplied = 0;
+    uint64_t commandsRejected = 0;
+    uint64_t deliveries = 0;
+};
+
+class World {
+public:
+    static constexpr int PATH_BUDGET = 24;  // A* searches per tick
+    static constexpr int GROUP_FLOW_MIN = 4;
+    static constexpr int MAX_TRAIN_QUEUE = 5;
+
+    static bool create(std::shared_ptr<const GameData> data, const MapDef& map, uint64_t seed,
+                       World& out, std::string& err);
+
+    // Queue a command. Commands for a tick already simulated are rejected.
+    void submit(const Command& c);
+    // Advance one tick.
+    void step();
+
+    uint32_t tick() const { return tick_; }
+    uint64_t hash() const { return hash_; }
+    uint64_t computeHash() const;
+
+    const GameData& data() const { return *data_; }
+    const Grid& grid() const { return grid_; }
+    const std::vector<Entity>& entities() const { return ents_; }
+    const Entity* find(EntityId id) const;
+    int numPlayers() const { return int(players_.size()) - 1; }  // excl. nature
+    const Player& player(int p) const { return players_[size_t(p)]; }
+    bool visible(int p, int x, int y) const;
+    bool explored(int p, int x, int y) const;
+    int winner() const { return winner_; }  // -1 none yet
+    const WorldStats& stats() const { return stats_; }
+    // Events from the last step() (see EventType).
+    const std::vector<Event>& events() const { return events_; }
+    const Pathfinder& pathfinder() const { return pf_; }
+
+    // Placement test used by Build and by the AI (SRS-BLD-001).
+    bool canPlace(int player, uint16_t kind, int x, int y) const;
+    // Why a placement fails (PlaceProblem; PLACE_OK if it would not).
+    int32_t placeProblem(int player, uint16_t kind, int x, int y) const;
+
+    // Test/tool helper: spawn an entity directly (not a command; only for
+    // setting up scenarios before tick 0).
+    EntityId spawnForSetup(uint16_t kind, int owner, int tx, int ty);
+
+private:
+    Entity* findMut(EntityId id);
+    EntityId spawn(uint16_t kind, int owner, int tx, int ty, bool built);
+    void setOccupied(const Entity& e, uint8_t v);
+
+    void applyCommands();
+    void applyCommand(const Command& c);
+    void assignOrder(Entity& e, const Order& o, bool queue);
+    void finishOrder(Entity& e);
+    void startMove(Entity& e, const Goal& goal);
+    void assignSlots(const std::vector<EntityId>& ids, int gx, int gy);
+    void stopMoving(Entity& e);
+
+    void servicePaths();
+    void updateUnits();
+    void updateUnit(Entity& e);
+    void steerUnit(Entity& e);
+    void buildUnitIndex();
+    const Entity* blockerAhead(const Entity& e, int64_t dx, int64_t dy, int32_t len) const;
+    void separate();
+    void resolveTerrain();
+    void updateBuildings();
+    void removeDead();
+    void updateFog();
+    void checkVictory();
+
+    bool inContact(const Entity& u, const Entity& t, int32_t extra) const;
+    const Entity* nearestDropoff(const Entity& u, int res) const;
+    const Entity* nearestNode(const Entity& u, int res, int32_t maxTiles);
+    // True if a walkable tile touching t's footprint is in u's region.
+    bool canReach(const Entity& u, const Entity& t);
+    void kill(Entity& e);
+
+    std::shared_ptr<const GameData> data_;
+    Grid grid_;
+    Pathfinder pf_;
+    std::vector<Entity> ents_;  // sorted by id
+    std::vector<Player> players_;
+    std::vector<Command> pending_;
+    Rng rng_;
+    uint32_t tick_ = 0;
+    EntityId nextId_ = 1;
+    uint32_t nextGroup_ = 1;
+    EntityId pathCursor_ = 0;
+    std::vector<std::pair<EntityId, int32_t>> pendingDamage_;  // scratch
+    // Units by tile at the start of updateUnits (scratch, for steering
+    // around other units; indices into ents_).
+    std::vector<int32_t> nbStart_, nbCells_;
+    int winner_ = -1;
+    uint64_t hash_ = 0;
+    WorldStats stats_;
+    std::vector<Event> events_;
+};
+
+}  // namespace rts

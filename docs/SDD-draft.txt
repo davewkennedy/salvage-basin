@@ -1,0 +1,534 @@
+SOFTWARE DESIGN DESCRIPTION (DRAFT)
+Real-Time Strategy Game: simulation core ("rts_sim")
+==============================================================================
+Document:  docs/SDD-draft.txt
+Status:    DRAFT for David's review. Not approved.
+Author:    Dale (AI helper), for Hank (lead), overnight 2026-12-06.
+Covers:    The phase 1 simulation core (SRS-draft sections 3.1-3.12).
+           The Qt view is out of scope for this revision.
+
+
+REVISION HISTORY
+------------------------------------------------------------------------------
+Rev   Date        Author  Description
+----  ----------  ------  ---------------------------------------------------
+0.1   2026-12-06  Dale    First draft, written with the first code so the
+                          two agree. Section 12 lists what is designed
+                          but not built yet.
+0.2   2026-12-07  Dale    Setting recorded; slot-bias fix (sections 7,
+                          11); replay export (docs/REPLAY-FORMAT.txt).
+
+
+APPROVAL (unsigned)
+------------------------------------------------------------------------------
+Role                 Name             Signature            Date
+-------------------  ---------------  -------------------  ----------
+Product owner        David Kennedy    ___________________  __________
+Technical lead       Hank             ___________________  __________
+
+
+1. OVERVIEW
+------------------------------------------------------------------------------
+The core is a pure C++20 static library, rts_sim, with no display and no
+I/O beyond reading data and map text. Everything above it (Qt view, web
+port, AI, CLI, tests, network) talks to it through two doors:
+
+    world.submit(Command)    queue an order for a future tick
+    world.step()             advance exactly one tick
+
+and reads it through const accessors plus world.hash(). This is the
+Garden Guard split (game.js runs in Node with no screen) made strict.
+
+    +-----------+   commands   +------------------------------+
+    | Qt view   | -----------> |  rts_sim (this document)     |
+    | basic AI  |              |  World: map, entities,       |
+    | CLI/tests | <----------- |  players, fog, path caches   |
+    +-----------+  const reads +------------------------------+
+                   + hash()
+
+Source layout (repo root):
+    include/rts/   public headers
+    src/           library sources
+    tests/         headless test executable (no framework dependency)
+    tools/         build script, headless CLI, float checker
+    data/          kind definitions (setting-neutral)
+    maps/          hand-made maps
+
+
+2. DETERMINISM RULES  (SRS-SIM-001..007)
+------------------------------------------------------------------------------
+D1  Fixed tick. 20 ticks per simulated second (SIM_TICKS_PER_SEC). The
+    view interpolates; the sim never sees wall-clock time.
+D2  No floating point in sim state or sim logic. Positions, speeds,
+    damage and timers are integers. tools/check_no_float.sh fails the
+    build's test run if "float" or "double" appears in include/rts or
+    src. (Floats differ across compilers, flags and CPUs; integers do
+    not.)
+D3  Fixed-point positions. One tile = 256 sub-units (TILE_SUB). A 256 x
+    256 map spans 65,536 sub-units, so int32 holds any coordinate and
+    int64 holds any squared distance. Square roots use a deterministic
+    integer isqrt (bit-by-bit method).
+D4  Integer division only where truncation toward zero is defined
+    (C++11 and later) and only on values whose sign is known.
+D5  Seeded RNG. One PCG32 generator in World, seeded from the match
+    seed. Nothing else in the sim may produce randomness (no rand(), no
+    std::random_device, no address-dependent ordering).
+D6  Stable iteration. Entities live in a vector kept sorted by ID.
+    Every loop that can affect state walks that vector in order. No
+    unordered containers are iterated in the sim.
+D7  No pointers in state. Entities refer to each other by EntityId.
+    World is a plain value type, so copying it is a full snapshot
+    (used by the snapshot test; basis for save games, SRS-SIM-008).
+D8  Order-independent physics. Unit separation computes all pushes from
+    the start-of-step positions, then applies them (Jacobi style), so
+    the result does not depend on the order pairs are visited.
+D9  State hash. After every tick, World computes a 64-bit FNV-1a hash
+    over the tick number, RNG state, map version, players (stockpiles,
+    population, defeat flag, explored-fog bits) and every entity's
+    authoritative fields. Caches (paths, flow fields) are excluded:
+    they are derived and may be rebuilt at any time.
+
+
+3. DATA MODEL  (SRS-DAT-001..004)
+------------------------------------------------------------------------------
+3.1 Kinds (data/kinds.txt)
+INI-like text, one section per kind. Category is one of unit, building,
+node. Names are neutral keys (worker, melee_a, ranged_a, hq, ...). The
+setting is Salvage Basin (2026-12-07); its display names are in
+data/names-salvage-basin.txt, which the sim never reads (tools copy it
+into replays for the viewer).
+
+    [resources]          names = res_a res_b res_c res_d
+    [settings]           pop_max = 200
+    [classes]            names = worker melee ranged fast structure
+    [counters]           melee fast = 200   (attacker target = percent)
+
+    [unit worker]        (one key = value per line in the real file)
+    class = worker       hp = 25            sight = 5 (tiles)
+    radius = 22          (centitiles, 1/100 tile)
+    speed = 110          (centitiles per second)
+    cost = 50 0 0 0      (one value per resource kind)
+    train_time = 12      (seconds)
+    attack = 3  range = 0 (centitiles)  reload_ms = 1500  armor = 0
+    accuracy = 100       (percent)
+    carry = 10  gather_rate = 8 (per 10 seconds)  can_build = 1
+
+    [building hq]
+    class, hp, sight, size (tiles, square), cost, build_time, armor,
+    dropoff = 0 1 2 3, trains = worker, pop_provided = 5
+
+    [node node_b]
+    size = 1, resource = 1, amount = 150
+
+Kinds may refer forward ("trains" names a unit defined later). A field
+that does not belong to the kind's category is an error, so typos fail.
+
+The loader validates every field (range and presence) and reports
+"file:line: problem" (SRS-DAT-003). Values are converted to sim units
+once at load (for example speed to sub-units per tick) using integer
+math, so the conversion itself is deterministic.
+
+3.2 Entities
+One struct for all entities (simple, cache-friendly enough at phase 1
+scale; a split into components is possible later without API change):
+
+    id        uint32, monotonic, never reused (SRS-DAT-004)
+    kind      index into the kind table
+    owner     player index; 0 = nature (resource nodes)
+    pos       Vec2 in sub-units (center); buildings and nodes also
+              have a tile rectangle (footprint)
+    hp, alive
+    order     current order (Idle, Move, Gather, Return, Attack,
+              Construct) plus a small fixed queue of follow-up orders
+    path      waypoint list (tile centers) and index
+    flow      goal tile of the shared flow field (group moves), the
+              unit's own destination slot, and its move-group ID
+    carry     resource kind and amount carried (workers)
+    cooldown  attack reload ticks left
+    building  built flag, construct progress, train queue (kind,
+              ticks left)
+    node      remaining amount
+
+3.3 Players
+    stock[4], pop, pop_cap, defeated, fog (section 8).
+
+
+4. MAP  (SRS-MAP-001..004)
+------------------------------------------------------------------------------
+Text format (maps/*.txt):
+
+    map 1
+    size 64 40
+    rows
+    ................################........
+    ...   (one row per line; . open, # blocked, ~ water)
+    end
+    player 1 stock 200 200 100 100
+    entity hq 1 5 5          (kind, owner, tile x, tile y of top-left)
+    entity node_b 0 12 6
+    // comment lines start with "//" ('#' is a tile)
+
+Tiles hold a terrain class. A separate "occupied" grid marks tiles
+covered by building and node footprints. Passability for a movement
+class = terrain allows it AND not occupied. Any change to occupancy
+(building placed or destroyed, node exhausted) increments
+map.version, which invalidates path caches and connectivity labels.
+
+
+5. PATHFINDING  (SRS-MOV-001, 002, 005, 008)
+------------------------------------------------------------------------------
+5.1 Choice and justification
+Two planners on the same 8-connected tile grid:
+
+  a) A* per unit, for single units and small groups (fewer than 4
+     units) and for every worker trip (node <-> drop-off).
+  b) A shared flow field per goal for group moves (4 or more units
+     ordered to the same goal in one command).
+
+Why not A* for everything: 300 units ordered across the map would run
+300 searches over the same area for one click. A flow field does that
+work once (one Dijkstra pass over the reachable region, about 16k tiles
+on a 128 x 128 map) and then every unit reads its next step in O(1).
+
+Why not flow fields for everything: a flow field costs a full-region
+pass even for one unit going three tiles. Worker trips are short,
+numerous and all different, which is A*'s best case.
+
+Why not hierarchical A* (HPA*) or navmesh now: both pay off on larger
+maps than phase 1's 256 x 256 limit and add rebuild complexity when
+walls go up. The planner interface (start, goal region -> waypoints)
+lets us swap in HPA* later without touching unit logic.
+
+5.2 Grid rules
+  Moves: 8 directions, cost 10 straight and 14 diagonal (integers),
+  plus 4 per blocked neighbour of the tile entered. The extra cost keeps
+  routes off walls and out of one-tile squeezes when a wider lane is
+  nearly as short (bodies clip corners; crowds jam in narrow gaps). It
+  only raises costs, so the heuristic stays admissible. The per-tile
+  values are cached with the connectivity labels.
+  No corner cutting: a diagonal step needs both side tiles passable.
+  Heuristic: octile distance (admissible and consistent).
+  Ties: the open list orders by (f, h, tile index), so equal-cost paths
+  always resolve the same way (D6).
+  Goal region: a goal may be a single tile or the ring of tiles around
+  a footprint (so "walk to the tree" ends next to the tree).
+
+5.3 Unreachable goals (SRS-MOV-002)
+Connectivity labels (flood fill per movement class, rebuilt lazily when
+map.version changes) give O(1) "is it reachable". If not, the goal is
+replaced by the nearest tile in the unit's own region, found by
+scanning rings around the goal in a fixed order. No search is ever
+wasted exploring a whole region to prove a goal unreachable.
+
+5.4 Smoothing
+Raw grid paths zig-zag. After A*, waypoints are string-pulled: a
+waypoint is dropped if there is a clear line between its neighbours.
+The line test walks every tile the segment touches (exact integer grid
+traversal in sub-units) and treats a corner touch as blocked unless
+both side tiles are open. A shortcut must also fit the unit's body: the
+two lines offset sideways by its radius must be clear too ("thick"
+line). Without this, units ground against wall corners in the first
+perf runs.
+
+Flow-field units steer straight at the goal (or their slot, section 6)
+when the thick line to it is clear; otherwise at the furthest tile up
+to 8 steps down the field that the thick line reaches. Steering is
+recomputed when the unit enters a new tile or the map changes.
+
+5.5 Budget
+Units needing a path set a flag; each tick at most PATH_BUDGET (24) A*
+searches run, served round-robin starting just after the last unit
+served (the cursor is part of the hashed state). Units waiting for a
+path stand still. This bounds the worst tick, is deterministic, and
+does not always favour low entity IDs (one player's starting units).
+
+5.6 Flow field cache
+Key: (goal tile, movement class, map.version). LRU of 8 fields. A field
+stores the integrated cost per tile (uint16) for the goal's region.
+
+5.7 Re-planning (SRS-MOV-008)
+Each path remembers map.version. When the version changes, a unit
+checks its remaining waypoints' segments; if any is blocked it requests
+a new path. Units also re-plan if they make no progress for 40 ticks
+(stuck detection).
+
+
+6. MOVEMENT, COLLISION AND SEPARATION  (SRS-MOV-003, 004, 006, 009)
+------------------------------------------------------------------------------
+Units are circles (radius from data, in sub-units). Each tick:
+
+  1. Steering: each moving unit moves toward its current waypoint by
+     min(speed, distance) along the integer direction vector
+     (dx * step / len using int64 math).
+     Avoidance (round 3): a unit-by-tile index is built at the start of
+     updateUnits (so every unit sees the same picture, whatever the
+     update order). If another unit is ahead of a moving unit, on a
+     collision course, within a quarter tile of touching and not past
+     the waypoint, the unit swerves 60 degrees (80 when already
+     touching) to pass it on the side it is not on, keeping right
+     when it is dead ahead; two units meeting head-on both keep right
+     and pass. A side the unit's body would not fit along for a body
+     length (Pathfinder::thickClear) is not taken; if neither fits it
+     goes straight. Not counted as blockers: its own order target, an
+     idle teammate (it is shoved aside, step 2), for a worker
+     gathering or returning, a teammate doing the same (they pass),
+     and (round 4) a standing teammate with the same order type and
+     target, so attackers squeeze in beside those already at work
+     instead of swerving away from the target. Round 5: for a unit on
+     its way (moving, or waiting for a path), a teammate standing at
+     work (Gather or Construct) is not a blocker either, and step 2
+     does not push the two apart: the unit walks through (passWorker).
+     A soldier had stood for minutes behind workers stacked on a node,
+     with the node block on its other side, both swerves shut.
+  2. Separation: units are bucketed in a spatial hash with 1-tile
+     cells. For each overlapping pair (a < b by ID) the overlap is
+     split between them along the line between centres (exact
+     coincidence uses a direction derived from the IDs, never memory
+     order). All pushes are summed first, then applied (D8). An idle
+     unit is pushed fully; a moving unit pushing an idle one takes
+     only a quarter of the push, so moving groups flow past idle ones.
+     Round 3: a moving unit pushing an idle (no order) teammate takes
+     none of it; two of a player's workers both gathering or
+     returning do not push each other at all (they pass through, as
+     workers do in the genre; without this a worker carrying a load
+     could be boxed in by two teammates working the same node).
+  3. Terrain resolve: each unit's circle is pushed out of any blocked
+     tile it overlaps (closest-point-on-square test, 3 x 3 tiles). A
+     unit whose centre ends inside a blocked tile (for example a new
+     foundation dropped on it) is moved to the nearest open tile.
+     This enforces SRS-MOV-003 as an invariant at the end of every
+     tick.
+
+No progress (SRS-MOV-009): every 40 ticks a moving unit checks
+whether it is still within half a tile of its progress anchor; the
+anchor moves only when it is not (so jostling in a jam is not
+progress). Three such windows end a Move order (it stops where it
+is). For any other order, five windows (10 s), or four arrivals
+without contact, mean "blocked" (round 4, Peggy R3-N1; before, they
+ended the order and the back of an attacking crowd quit):
+  - a gatherer first switches to the nearest other node of the same
+    kind (Retargeted, b = 1: crowded, not unreachable);
+  - if the target can still be reached (canReach: a walkable tile
+    around it in the unit's region), the unit stands for 1 s
+    (waitUntil) and plans again. Within 4 tiles of the target
+    (NEAR_TARGET; round 5) it then walks to one chosen side tile of
+    the building or node (approachTarget/X/Y); farther away the jam
+    is on the way, and another side of the target would change
+    nothing. The side tile is an edge tile, not a
+    corner (too far to touch from), walkable, in its region, with the
+    fewest units on it, nearest first, not the tile it is on and not
+    the one it tried last;
+  - only if the target is cut off does it give up (GaveUp, b = 0:
+    "no path"), or if no side tile can be stood on (b = 2: "every side
+    of it is blocked").
+A chased unit target has no side tile; the chaser waits and re-plans.
+A returning worker that cannot walk to the nearest drop-off uses the
+nearest one it can walk to, or gives up at once (Peggy N2).
+
+Group arrival (SRS-MOV-006): units given one group move share a move
+group ID, and each gets its own destination slot: points on a lattice
+around the goal (spacing = largest radius x 2 plus a margin), filtered
+to the goal's region and to points where the body fits, sorted by
+distance. The unit nearest the goal gets the nearest slot, so early
+arrivals fill the middle and later ones stop at the edge without
+pushing through. A unit also arrives when it touches an arrived member
+of its group within the group's spread radius (about 0.6 x the square
+root of the group size, in tiles); this catches leftovers (no slot, or
+slot blocked). Measured: 300 units through two 7-tile gaps on 128 x
+128 all arrive, none in a wall, closest pair 126 sub-units apart
+(radius 64 each).
+
+
+7. COMMANDS  (SRS-CMD-001..005)
+------------------------------------------------------------------------------
+    struct Command {
+        uint32 tick;        target tick (>= current tick)
+        uint8  player;
+        uint32 seq;         per-player sequence number
+        CmdType type;       Move, Stop, Gather, Attack, Build, Train,
+                            Rally (round 2: units = buildings; new
+                            units go to x, y, or gather `target`),
+                            Concede (round 3: the player is defeated
+                            at once; no other fields)
+        vector<EntityId> units;
+        int32 x, y;         tile target (Move, Build)
+        EntityId target;    entity target (Gather, Attack, Train
+                            source; Build: existing foundation to
+                            help, 0 = place a new one)
+        uint16 kind;        kind to build or train
+        bool queue;         append instead of replace
+    };
+
+World keeps pending commands. At the start of a tick it takes every
+command for that tick and sorts by (player, seq): arrival order never
+matters (SRS-CMD-002). The lower player number goes first, so it wins
+an exact same-tick contest such as two foundations on one spot. (A
+per-tick rotation was tried on 2026-12-07 and removed the same day: it
+never rotated in AI matches and had no measurable effect.) Each
+command is validated against the current state: unknown or dead
+entities and entities the player does not own
+are dropped from the unit list; a command with nothing left is counted
+as rejected (SRS-CMD-003). In lockstep, peers exchange exactly these
+structs; for replays the list is written to a file.
+
+Commands are the only way to change state from outside (SRS-SIM-007),
+which is also why the AI lives outside the sim (section 11).
+
+Events (round 2). World::events() lists what happened in the last
+step that a player should be told: a rejected command with a reason
+(can't afford, with the amount missing per resource; bad placement,
+with why; queue full; not built; ...), a worker switched to another
+node because its node cannot be reached, and a unit that gave up on an
+order. Events are output only: not hashed, never read by the sim, and
+not written to replays. rts_live sends player 1's events to the
+viewer, which shows them as short messages.
+
+Reachable gathering (round 2). A node no walkable tile touches from
+where the worker stands (the middle of a 3x3 block of heaps) cannot
+be gathered. While not in contact, a Gather order checks that a tile
+touching the node is in the worker's connectivity region; if not, it
+switches to the nearest reachable node of the same kind within 16
+tiles (Retargeted event) or ends at once (GaveUp event). Replacement
+nodes after one runs out must be reachable too. The AI never picks
+such a node, so AI matches are unchanged.
+
+
+8. FOG OF WAR  (SRS-FOW-001..003)
+------------------------------------------------------------------------------
+Per player, a byte per tile: bit 0 = visible now, bit 1 = explored.
+Each tick: clear bit 0 everywhere, then stamp a precomputed disc (one
+per sight radius, integer r^2 test) at every living entity the player
+owns, setting bits 0 and 1. Explored never clears (SRS-FOW-003).
+
+Cost: 300 units with sight 6 stamp about 300 x 113 = 34k bytes per
+tick per player, well inside budget. If needed later: update every 4
+ticks, or stamp only on tile change.
+
+Fog is authoritative state (it gates building placement, SRS-BLD-001)
+and so is in the hash. The view and the AI read it through
+world.visible(player, tile) and world.explored(player, tile).
+
+
+9. ECONOMY LOOP  (SRS-ECO-001..006)
+------------------------------------------------------------------------------
+Worker order state machine:
+
+    Gather(node) --path--> AtNode --carry full--> Return(dropoff)
+         ^                                           |
+         +----------------- deliver -----------------+
+
+  - Gather: path to the ring around the node. When adjacent, take
+    gather_rate per second (as an integer accumulator per tick) from
+    the node into carry, until carry = capacity or the node is empty.
+  - Return: find the nearest owned, complete drop-off that accepts the
+    kind (squared distance, ties by ID), path to it, deliver: player
+    stock += carry (SRS-ECO-003), then go back to the same node.
+  - Exhausted node: removed in the same tick (SRS-ECO-004); workers
+    look for the nearest node of the same kind within 10 tiles
+    (SRS-ECO-005), else go idle (still carrying, so a later order can
+    deliver it).
+
+
+10. BUILD AND TRAIN  (SRS-BLD-001..005)
+------------------------------------------------------------------------------
+Build command: validate footprint (in bounds, open, not occupied,
+explored by the player) and stock; charge cost; create a foundation
+entity (built = false, progress 0) and mark its tiles occupied. Each
+builder adjacent to the foundation adds one tick of progress per tick;
+the building completes when progress >= build_time. Units standing on
+the new footprint are pushed out by the terrain resolve step.
+
+Train command: building must be complete and list the kind; cost is
+charged at queue time; queue length 5; the head of the queue counts
+down only while pop < pop_cap. The new unit spawns on an open tile of
+the ring around the footprint (rally points: designed, not built
+yet). The ring tile nearest the map centre is used, ties broken
+clockwise from the top-left; an earlier
+"first tile clockwise from top-left" rule put one side's units on the
+far side of its HQ.
+
+Combat: a unit in range with its reload done strikes; damage =
+max(1, attack - armor) x counter[attacker class][target class] / 100;
+accuracy below 100 rolls the world RNG. Damage is collected during the
+unit pass and applied after it, so two units striking each other in
+the same tick both land their blows (no low-ID advantage). Units at 0
+HP are removed at the end of the tick (SRS-CBT-003). Idle combat units
+look for the nearest visible enemy within sight every 8 ticks.
+
+
+11. BASIC AI  (SRS-AI-001..003)
+------------------------------------------------------------------------------
+The AI (BasicAi, src/ai.cpp, part of the library but outside World)
+reads a const World and returns Commands; the caller submits them. It
+thinks every 10 ticks, on the same ticks for every player. (Until
+2026-12-07 the think tick was offset by player number: player 1 then
+reacted to player 2's orders one tick after they were applied, player
+2 to player 1's nine ticks after, and player 1 won 57% of mirrored
+matches; tools/sidebias.sh measures it.) Its only randomness is
+its own PCG32 seeded from (match seed, player), so it is deterministic
+and works unchanged in lockstep (each peer runs the AI for AI players,
+or the host does and sends commands). It sees only what its player can
+see or has seen (SRS-FOW-005): it remembers enemy buildings it has
+seen and forgets them when it sees they are gone.
+
+Phase 1 behaviour, in order each think: train workers to a target
+count; send a builder to any foundation nobody is working on; build a
+population building when close to the cap, then one production
+building; send idle workers to the least-covered resource kind
+(weighted) that has an explored node; queue combat units (random kind
+from the building's list); attack the nearest remembered enemy
+building when the idle army reaches a threshold (or when nothing more
+is affordable), else scout (the mirrored map point first, then random
+unseen tiles). A worker given an order in one think is not given a
+second one in the same think. Difficulty levels (not built) would
+change thresholds and reaction time, not the rules.
+
+
+12. PERFORMANCE BUDGET  (SRS-MOV-005)
+------------------------------------------------------------------------------
+Target: 300 moving units on 128 x 128 at >= 200 ticks/s (10x real time)
+on the reference PC, single-threaded. The perf smoke test measures and
+prints ticks/s and the worst single tick, and fails below the floor.
+Known costs per tick: separation (spatial hash, about 9 neighbours per
+unit), A* (budgeted, section 5.5), fog stamps (section 8), hash (linear
+in entities plus fog bytes).
+The worst tick is A*-bound (about 1.2 ms per long search on 128 x 128
+with walls); if that matters, the next steps are a smaller budget,
+JPS, or HPA* (section 5.1).
+
+
+13. TESTING
+------------------------------------------------------------------------------
+tests/ builds one executable, rts_tests, with a minimal built-in check
+macro (no external framework to install). CTest runs it plus the float
+checker. Each test names the SRS IDs it covers. Key tests:
+  - map and data load, and their error messages;
+  - A* around a wall, unreachable goal, no corner cutting;
+  - unit move around an obstacle ends at the goal, never in a wall;
+  - gather loop: stock rises by exactly carry per delivery;
+  - determinism: same seed + commands, two runs, identical hash at
+    every tick; different seed or one changed command differs;
+  - snapshot: a copied World continues to the same hashes;
+  - basic AI: after 8 minutes it has workers, a production building,
+    an army and deliveries;
+  - perf smoke (separate CTest entry): 300 units, group move and 300
+    individual moves; ticks/s, worst tick, all arrived, none in walls.
+Outside CTest: tools/selfplay.sh (AI-vs-AI tally over seeds),
+tools/sidebias.sh (the same seeds with sides swapped, tallied by side
+and slot), build/mirror_check (first tick where mirrored starts stop
+mirroring) and tools/opt_level_check.sh (same hashes from -O0 and -O3
+builds). CTest also runs tools/test_no_float_check.sh, which plants
+forbidden floating-point code and checks that the checker catches it.
+
+Side-neutral rule: every tie-break in the sim and the AI must look the
+same after rotating the map 180 degrees (distances, side of a line,
+direction toward a goal), never tile index, scan order or entity ID.
+
+
+14. DESIGNED BUT NOT BUILT YET
+------------------------------------------------------------------------------
+Known gaps:
+rally points, walls as their own kind, ages, train-queue cancel, save
+to file, replay file format, formations, ally vision, sight-blocking
+terrain, water movement class, cross-compiler hash check (clang is not
+installed; -O0 vs -O3 is checked by tools/opt_level_check.sh).

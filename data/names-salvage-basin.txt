@@ -1,0 +1,48 @@
+# Display names for the Salvage Basin setting (David's choice,
+# 2026-12-07; docs/SETTING-OPTIONS.txt option 4).
+#
+# ALL NAMES HERE ARE PLACEHOLDERS until David approves them. The engine
+# never reads this file: it maps the neutral keys in data/kinds.txt to
+# what a player sees. Tools (rts_headless --names) copy it into replays
+# so the viewer can label things.
+#
+# The basin's own place name is still open.
+#
+# Format: one "key = Display Name" per line; [section] lines group them.
+# A key missing here falls back to the key itself.
+
+[setting]
+setting = Salvage Basin
+status = placeholder
+
+# Resources. res_a pays for people (workers, foot soldiers): water, the
+# economic heart ("water is power"). res_b pays for buildings: scrap from
+# ruins. res_c is the scarce trade good: salt. res_d feeds riders' mounts
+# and herds: crops. If David adds a renewable resource (open question
+# Q6), crops are the natural candidate.
+[resources]
+res_a = Water
+res_b = Scrap
+res_c = Salt
+res_d = Crops
+
+# Units
+[units]
+worker = Salvager
+melee_a = Breaker
+ranged_a = Slinger
+fast_a = Outrider
+
+# Buildings
+[buildings]
+hq = Cistern Hall
+shelter = Lean-to
+depot = Salvage Yard
+trainer_a = Muster Yard
+
+# Resource nodes
+[nodes]
+node_a = Seep Spring
+node_b = Wreck Heap
+node_c = Salt Pan
+node_d = Dry Garden
