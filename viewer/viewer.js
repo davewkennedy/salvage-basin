@@ -281,6 +281,7 @@
       }
       $('scrub').max = String(r.frames[r.frames.length - 1].tick);
       st.textContent = r.end ? gameOverText(r.end.winner) : 'Live: you are Player 1';
+      if (r.end) liveOver();
     };
     es.addEventListener('note', function (ev) { showNotes(ev.data); });
     // The server says whether the clock runs, also right after a reload
@@ -468,7 +469,7 @@
 
   function gameOverText(w) {
     var r = result(w);
-    return r.title + ' ' + r.detail;
+    return r.title + ' — ' + r.detail;
   }
 
   // The goal, shown when a match or replay starts; it fades after a
@@ -1606,8 +1607,15 @@
     livePaused = p;
     $('play').textContent = p ? 'Resume' : 'Pause';
   }
+  // The match is over: Pause and Concede mean nothing now, so they go
+  // (Peggy, web review). New match stays.
+  function liveOver() {
+    $('play').hidden = true;
+    if ($('concede')) $('concede').hidden = true;
+  }
   function togglePlay() {
     if (live) {
+      if (rep && rep.end) return;
       setLivePaused(!livePaused);
       post(livePaused ? 'pause' : 'go');
       return;

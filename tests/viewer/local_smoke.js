@@ -254,6 +254,22 @@ const newLines = async (n0, re) => (await evalJs(SENT)).slice(n0).filter((l) => 
     check(rp && !rp.live && rp.n >= 1 && rp.link, 'replays.html shows the sample replays (' + JSON.stringify(rp) + ')');
     await shot('web-4-replays.png');
 
+    // Once a match is over, Pause and Concede go away; New match stays.
+    await cdp('Page.navigate', { url: base });
+    st = await waitFrames();
+    await evalJs(`(() => { window.confirm = () => true; document.getElementById('concede').click(); })()`);
+    let over = null;
+    for (let i = 0; i < 60 && !over; i++) {
+      await sleep(250);
+      over = await evalJs(`(() => { const s = RtsViewer.state(); if (!s.result) return null;
+        const b = [...document.querySelectorAll('#top button')].filter((x) => !x.hidden).map((x) => x.textContent);
+        return { result: s.result, buttons: b }; })()`).catch(() => null);
+    }
+    check(over && !over.buttons.includes('Pause') && !over.buttons.includes('Resume') &&
+      !over.buttons.includes('Concede') && over.buttons.includes('New match'),
+      'after the match ends, Pause and Concede are gone and New match stays (' + JSON.stringify(over) + ')');
+    await shot('web-5-over.png');
+
     // Phones get the "not available on mobile yet" page; tablets play.
     const visit = async (ua, w, h) => {
       await cdp('Emulation.setUserAgentOverride', { userAgent: ua });
@@ -273,7 +289,7 @@ const newLines = async (n0, re) => (await evalJs(SENT)).slice(n0).filter((l) => 
     let v = await visit(iphone, 390, 844);
     check(/mobile\.html$/.test(v.path) && /Sorry, not available on mobile yet\. Please use a computer or tablet\./.test(v.text),
       'a phone gets the not-available page (' + v.path + ')');
-    await shot('web-5-phone.png');
+    await shot('web-6-phone.png');
     v = await visit(ipad, 820, 1180);
     check(!/mobile\.html$/.test(v.path) && v.live, 'a tablet plays (' + v.path + ', live ' + v.live + ')');
   } catch (e) {
