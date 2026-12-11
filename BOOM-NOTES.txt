@@ -483,8 +483,12 @@ unscrolled; the CHECK 7 attack on a remembered building is in place.
   give the count; the highlights add the top fighter.
 - Tracks: moving units leave fading prints in the sand (40 s, at
   most 1400, four fills a frame; off with Reduce effects).
+- Replays: a Summary button (end card with highlights) and the card
+  opens once by itself when a replay plays to its end.
+- Dry lightning on broken-sky nights (tilt sky bolt, faint flash,
+  thunder with sound on).
 - Test hooks: placeName(), weather(), kills(), camera({ film, mini,
-  goalCheck, director }).
+  goalCheck, director, bolt }).
 
 JUDGEMENT CALLS (pass 12)
 - Highlights redraw past frames with the live renderer, so the
