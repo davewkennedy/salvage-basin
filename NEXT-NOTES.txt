@@ -155,6 +155,33 @@ WHAT'S NEW
      reads it as r.end.stalemate === 1.
    - RTS_LOCAL.campaignDone(): true once every campaign mission has
      been won in this browser (from rts.done).
+20. Bill's playtest 3, mission 4 (from Hank):
+   - 3-1 The lookouts were a trap. The runner now tells of them when
+     the bearers reach the Narrows. The bearers rest there for up to
+     45 s while the lookouts live, and the halt message says so. The
+     horn fails the lookouts objective and takes its flag down, so it
+     no longer stays open on the win card.
+   - 3-2 Night for the view. A new map line, "dawn 720". At tick 0 the
+     engine says "night dawn=14400" (@T), the replay file gets
+     "T 0 night dawn=14400", and RTS_LOCAL.night = {dawnTick: 14400}
+     (null on day maps).
+   - 3-3 Halted bearers. A new map line, "convoy 1 worker", names
+     them. "do halt" stops them once and at once says why and when
+     they press on. Repeats do nothing, so orders a player gives them
+     while halted stand (before, they were overwritten every 2 s).
+     "do go" sends only idle bearers on. "when seen" counts only
+     raiders player 1 can see, so halts no longer come out of the fog.
+     The 20 s "stall" messages are gone. Hooks, the same in @T and
+     (with "T <tick> ") in the replay file:
+       convoy ids 1,2,3,4,5,6      (at the start and when one dies)
+       convoy halted since=T press=T <reason>
+       convoy moving
+     RTS_LOCAL.convoy = {ids, halted, since, pressOnAt, reason}.
+   - 3-5 The first glide frames the caravan: homeTile() falls back to
+     the middle of player 1's units when there is no hall.
+   Tests: scenario_convoy_halt_go_seen_dawn. campaign_4_winnable now
+   goes for the ledge only once told of it and wins on all 5 seeds.
+   The rash plan checks that a horn fails the lookouts objective.
 
 HOW TO TRY IT
 ------------------------------------------------------------------------------
