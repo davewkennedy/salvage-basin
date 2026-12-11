@@ -719,3 +719,31 @@ PASS 15 (fresh session, 2026-12-11; Bill's PLAYTEST-3, mission 4)
   grey light with a warm rim grows from the screen side that faces map
   east, full by the middle of the dawn ramp, then fades over the first
   minute of day (drawEastGrey; follows the board when it is turned).
+
+PASS 15, Bill's PLAYTEST-3 viewer items (numbers as in his file)
+- 3-5 (place banner over the M5 intro heading), 3-10 (toasts over the
+  end card) and 3-11 (a faint end banner behind every card) were
+  already fixed by c52209b; checked on M5's intro and M4's end card.
+- 3-6: a mission that ends with no winner but RTS_LOCAL.missionEnd
+  .won === false (the M5 finale, two AIs left) says "Mission failed"
+  and the mission's line, not "Mission over / No winner".
+- 3-7: sides can have names. pName(p) reads Dale's
+  RTS_LOCAL.playerNames ({ 2: 'Ash Wind', ... }) live and "pname <n>
+  <name>" header lines in replays (r.pnames), else "Player N"; pShort
+  gives "P3" for unnamed sides. Used by the side panel, the map key
+  (with its colour swatch), the Fog menu, tips, results, highlights,
+  the end card and the medals line. Names that arrive after the
+  legend was built rename it (namesCheck). Hook shape proposed by me,
+  sent to Dale by Hank; not yet in the engine.
+- 3-13: an escort (a convoy seen this match, rep.lastConvoy) gets no
+  building or army medals (Untouched, Iron Wall, Warlord, Comeback).
+  New medal Every Drop (gold, lantern ribbon): won with every bearer
+  that set out still alive. Highlights say "the caravan sets out" and
+  "Dust storm over the caravan" instead of "your camp".
+- 3-14: the campaign-complete panel no longer repeats M5's last line;
+  it says what came of each mission (the Hollow, the Salt Road, the
+  Three Springs, Lantern Rock).
+- 3-15: today's map on the title: the place name on its own line and
+  the date in one piece.
+- 3-12 ("Try again from the Map menu") is Dale's line in
+  local-engine.js; passed on.
