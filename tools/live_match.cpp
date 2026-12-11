@@ -39,10 +39,14 @@ bool parseLiveCmd(const std::string& line, Command& c) {
     return true;
 }
 
-std::vector<BasicAi> makeLiveAis(const World& w, uint64_t seed) {
+std::vector<BasicAi> makeLiveAis(const World& w, uint64_t seed, int aiLevel) {
     std::vector<BasicAi> ais;
-    for (int p = 2; p <= w.numPlayers(); ++p)
-        if (w.aiLevel(p) > 0) ais.emplace_back(p, seed);
+    for (int p = 2; p <= w.numPlayers(); ++p) {
+        if (w.aiLevel(p) <= 0) continue;  // "ai none" stays idle
+        AiConfig cfg;
+        cfg.level = aiLevel > 0 ? aiLevel : w.aiLevel(p);
+        ais.emplace_back(p, seed, cfg);
+    }
     return ais;
 }
 
@@ -60,6 +64,9 @@ std::string storyText(const World& w, bool all) {
                      l.text + "\n";
                 break;
             case StoryType::Unmark: s += "unmark " + l.id + "\n"; break;
+            case StoryType::Weather:
+                s += "storm " + l.id + (l.id == "off" ? "" : " " + std::to_string(l.state)) + "\n";
+                break;
         }
     };
     if (all) {
@@ -67,6 +74,11 @@ std::string storyText(const World& w, bool all) {
         if (!w.title().empty()) s += "title " + w.title() + "\n";
         for (auto& o : w.objectives()) line(o);
         for (auto& m : w.marks()) line(m);
+        if (w.stormPhase() != 0) {
+            uint32_t left = w.stormChange() > w.tick() ? w.stormChange() - w.tick() : 0;
+            s += std::string("storm ") + (w.stormPhase() == 1 ? "warn " : "on ") +
+                 std::to_string(left / TICKS_PER_SEC) + "\n";
+        }
     } else {
         for (auto& l : w.story()) line(l);
     }
@@ -112,6 +124,8 @@ bool verifyLiveReplay(const std::string& text, const std::string& label, LiveSet
         if (line.rfind("meta ", 0) == 0) {
             auto p = line.find(" seed=");
             if (p != std::string::npos) s.seed = std::strtoull(line.c_str() + p + 6, nullptr, 10);
+            auto ai = line.find(" ai=");
+            if (ai != std::string::npos) s.aiLevel = std::atoi(line.c_str() + ai + 4);
             auto m = line.find(" map=");
             if (m != std::string::npos) {
                 std::string name = line.substr(m + 5, line.find(' ', m + 5) - m - 5);
@@ -155,7 +169,7 @@ bool verifyLiveReplay(const std::string& text, const std::string& label, LiveSet
         result = "error: " + err;
         return false;
     }
-    std::vector<BasicAi> ais = makeLiveAis(w, s.seed);
+    std::vector<BasicAi> ais = makeLiveAis(w, s.seed, s.aiLevel);
     // Without an end line (match killed), check up to the last frame.
     uint32_t last = endTick;
     if (wantHash.empty() && !frameHash.empty()) last = frameHash.rbegin()->first;
@@ -209,11 +223,13 @@ bool LiveMatch::start(const LiveSetup& s, std::FILE* replay, Sink sink, std::str
     if (!names_.load(s_.namesPath, nerr)) names_.names.clear();
     mapName_ = s_.mapPath.substr(s_.mapPath.find_last_of('/') + 1);
     rf_ = replay;
-    file_.begin(rf_, w_, mapName_, s_.seed, s_.every, &names_, "live");
-    block("@H", ReplayWriter::headerText(w_, mapName_, s_.seed, s_.every, &names_, "live"));
+    // The AI level rides on the meta line's mode field: "mode=live ai=3".
+    std::string mode = s_.aiLevel > 0 ? "live ai=" + std::to_string(s_.aiLevel) : "live";
+    file_.begin(rf_, w_, mapName_, s_.seed, s_.every, &names_, mode);
+    block("@H", ReplayWriter::headerText(w_, mapName_, s_.seed, s_.every, &names_, mode));
     block("@K " + std::to_string(w_.tick()), stream_.frameText(w_, false));
-    if (w_.hasScenario()) block("@T " + std::to_string(w_.tick()), storyText(w_, true));
-    ais_ = makeLiveAis(w_, s_.seed);
+    if (w_.hasScenario() || w_.hasWeather()) block("@T " + std::to_string(w_.tick()), storyText(w_, true));
+    ais_ = makeLiveAis(w_, s_.seed, s_.aiLevel);
     return true;
 }
 
@@ -244,7 +260,7 @@ void LiveMatch::tick() {
         if (wantKey_) {
             ReplayWriter fresh;
             block("@K " + std::to_string(w_.tick()), fresh.frameText(w_, true));
-            if (w_.hasScenario()) block("@T " + std::to_string(w_.tick()), storyText(w_, true));
+            if (w_.hasScenario() || w_.hasWeather()) block("@T " + std::to_string(w_.tick()), storyText(w_, true));
             wantKey_ = false;
         }
         return;
@@ -271,7 +287,7 @@ void LiveMatch::tick() {
         if (wantKey_) {
             ReplayWriter fresh;
             block("@K " + tk, fresh.frameText(w_, true));
-            if (w_.hasScenario()) block("@T " + tk, storyText(w_, true));
+            if (w_.hasScenario() || w_.hasWeather()) block("@T " + tk, storyText(w_, true));
             wantKey_ = false;
         }
         block("@D " + tk, stream_.frameText(w_, false));

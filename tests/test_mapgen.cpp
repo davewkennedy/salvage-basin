@@ -138,3 +138,26 @@ TEST(mapgen_trained_units_appear_on_image_tiles) {  // SRS-RMG-004
         CHECK_MSG(t2x == m.w - 1 - t1x && t2y == (mirror ? t1y : m.h - 1 - t1y), spec);
     }
 }
+
+TEST(ai_levels_differ) {  // SRS-AI-007: easy < normal < hard economies
+    MapDef m;
+    std::string err;
+    REQUIRE(MapDef::loadFile("random:basin:9", m, err));
+    int workers[4] = {0, 0, 0, 0};
+    for (int lv = 1; lv <= 3; ++lv) {
+        World w;
+        REQUIRE(World::create(t::data(), m, 9, w, err));
+        AiConfig cfg;
+        cfg.level = lv;
+        BasicAi a(1, 9, cfg);
+        for (int i = 0; i < 8 * 60 * TICKS_PER_SEC; ++i) {
+            for (auto& c : a.think(w)) w.submit(c);
+            w.step();
+        }
+        for (auto& e : w.entities())
+            if (e.owner == 1 && w.data().kinds[e.kind].carry > 0) ++workers[lv];
+    }
+    CHECK_MSG(workers[1] < workers[2] && workers[2] < workers[3],
+              std::to_string(workers[1]) + " " + std::to_string(workers[2]) + " " +
+                  std::to_string(workers[3]));
+}

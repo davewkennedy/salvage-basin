@@ -58,9 +58,16 @@
     { id: 'tutorial_1', title: 'Tutorial 1: First steps', blurb: 'Select and move units, look around the map, scout.' },
     { id: 'tutorial_2', title: 'Tutorial 2: Water and scrap', blurb: 'Gather resources and train workers.' },
     { id: 'tutorial_3', title: 'Tutorial 3: Build a camp', blurb: 'Housing, a drop-off by distant scrap, a trainer.' },
-    { id: 'tutorial_4', title: 'Tutorial 4: Hold the line', blurb: 'Train soldiers, learn the counters, beat a raid and strike back.' }
+    { id: 'tutorial_4', title: 'Tutorial 4: Hold the line', blurb: 'Train soldiers, learn the counters, beat a raid and strike back.' },
+    { id: 'campaign_1', title: 'Mission 1: The Dry Season', blurb: 'Race the Rust Gate clan to the springs of the Green Hollow. Dust storms.' }
   ];
   var MISSION_KEY = 'rts.mission';
+  // The computer player's skill for skirmish and random maps (missions
+  // use their own): 1 easy, 2 normal, 3 hard; remembered.
+  var AI_KEY = 'rts.ai', AI_NAMES = { 1: 'Easy', 2: 'Normal', 3: 'Hard' };
+  var aiLevel = 2;
+  try { aiLevel = +localStorage.getItem(AI_KEY) || 2; } catch (e) { /* no storage */ }
+  if (!AI_NAMES[aiLevel]) aiLevel = 2;
   function missionOf(id) {
     for (var i = 0; i < MISSIONS.length; i++) if (MISSIONS[i].id === id) return MISSIONS[i];
     return null;
@@ -83,12 +90,13 @@
     }
     if (mapSpec.indexOf('maps/') !== 0) mission = null;
   }
+  function aiTag() { return aiLevel === 2 ? '' : ' (' + AI_NAMES[aiLevel] + ' AI)'; }
   function mapLabel(spec) {
     var t = /^maps\/(\w+)\.txt$/.exec(spec || '');
     if (t && missionOf(t[1])) return missionOf(t[1]).title;
     var m = /^random:(\w+):(\d+):(\w+)$/.exec(spec || '');
-    if (!m) return 'Skirmish (hand-made map)';
-    return 'Random ' + STYLE_NAME[m[1]] + ' #' + m[2] + (m[3] === 'mirror' ? ', mirrored' : '');
+    if (!m) return 'Skirmish (hand-made map)' + aiTag();
+    return 'Random ' + STYLE_NAME[m[1]] + ' #' + m[2] + (m[3] === 'mirror' ? ', mirrored' : '') + aiTag();
   }
 
   var worker = null;
@@ -105,6 +113,12 @@
     map: mapSpec,    // the map being played ('' = the hand-made map)
     sent: [],        // lines sent to the engine (test hook; last 200)
     mission: mission ? mission.id : '',  // the mission being played
+    storyTitle: '',  // mission state from @T blocks (test hooks)
+    storyLog: [],
+    objectives: [],
+    marks: [],
+    storm: 'off',    // 'off', 'warn' or 'on' (dust storms)
+    ai: aiLevel,     // the AI skill for skirmish and random maps
     events: events,
     post: post,
     replay: replay,
@@ -114,8 +128,10 @@
     //     a new match, as the Map menu's Start does, without asking.
     //     random: style 'any' | 'basin' | 'canyon' | 'lakes', sym 'any' |
     //     'rot' | 'mirror', seed 0..4294967295 (missing: a random one).
-    //     tutorial: mission = an id from tutorials(). Returns false (and
-    //     does nothing) for a bad choice.
+    //     tutorial: mission = an id from tutorials(). ai (skirmish and
+    //     random): 'easy' | 'normal' | 'hard' or 1..3, remembered;
+    //     missing = as before. Returns false (and does nothing) for a
+    //     bad choice.
     //   tutorials()  [{ id, title, blurb }] in play order
     startMatch: startMatch,
     tutorials: function () {
@@ -129,7 +145,7 @@
     game = { header: null, ended: false, endLine: null, paused: false, started: false };
     buf = '';
     cur = null;
-    worker.postMessage({ type: 'start', seed: seed, gen: gen, map: mapSpec });
+    worker.postMessage({ type: 'start', seed: seed, gen: gen, map: mapSpec, ai: mission ? 0 : aiLevel });
   }
 
   function fail(msg) {
@@ -190,6 +206,7 @@
     var text = b.lines.join('\n');
     var i, c;
     if (tag === '@H') { g.header = text; return; }
+    if (tag === '@T') { story(b.lines); return; }
     if (tag === '@P') {
       g.paused = tickStr === '1';
       for (i = 0; i < clients.length; i++) {
@@ -315,6 +332,216 @@
     setTimeout(function () { if (done) done(status); }, 0);
   }
 
+  // ------------------------------------------------- scenario story
+  // @T blocks (tools/rts_live.cpp): mission title, messages, objectives
+  // and map markers, drawn here as an overlay of our own over the map
+  // (no viewer.js change; colours from viewer.css). Texts may name kinds
+  // and resources as {key}: the header's display names replace them.
+  var storyEl = null, objs = [], marks = {}, msgs = [], storyTitle = '';
+  // The viewer's panel look (viewer.css :root variables; fallbacks for
+  // an older stylesheet): brushed metal over a dark gradient.
+  var PANEL_CSS = 'background:var(--grain,none),linear-gradient(rgba(58,46,36,.95),rgba(28,21,16,.95));' +
+    'border:1px solid #6b5a47;border-radius:4px;' +
+    'box-shadow:0 4px 14px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,235,205,.1);' +
+    'color:var(--ink,#eee);font:14px/1.35 var(--font,sans-serif);';
+  var HEAD_CSS = 'font-size:11px;text-transform:uppercase;letter-spacing:.16em;' +
+    'color:var(--accent,#e0a458);font-weight:bold;';
+  function displayName(key) {
+    var re = new RegExp('(^|\\n)name ' + key.replace(/[^\w]/g, '') + ' ([^\\n]*)');
+    var m = game && game.header ? re.exec(game.header) : null;
+    return m ? m[2] : key;
+  }
+  function storyText(s) {
+    return String(s).replace(/\{(\w+)\}/g, function (_, k) { return displayName(k); });
+  }
+  function el(tag, css, text) {
+    var e = document.createElement(tag);
+    if (css) e.style.cssText = css;
+    if (text !== undefined) e.textContent = text;
+    return e;
+  }
+  function storyRoot() {
+    if (storyEl) return storyEl;
+    var stage = document.getElementById('stage');
+    if (!stage) return null;
+    var box = PANEL_CSS;
+    storyEl = {
+      obj: el('div', 'position:absolute;left:10px;top:10px;max-width:320px;padding:8px 10px;' +
+        'z-index:20;pointer-events:none;' + box + 'border-left:4px solid var(--accent,#e0a458);'),
+      log: el('div', 'position:absolute;left:50%;bottom:14px;transform:translateX(-50%);' +
+        'width:min(640px,80%);z-index:20;pointer-events:none;'),
+      banner: el('div', 'position:absolute;left:50%;top:38%;transform:translate(-50%,-50%);' +
+        'padding:14px 26px;z-index:21;pointer-events:none;transition:opacity .7s;' + box +
+        'font-size:22px;font-weight:bold;color:var(--accent,#e0a458);letter-spacing:.04em;'),
+      marks: el('div', 'position:fixed;left:0;top:0;width:0;height:0;z-index:15;pointer-events:none')
+    };
+    storyEl.obj.id = 'story-objectives';
+    storyEl.log.id = 'story-log';
+    storyEl.banner.id = 'story-banner';
+    storyEl.obj.hidden = storyEl.banner.hidden = true;
+    storyEl.box = box;
+    stage.appendChild(storyEl.obj);
+    stage.appendChild(storyEl.log);
+    stage.appendChild(storyEl.banner);
+    document.body.appendChild(storyEl.marks);
+    requestAnimationFrame(placeMarks);
+    return storyEl;
+  }
+  function drawObjectives() {
+    var r = storyRoot();
+    if (!r) return;
+    r.obj.textContent = '';
+    r.obj.hidden = !objs.length;
+    r.obj.appendChild(el('div', HEAD_CSS + 'margin-bottom:4px', storyTitle || 'Objectives'));
+    objs.forEach(function (o) {
+      var mark = o.state === 1 ? '✔ ' : o.state === 2 ? '✘ ' : '▸ ';
+      r.obj.appendChild(el('div', o.state === 1 ? 'opacity:.6;text-decoration:line-through' :
+        o.state === 2 ? 'color:var(--rust,#b8623a)' : '', mark + storyText(o.text)));
+    });
+  }
+  function addMessage(text) {
+    var r = storyRoot();
+    if (!r) return;
+    var m = el('div', 'margin-top:6px;padding:7px 12px;transition:opacity .8s;' + r.box,
+      storyText(text));
+    r.log.appendChild(m);
+    msgs.push(m);
+    while (msgs.length > 3) msgs.shift().remove();
+    // Long enough to read: about 4 words a second, at least 9 s.
+    var ms = Math.max(9000, String(text).split(/\s+/).length * 260);
+    setTimeout(function () { m.style.opacity = '0'; }, ms);
+    setTimeout(function () {
+      m.remove();
+      var k = msgs.indexOf(m);
+      if (k >= 0) msgs.splice(k, 1);
+    }, ms + 900);
+  }
+  function showBanner(text) {
+    var r = storyRoot();
+    if (!r) return;
+    r.banner.textContent = text;
+    r.banner.hidden = false;
+    r.banner.style.opacity = '1';
+    setTimeout(function () { r.banner.style.opacity = '0'; }, 4500);
+    setTimeout(function () { r.banner.hidden = true; }, 5300);
+  }
+  function placeMarks() {
+    requestAnimationFrame(placeMarks);
+    if (!storyEl || !window.RtsViewer) return;
+    var cv = document.getElementById('map');
+    var cr = cv ? cv.getBoundingClientRect() : null;
+    Object.keys(marks).forEach(function (id) {
+      var m = marks[id], p = RtsViewer.toPage(m.x * 256 + 128, m.y * 256 + 128);
+      var inside = cr && p.x >= cr.left && p.x <= cr.right && p.y >= cr.top && p.y <= cr.bottom;
+      m.el.hidden = !inside;
+      m.el.style.left = (p.x - window.scrollX) + 'px';
+      m.el.style.top = (p.y - window.scrollY) + 'px';
+    });
+  }
+  // Dust storms (@T "storm warn|on <s>", "storm off"): a countdown chip
+  // at the top of the map and a moving dust haze over it while the storm
+  // blows. The sim itself cuts sight and speed; this only shows it.
+  var stormEl = null, stormState = { phase: 'off', until: 0 }, stormTimer = 0;
+  function stormView(phase, secs) {
+    var stage = document.getElementById('stage');
+    if (!stage) return;
+    if (!stormEl) {
+      if (!document.getElementById('story-storm-css')) {
+        var css = document.createElement('style');
+        css.id = 'story-storm-css';
+        css.textContent = '@keyframes rts-dust{from{background-position:0 0,0 0}' +
+          'to{background-position:-400px 120px,-900px 60px}}';
+        document.head.appendChild(css);
+      }
+      stormEl = {
+        chip: el('div', 'position:absolute;left:50%;top:10px;transform:translateX(-50%);' +
+          'padding:5px 14px;z-index:20;pointer-events:none;' + PANEL_CSS +
+          'font-weight:bold;color:var(--accent,#e0a458);border-color:var(--brass,#b08d57)'),
+        haze: el('div', 'position:absolute;inset:0;z-index:5;pointer-events:none;' +
+          'transition:opacity 2s;opacity:0;' +
+          'background-image:repeating-linear-gradient(100deg,rgba(196,150,90,.0) 0 40px,' +
+          'rgba(196,150,90,.18) 60px 120px,rgba(196,150,90,0) 150px 200px),' +
+          'linear-gradient(rgba(150,105,60,.38),rgba(150,105,60,.38));' +
+          'animation:rts-dust 6s linear infinite')
+      };
+      stormEl.chip.id = 'storm-chip';
+      stormEl.haze.id = 'storm-haze';
+      stormEl.chip.hidden = true;
+      stage.appendChild(stormEl.haze);
+      stage.appendChild(stormEl.chip);
+    }
+    stormState = { phase: phase, until: Date.now() + secs * 1000 };
+    api.storm = phase;
+    stormEl.haze.style.opacity = phase === 'on' ? '1' : '0';
+    if (phase === 'warn') addMessage('Dust storm coming in ' + secs + ' seconds! Sight will drop to a few tiles and everyone moves slower.');
+    else if (phase === 'on') addMessage('Dust storm! You can barely see. It passes in about ' + secs + ' seconds.');
+    else if (phase === 'off' && secs >= 0) addMessage('The dust storm has passed.');
+    clearInterval(stormTimer);
+    var tickChip = function () {
+      var s = Math.max(0, Math.ceil((stormState.until - Date.now()) / 1000));
+      if (stormState.phase === 'off') { stormEl.chip.hidden = true; clearInterval(stormTimer); return; }
+      // The sim's clock runs at real time; a paused match drifts a little
+      // until the next @T line resets it.
+      stormEl.chip.hidden = false;
+      stormEl.chip.textContent = (stormState.phase === 'warn' ? 'Dust storm in ' : 'Dust storm: ') + s + ' s';
+    };
+    tickChip();
+    stormTimer = setInterval(tickChip, 500);
+  }
+
+  function story(lines) {
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', function () { story(lines); });
+      return;
+    }
+    if (!storyRoot()) return;
+    // A mission: the skirmish goal box does not apply.
+    var hideGoal = function () {
+      var goal = document.getElementById('goal');
+      if (goal) goal.hidden = true;
+    };
+    lines.forEach(function (l) {
+      var sp = l.indexOf(' '), tag = sp < 0 ? l : l.slice(0, sp), rest = sp < 0 ? '' : l.slice(sp + 1);
+      var f = rest.split(' ');
+      if (tag === 'reset') {
+        objs = [];
+        Object.keys(marks).forEach(function (id) { marks[id].el.remove(); });
+        marks = {};
+        if (stormEl && stormState.phase !== 'off') stormView('off', -1);
+      } else if (tag === 'storm') {
+        stormView(f[0], +f[1] || 0);
+      } else if (tag === 'title') {
+        hideGoal();
+        if (storyTitle !== rest) showBanner(rest);
+        storyTitle = rest;
+        api.storyTitle = rest;
+      } else if (tag === 'msg') {
+        addMessage(rest);
+        api.storyLog.push(storyText(rest));
+      } else if (tag === 'obj') {
+        hideGoal();
+        var o = { id: f[0], state: +f[1], text: f.slice(2).join(' ') }, found = false;
+        objs.forEach(function (x, i) { if (x.id === o.id) { objs[i] = o; found = true; } });
+        if (!found) objs.push(o);
+      } else if (tag === 'mark') {
+        if (marks[f[0]]) marks[f[0]].el.remove();
+        var me = el('div', 'position:fixed;transform:translate(-50%,-100%);text-align:center;' +
+          'white-space:nowrap;font:bold 13px var(--font,sans-serif);color:var(--accent,#e0a458);' +
+          'text-shadow:0 0 3px #000,0 0 3px #000');
+        me.className = 'story-mark';
+        me.appendChild(el('div', '', storyText(f.slice(3).join(' '))));
+        me.appendChild(el('div', 'font-size:22px;line-height:1', '⚑'));
+        storyEl.marks.appendChild(me);
+        marks[f[0]] = { x: +f[1], y: +f[2], el: me };
+      } else if (tag === 'unmark') {
+        if (marks[f[0]]) { marks[f[0]].el.remove(); delete marks[f[0]]; }
+      }
+    });
+    api.objectives = objs.map(function (o) { return { id: o.id, state: o.state, text: storyText(o.text) }; });
+    api.marks = Object.keys(marks);
+    drawObjectives();
+  }
+
   // The replay so far (rts_replay()); cb(text).
   function replay(cb) {
     if (!worker) { cb(''); return; }
@@ -381,6 +608,9 @@
     if (s === undefined || s === null || s === '') s = Math.floor(Math.random() * 1000000);
     s = Number(s);
     if (!(Math.floor(s) === s && s >= 0 && s < 4294967296)) return false;
+    var lv = c.ai === undefined || c.ai === null ? aiLevel :
+      ({ easy: 1, normal: 2, hard: 3 })[c.ai] || +c.ai;
+    if (!AI_NAMES[lv]) return false;
     if (kind === 'tutorial') {
       if (!missionOf(c.mission)) return false;
     } else if (kind === 'random') {
@@ -399,6 +629,7 @@
       } else {
         sessionStorage.removeItem(MISSION_KEY);
         localStorage.setItem(MAP_KEY, JSON.stringify(choice));
+        localStorage.setItem(AI_KEY, String(lv));
       }
       sessionStorage.setItem(SEED_KEY, String(kind === 'random' ? s : seed + 1));
     } catch (e) { /* no storage: the default map */ }
@@ -425,23 +656,27 @@
     var p = document.createElement('div');
     p.id = 'map-menu';
     p.setAttribute('role', 'dialog');
-    p.style.cssText = 'position:fixed;top:48px;right:12px;z-index:50;background:#2a2620;' +
-      'color:#eee;border:1px solid #8a7a5a;border-radius:6px;padding:12px 14px;' +
-      'font:14px sans-serif;width:300px;box-shadow:0 4px 18px rgba(0,0,0,.5)';
+    p.style.cssText = 'position:fixed;top:48px;right:12px;z-index:50;padding:12px 14px;' +
+      'width:300px;' + PANEL_CSS;
     var opt = function (v, t, cur) {
       return '<option value="' + v + '"' + (v === cur ? ' selected' : '') + '>' + t + '</option>';
     };
     var cur = /^random:(\w+):(\d+):(\w+)$/.exec(mapSpec || '');
+    // A random map opened from a link shows its own style and layout;
+    // otherwise the player's remembered choice (which may be "Any").
+    var fromLink = cur && urlMap !== undefined;
+    var curStyle = fromLink ? cur[1] : choice.style;
+    var curSym = fromLink ? cur[3] : choice.sym;
     p.innerHTML =
-      '<div style="font-weight:bold;margin-bottom:8px">Choose a map</div>' +
+      '<div style="' + HEAD_CSS + 'margin-bottom:8px">Choose a map</div>' +
       '<label style="display:block;margin:4px 0"><input type="radio" name="mm-kind" value="random"' +
       (!mission && (mapSpec || choice.kind === 'random') ? ' checked' : '') + '> Random map: a new one every match</label>' +
       '<div style="margin:2px 0 8px 22px">' +
-      '<label>Style <select id="mm-style">' + opt('any', 'Any', choice.style) +
-      opt('basin', 'Open basin', choice.style) + opt('canyon', 'Canyon', choice.style) +
-      opt('lakes', 'Dry lakes', choice.style) + '</select></label><br>' +
-      '<label>Layout <select id="mm-sym">' + opt('any', 'Any', choice.sym) +
-      opt('rot', 'Corners (rotated)', choice.sym) + opt('mirror', 'Sides (mirrored)', choice.sym) +
+      '<label>Style <select id="mm-style">' + opt('any', 'Any', curStyle) +
+      opt('basin', 'Open basin', curStyle) + opt('canyon', 'Canyon', curStyle) +
+      opt('lakes', 'Dry lakes', curStyle) + '</select></label><br>' +
+      '<label>Layout <select id="mm-sym">' + opt('any', 'Any', curSym) +
+      opt('rot', 'Corners (rotated)', curSym) + opt('mirror', 'Sides (mirrored)', curSym) +
       '</select></label><br>' +
       '<label>Map seed <input id="mm-seed" type="text" inputmode="numeric" size="10" value="' +
       (cur ? cur[2] : seed + 1) + '"></label> <button id="mm-roll" title="A new random seed">Roll</button>' +
@@ -453,6 +688,9 @@
       (mission ? ' checked' : '') + '> Tutorial <select id="mm-mission">' +
       MISSIONS.map(function (m) { return opt(m.id, m.title, mission ? mission.id : ''); }).join('') +
       '</select></label>' +
+      '<label style="display:block;margin:8px 0 2px">Opponent <select id="mm-ai">' +
+      opt('1', 'Easy', String(aiLevel)) + opt('2', 'Normal', String(aiLevel)) +
+      opt('3', 'Hard', String(aiLevel)) + '</select></label>' +
       '<div id="mm-link" style="font-size:12px;margin:8px 0;word-break:break-all;opacity:.85"></div>' +
       '<div style="text-align:right;margin-top:8px"><button id="mm-cancel">Cancel</button> ' +
       '<button id="mm-start" style="font-weight:bold">Start match</button></div>';
@@ -462,7 +700,7 @@
       var kind = (p.querySelector('input[name=mm-kind]:checked') || {}).value || 'skirmish';
       var s = parseInt(q('mm-seed').value, 10);
       return { kind: kind, style: q('mm-style').value, sym: q('mm-sym').value,
-        seed: s >= 0 && s < 4294967296 ? s : -1, mission: q('mm-mission').value };
+        seed: s >= 0 && s < 4294967296 ? s : -1, mission: q('mm-mission').value, ai: +q('mm-ai').value };
     };
     var showLink = function () {
       var c = read();

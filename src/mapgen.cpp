@@ -417,6 +417,10 @@ bool generateMap(const MapGenParams& p, MapDef& out, std::string& err, MapGenRep
     mp.id = 2;
     m.players.push_back(mp);
     m.entities = g.ents;
+    // Random maps have the basin's weather: dust storms, and springs
+    // that refill (water is the resource that lasts).
+    m.storms = true;
+    m.refill = true;
     for (size_t i = 0; i < m.entities.size(); ++i) m.entities[i].line = int(i) + 1;
     if (report) {
         rep.nearAmount.assign(2, std::vector<int32_t>(NUM_RES, 0));
@@ -549,6 +553,8 @@ std::string mapToText(const MapDef& m, const std::string& comment) {
         s += '\n';
     }
     s += "end\n";
+    if (m.storms) s += "weather storms\n";
+    if (m.refill) s += "springs refill\n";
     for (auto& p : m.players) {
         s += "player " + std::to_string(p.id) + " stock";
         for (int r = 0; r < NUM_RES; ++r) s += " " + std::to_string(p.stock[r]);

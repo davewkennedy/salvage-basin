@@ -19,6 +19,7 @@ add_library(rts_sim STATIC
   src/ai.cpp
   src/mapgen.cpp
   src/scenario.cpp
+  src/weather.cpp
 )
 target_include_directories(rts_sim PUBLIC include)
 
@@ -31,10 +32,15 @@ if(EMSCRIPTEN)
   target_link_options(rts_wasm PRIVATE
     -sMODULARIZE=1 -sEXPORT_NAME=createRtsModule
     -sENVIRONMENT=web,worker,node -sALLOW_MEMORY_GROWTH=1
-    "-sEXPORTED_FUNCTIONS=_rts_start,_rts_start_map,_rts_input,_rts_tick,_rts_replay,_rts_verify,_malloc,_free"
+    "-sEXPORTED_FUNCTIONS=_rts_start,_rts_start_map,_rts_set_ai,_rts_input,_rts_tick,_rts_replay,_rts_verify,_malloc,_free"
     "-sEXPORTED_RUNTIME_METHODS=ccall,cwrap,UTF8ToString,stringToUTF8,lengthBytesUTF8"
     "SHELL:--embed-file ${CMAKE_SOURCE_DIR}/data@/data"
     "SHELL:--embed-file ${CMAKE_SOURCE_DIR}/maps@/maps")
+  # Relink when an embedded file changes (a new or edited map, say).
+  # The glob is read at configure time: build_wasm.sh re-runs cmake.
+  file(GLOB RTS_EMBEDDED CONFIGURE_DEPENDS
+    ${CMAKE_SOURCE_DIR}/data/* ${CMAKE_SOURCE_DIR}/maps/*)
+  set_target_properties(rts_wasm PROPERTIES LINK_DEPENDS "${RTS_EMBEDDED}")
   return()
 endif()
 
@@ -48,6 +54,7 @@ add_executable(rts_tests
   tests/test_mapgen.cpp
   tests/test_scenario.cpp
   tests/test_tutorial.cpp
+  tests/test_weather.cpp
 )
 target_link_libraries(rts_tests PRIVATE rts_sim)
 target_compile_definitions(rts_tests PRIVATE
