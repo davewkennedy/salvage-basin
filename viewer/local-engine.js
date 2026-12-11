@@ -81,7 +81,8 @@
     { id: 'campaign_3', arc: 1, title: 'Mission 3: Three Springs', blurb: 'Take and hold all three springs of the basin. The Rust Gate comes with everything.' },
     { id: 'campaign_4', arc: 1, title: 'Mission 4: The Night Caravan', blurb: 'Escort six water bearers to Lantern Rock by night. The Ash Wind waits along the road.' },
     { id: 'campaign_5', arc: 1, title: 'Mission 5: The Long Well', blurb: 'The finale. The Ash Wind and the Rust Gate both march for the springs, and fight each other too.' },
-    { id: 'campaign_6', arc: 2, title: 'Mission 6: High Water', blurb: 'The rains came. Fetch scrap from the Drowned Market across the Old Channel, whose fords flood with the tide.' }
+    { id: 'campaign_6', arc: 2, title: 'Mission 6: High Water', blurb: 'The rains came. Fetch scrap from the Drowned Market across the Old Channel, whose fords flood with the tide.' },
+    { id: 'campaign_7', arc: 2, title: 'Mission 7: The Drowned Fields', blurb: 'Twenty field folk are stranded on knolls in the flood. Fetch them home before the water and the Iron Ferry take them.' }
   ];
   var MISSION_KEY = 'rts.mission';
   // Missions won in this browser: { id: 1 }.
