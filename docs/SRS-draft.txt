@@ -19,6 +19,8 @@ Rev   Date        Author  Description
                           and RMG built (status notes under each); new
                           areas WTH (weather, water) and SRS-AI-007
                           (AI levels that really differ).
+0.4   2026-12-11  Dale    Missions 4-6; the second story arc begins
+                          (SRS-CMP-005, TRG-011, TRG-012).
 
 
 APPROVAL (unsigned)
@@ -708,6 +710,22 @@ a free-for-all against the Ash Wind (normal AI) and the Rust Gate
 scripted win test and a "rash plan" test that ends in a win or a clean
 loss, never stuck. Carry-over: mission 4 gets guards for winning 3;
 mission 5 gets something for each of missions 1 to 4 won.
+Status 2026-12-11 (second arc): mission 6, maps/campaign_6.txt, "High
+Water", opens the second story arc, "The Wet Season" (missions 6-10;
+the plan is in NEXT-NOTES). Two fords cross a river that floods on a
+tide. Bring 800 scrap home from the far bank before 20:00, against the
+Iron Ferry's guards and raft raids. Scripted win and rash-plan tests
+are campaign_6_winnable and campaign_6_rash_ends_cleanly.
+SRS-CMP-005  The campaign shall be told in story arcs. The last mission
+             of an arc shall close its story, and the next arc shall be
+             playable without the earlier arc won.
+SRS-TRG-011  A map shall be able to have crossings that flood on a
+             timed cycle. Each flood shall be warned at least 20
+             seconds ahead, and units standing in a crossing when it
+             floods shall be lost.
+SRS-TRG-012  A trigger shall be able to test the resources a player has
+             delivered since the start, whatever was spent since.
+Priority: P2. Verify: T (scenario_ford_tide_gathered, campaign_6_*).
 SRS-CMP-004  Every campaign mission shall end in a win or a loss with a
              closing line, and none shall run on with no way to end
              (a rash plan in the tests ends cleanly in each one).
