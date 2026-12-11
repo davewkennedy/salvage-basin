@@ -364,6 +364,8 @@ button.short { opacity: .75; }
 #endcard .ec-kicker { margin: 0 0 4px; font-size: 11px; letter-spacing: .2em; text-transform: uppercase; color: var(--muted); }
 #endcard .ec-detail { margin: 6px 0 2px; color: var(--ink); }
 #endcard .ec-arc { margin: 4px 0 2px; color: #ffd36a; font-style: italic; letter-spacing: .02em; }
+#endcard .ec-near { margin: 4px 0 2px; color: var(--muted); letter-spacing: .02em; }
+#endcard .ec-near b { color: #e8a080; }
 #endcard .ec-time { margin: 0 0 10px; color: var(--muted); font-size: 12px; }
 #endcard table { margin: 0 auto 14px; border-collapse: collapse; font-size: 13px; }
 #endcard th { padding: 4px 14px; color: var(--muted); font-weight: 600; }
@@ -853,6 +855,7 @@ body.photo #mod-chip, #stage:has(#endcard) #mod-chip { visibility: hidden !impor
 #endcard .ec-plan img { width: 22px; height: 22px; }
 #title-skirmish .plan { display: inline-flex; align-items: center; gap: 4px; color: #f0d6a6; }
 #title-skirmish .plan img { width: 16px; height: 16px; }
+#title-skirmish .plan[hidden] { display: none; }
 #endcard .ec-ch { margin: 2px 0 2px; letter-spacing: .02em; color: var(--ink); }
 #endcard .ec-ch.won b { color: #9fd67a; }
 #endcard .ec-ch.lost b { color: #e8846e; }
@@ -880,3 +883,20 @@ body.photo #mod-chip, #stage:has(#endcard) #mod-chip { visibility: hidden !impor
 #journal .jr-day.won::after { content: '\2713'; position: absolute; right: 2px; top: 0; color: #2f6a1e; font-weight: 700; }
 #journal .jr-day.today { outline: 2px solid #d98a3a; outline-offset: -1px; }
 #journal .jr-day b { color: #2a1d12; font-size: 11px; }
+/* Short screens (1366x768): the end card fits without a scrollbar when
+   it can (Bill r5: M10's card, 5 medals and 6 frames, was 1180 px). */
+@media (max-height: 880px) {
+  #endcard .ec-inner { padding: 12px 22px 12px; }
+  #endcard h2 { font-size: 30px; }
+  #endcard .ec-detail { margin-top: 4px; line-height: 1.3; }
+  #endcard .ec-time { margin-bottom: 6px; }
+  #endcard .ec-medals { max-width: 1000px; gap: 4px 12px; margin-bottom: 8px; }
+  #endcard .ec-medal img { width: 24px; height: 34px; }
+  #endcard .ec-tabs { margin-bottom: 6px; }
+  #endcard th { padding: 2px 14px; }
+  #endcard td { padding: 2px 14px; }
+  #endcard table { margin-bottom: 8px; }
+  #endcard .ec-reel { margin-bottom: 8px; }
+  #endcard .ec-strip { padding: 12px 8px; }
+  #endcard .ec-cap { max-width: 112px; }
+}

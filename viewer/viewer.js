@@ -764,6 +764,14 @@
   function missionFile() {
     return String(rep && rep.meta.map || '').replace(/^.*[\\/]/, '').replace(/\.txt$/, '');
   }
+  // The rescue mission (M7): its end card counts the folk brought over.
+  // M10 also has a civil side, but nobody is rescued there (Bill r5).
+  // Dale's RTS_LOCAL.missionKind when it is there, else the mission id.
+  function isRescueMission() {
+    var L = window.RTS_LOCAL;
+    if (live && L && L.mission && typeof L.missionKind === 'string') return L.missionKind === 'rescue';
+    return (live && L && L.mission ? String(L.mission) : missionFile()) === 'campaign_7';
+  }
   function replayWho() {
     var m = rep.meta, np = m.players || 2;
     if (m.mode !== 'live') return np + ' AI players';
@@ -3534,7 +3542,9 @@
       // A side seen once that has nothing left is out (Bill 4: a clan
       // wiped out in M5 still said "hidden by fog"), even if the sim
       // has not flagged it.
-      var out = P.defeated || (p !== 1 && sideSeen[p] && wk + army + bld + nfolk === 0);
+      // The winner is never "defeated" (Bill r5: M6's loss showed both
+      // sides defeated, as the Iron Ferry had nothing left in the field).
+      var out = !(rep.end && rep.end.winner === p) && (P.defeated || (p !== 1 && sideSeen[p] && wk + army + bld + nfolk === 0));
       html += '<div class="pl' + (fogView && p !== fogView ? ' slim' : '') + ' p' + p + '"><div class="name">' + esc(pName(p)) +
         (live && p === 1 ? ' (you)' : '') + (out ? (civil(p) ? ' <span class="kv">none left out there</span>' : ' <span class="defeated">defeated</span>') : '') + '</div>';
       // The rival's plan (AI personality) and its one-line hint.
@@ -3572,7 +3582,7 @@
     }
     var t = Math.floor(headTick);
     html += '<div class="kv">' + esc(String(rep.meta.map || '')) + ', seed ' + esc(String(rep.meta.seed)) +
-      (rep.end ? ', ended at ' + fmtTime(rep.end.tick) + (rep.end.winner > 0 ? ' (P' + rep.end.winner + ' won)' : '') : '') + '</div>';
+      (rep.end ? ', ended at ' + fmtTime(rep.end.tick) + (rep.end.winner > 0 ? ' (' + (live && rep.end.winner === 1 ? 'you' : esc(pShort(rep.end.winner))) + ' won)' : '') : '') + '</div>';
     if (html !== hudKey) { $('hud').innerHTML = html; hudKey = html; $('hud').classList.toggle('many', np > 2); }
     $('clock').textContent = fmtTime(t) + '  t=' + t;
     if (!live) $('scrub').value = String(t);
@@ -5292,7 +5302,7 @@
     var box = el('div', { 'class': 'ec-reel', role: 'group', 'aria-label': 'Highlights' },
       '<div class="ec-reel-head"><span>Highlights</span><small>click a frame for a print</small></div><div class="ec-strip"></div>');
     card.querySelector('table').insertAdjacentElement('afterend', box);
-    var strip = box.querySelector('.ec-strip'), d = view.dpr, small = innerHeight < 700;
+    var strip = box.querySelector('.ec-strip'), d = view.dpr, small = innerHeight < 880;
     var tw = Math.round((small ? 112 : 140) * d), th = Math.round(tw * 0.62);
     ms.forEach(function (m, i) {
       var f = el('button', { 'class': 'ec-frame' + (m.keeper ? ' keeper' : ''), title: m.label + ' (' + fmtTime(m.t) + ')' },
@@ -5383,6 +5393,38 @@
     });
     return out;
   }
+  // A mission end card's buttons and story line, from plain inputs (so
+  // a test can try every case): { mi, won, canStart, arcEnd, arcDone,
+  // arcName, moreToCome } -> { btns, arcLine }. The last mission of a
+  // story arc won (Dale's RTS_LOCAL.arcEnd), and with it that story
+  // (arcDone): its ending first, then "Begin the next story" only if
+  // there is a next mission (Bill r5: with none, the old text swap
+  // dropped a stray label between two buttons). The last mission built
+  // so far of an unfinished arc says so (moreToCome).
+  // Side p started with a worker or a building (anything to run an
+  // economy with).
+  function hadEconomy(p) {
+    var any = false;
+    rep.frames[0].ents.forEach(function (e) {
+      var k = e.owner === p && rep.kinds[e.kind];
+      if (k && (k.cat === 'b' || k.carry > 0)) any = true;
+    });
+    return any;
+  }
+  function missionButtons(o) {
+    var mi = o.mi, won = !!o.won, story = won && !mi.tut && o.arcEnd;
+    var ending = story && o.arcDone, next = won && !!mi.next && !!o.canStart;
+    var nextText = story ? 'Begin the next story' : mi.nextLabel;
+    var btns = (ending ? '<button id="ec-story" class="primary">The end of the story</button>' : '') +
+      (next ? '<button id="ec-next"' + (ending ? '' : ' class="primary"') + '>' + esc(nextText) + '</button>' : '') +
+      '<button id="ec-again"' + (ending || next ? '' : ' class="primary"') + '>' +
+      (won ? (mi.tut ? 'Replay lesson' : 'Replay mission') : 'Try again') + '</button>' +
+      '<button id="ec-title">Back to title</button>';
+    var arcLine = '';
+    if (story) arcLine = '<p class="ec-arc">' + esc(o.arcName ? 'The ' + o.arcName + ' story is complete.' : 'This story is complete.') + '</p>';
+    else if (won && !mi.tut && o.moreToCome) arcLine = '<p class="ec-arc">' + esc(String(o.moreToCome)) + '</p>';
+    return { btns: btns, arcLine: arcLine };
+  }
   function showEndCard() {
     if (!rep || !rep.end || $('endcard')) return;
     var r = result(rep.end.winner), S = matchStats(), np = rep.meta.players || 2;
@@ -5423,7 +5465,7 @@
     }
     // A rescue (M7): who came over, who is still with you, who was
     // taken; and the fighters lost (not counting the rescued).
-    var rescue = !escort && cols.length === 1 && cols[0] === 1 ? rescueTally() : null;
+    var rescue = !escort && cols.length === 1 && cols[0] === 1 && isRescueMission() ? rescueTally() : null;
     if (rescue && rescue.joined.size + rescue.taken.size > 0) {
       var lastFr = rep.frames[rep.frames.length - 1], alive = 0, felled = 0;
       rescue.joined.forEach(function (id) { if (lastFr.ents.has(id)) alive++; });
@@ -5433,6 +5475,11 @@
       rows = [['Folk brought over', 'joined'], ['With you at the end', 'alive'], ['Taken by raiders', 'taken', 1],
               ['Raiders felled', 'felled'], ['Fighters lost', 'lost', 1]];
     }
+    // A mission with no economy (M8: an army only, no Salvagers and no
+    // buildings at the start) says nothing about gathering, training or
+    // building (Bill r5: three rows of 0).
+    var s0 = S[cols[0]] || {};
+    if (mi && !escort && cols.length === 1 && !s0.gathered && !s0.trained && !s0.built && !hadEconomy(cols[0])) rows = rows.slice(3);
     var head = '<tr><th></th>';
     cols.forEach(function (p) {
       head += '<th><span class="sw" style="background:' + COLORS.p[p] + '"></span>' +
@@ -5457,8 +5504,12 @@
     }
     // A counted objective (M6's weir, Dale's {gathered} tag: "...: 412/800
     // (3:10 left)") gets its own row, "Scrap for the weir 412 of 800".
+    // A loss also says how close it came, under the detail line (Bill
+    // r5: "Scrap for the weir: 620 of 800").
+    var closeLine = '';
     if (mi && live && cols.length === 1) countedObjectives().forEach(function (c) {
       body = '<tr><td>' + esc(c.label) + '</td><td' + (c.n >= c.of ? ' class="top"' : '') + '>' + c.n + ' of ' + c.of + '</td></tr>' + body;
+      if (rep.end.winner !== 1 && c.n < c.of) closeLine += '<p class="ec-near">' + esc(c.label) + ': <b>' + c.n + '</b> of ' + c.of + '</p>';
     });
     if (mi && mi.objs[1]) body = '<tr><td>Objectives done</td><td>' + mi.objs[0] + ' of ' + mi.objs[1] + '</td></tr>' + body;
     var L = window.RTS_LOCAL;
@@ -5466,26 +5517,11 @@
     var won = rep.end.winner === 1, btns, arcLine = '';
     if (mi) {
       if (won) card.classList.add('mission');
-      btns = (won && mi.next && canStart ? '<button id="ec-next" class="primary">' + esc(mi.nextLabel) + '</button>' : '') +
-        '<button id="ec-again"' + (won && mi.next && canStart ? '' : ' class="primary"') + '>' +
-        (won ? (mi.tut ? 'Replay lesson' : 'Replay mission') : 'Try again') + '</button>' +
-        '<button id="ec-title">Back to title</button>';
-      // The last mission of a story arc won (Dale's RTS_LOCAL.arcEnd),
-      // and with it that story (RTS_LOCAL.arcName, arcDone(n)): its
-      // ending first, then the next story if there is a next mission. The last mission built so far of an unfinished arc says
-      // so (RTS_LOCAL.moreToCome) where a Next button would be.
-      var arcEnd = !!(L && L.arcEnd);
-      if (won && !mi.tut && !arcEnd && L && L.moreToCome) arcLine = '<p class="ec-arc">' + esc(String(L.moreToCome)) + '</p>';
       var arcN = arcOfMission(mi.id), arcName = (L && L.arcName) || (ARCS[arcN] ? ARCS[arcN].name : '');
-      var storyDone = arcName ? 'The ' + arcName + ' story is complete.' : 'This story is complete.';
-      if (won && !mi.tut && arcEnd && arcN && arcDone(arcN)) {
-        btns = '<button id="ec-story" class="primary">The end of the story</button>' +
-          btns.replace(' class="primary"', '').replace('>' + esc(mi.nextLabel) + '<', '>Begin the next story<');
-        arcLine = '<p class="ec-arc">' + esc(storyDone) + '</p>';
-      } else if (won && !mi.tut && arcEnd) {
-        btns = btns.replace('>' + esc(mi.nextLabel) + '<', '>Begin the next story<');
-        arcLine = '<p class="ec-arc">' + esc(storyDone) + '</p>';
-      }
+      var mb = missionButtons({ mi: mi, won: won, canStart: canStart, arcEnd: !!(L && L.arcEnd),
+        arcDone: !!(arcN && arcDone(arcN)), arcName: arcName, moreToCome: L && L.moreToCome });
+      btns = mb.btns;
+      arcLine = mb.arcLine;
     } else {
       btns = (live ? '<button id="ec-again" class="primary">Play again</button>' : '') +
         (live && canStart ? '<button id="ec-random">New random map</button>' : '');
@@ -5509,7 +5545,7 @@
     }
     card.innerHTML = '<div class="ec-inner">' + (mi ? '<p class="ec-kicker">' + esc(mi.title) + '</p>' :
       place ? '<p class="ec-kicker">' + esc(place.name) + '</p>' : '') +
-      '<h2>' + esc(r.title) + '</h2><p class="ec-detail">' + esc(r.detail) + '</p>' + arcLine + modLine +
+      '<h2>' + esc(r.title) + '</h2><p class="ec-detail">' + esc(r.detail) + '</p>' + closeLine + arcLine + modLine +
       '<p class="ec-time">Match time ' + fmtTime(rep.end.tick) + '</p>' +
       medalsHtml(live ? 1 : rep.end.winner > 0 ? rep.end.winner : 1) +
       (rep.frames.length >= 10 ? '<div class="ec-tabs" role="tablist"><button role="tab" data-v="scores" aria-selected="true">Scores</button>' +
@@ -5539,8 +5575,12 @@
       if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url).then(done, fail); else fail();
       Sfx.play('ui');
     };
+    // Focus the main button without scrolling to it: on a short screen
+    // a tall card scrolls, and the title must stay in view (Bill r5).
     var fb = $('ec-story') || $('ec-next') || $('ec-again') || $('ec-close');
-    if (fb) fb.focus();
+    if (fb) { try { fb.focus({ preventScroll: true }); } catch (e) { fb.focus(); } }
+    var inner = card.querySelector('.ec-inner');
+    if (inner) inner.scrollTop = 0;
   }
   // Scores or Timeline on the end card (the timeline is built the
   // first time it is asked for).
@@ -6553,6 +6593,9 @@
     var aiSegs = Array.prototype.slice.call(t.querySelectorAll('.ai-pick .seg'));
     var aiShow = function () {
       aiSegs.forEach(function (b) { b.setAttribute('aria-checked', +b.dataset.ai === aiPick ? 'true' : 'false'); });
+      // Normal plays no plan (Peggy): no plan badge then.
+      var pl = t.querySelector('#title-skirmish .plan');
+      if (pl) pl.hidden = hasAi && aiPick === 2;
     };
     aiSegs.forEach(function (b) { b.onclick = function () { aiPick = +b.dataset.ai; aiShow(); Sfx.play('ui'); }; });
     aiShow();
@@ -6998,6 +7041,7 @@
                result: rep && rep.end ? gameOverText(rep.end.winner) : '' };
     },
     showEndCard: showEndCard,
+    missionButtons: missionButtons,
     // A message from the engine glue (local-engine.js: a map link that
     // was not understood); ms keeps it up longer than the usual 4 s.
     toast: function (text, kind, ms) {

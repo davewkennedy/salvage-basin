@@ -1103,3 +1103,34 @@ wasm rebuilt. Commits a164dcd (Bill r5), then the AI styles commit.
   A, hover (sight ring and plate), left-click: the unit went to order
   6. Short screens (820 px tall or less): the plan's hint moves to the
   tooltip, so the side panel needs no scrollbar at 1366x768.
+
+PASS 20 (2026-12-11 afternoon; Bill round 5 batch 2, Peggy's note)
+Merged next 634a44e; native and wasm rebuilt.
+- M10 end card (Bill MED): the stray "Begin the next story" came from
+  a text swap on the buttons' HTML; with no next mission the label was
+  '' and '><' matched between two buttons. The buttons now come from
+  missionButtons(o) (pure; RtsViewer.missionButtons for tests): "Begin
+  the next story" is the Next button's own text, only when there is a
+  next mission you can start. modes_smoke checks five cases (ids,
+  primary, the next text, no loose text).
+- End card on short screens: focus({ preventScroll }) and scrollTop 0
+  so the title stays in view; under 880 px tall the card is tighter
+  (30 px heading, smaller medals in one wide row, 2 px table rows, 112
+  px reel frames). A faked M10 win at 1366x768: 561 px, no scrollbar.
+- Rescue rows ("Folk brought over" ...) only on the rescue mission:
+  isRescueMission() = RTS_LOCAL.missionKind === 'rescue' when Dale
+  adds it, else mission id (or replay file) campaign_7.
+- No-economy missions (M8): when you started with no Salvager and no
+  building (hadEconomy) and gathered, trained and built nothing, the
+  three economy rows go. Untouched in M8: Bill's shot was taken a
+  minute after a164dcd (needs a building of yours), so his build did
+  not have it; M8 frame 0 has no P1 building, so it no longer shows.
+- Loss with a counted objective (M6): a line under the detail,
+  "Scrap for the weir: 0 of 800" (.ec-near). Side panel: the winner is
+  never "defeated", and the info line names the winner ("(Iron Ferry
+  won)", "(you won)") instead of "(P2 won)".
+- Title (Peggy): the Skirmish card's plan badge hides while Normal is
+  picked (normal plays no plan).
+- Scratch: boom/r6a.json (M8 buildings), r6b.json (M6 loss on a fast
+  clock), r6c.json (faked M10 win card), r6.sh runner. For a 768 px
+  viewport run with H=911.

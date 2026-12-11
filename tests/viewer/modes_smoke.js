@@ -158,6 +158,31 @@ async function go(url) {
         return { yes, no, n: Object.keys(all).length + 1, endHow: RTS_LOCAL.endHow }; })()`);
       check(cd.yes === true && cd.no === false && cd.n === 10 && cd.endHow === '',
         'campaignDone() needs the first arc (missions 1-5) won (' + JSON.stringify(cd) + ')');
+      // The mission end card's buttons (Bill r5: the last mission of an
+      // arc, with no next mission, showed a stray "Begin the next story"
+      // between two buttons). Each case: the button ids in order, the
+      // primary one, the next button's text, and no loose text.
+      const mbs = await evalJs(`(() => {
+        const one = (o) => { const d = document.createElement('div'); d.innerHTML = RtsViewer.missionButtons(o).btns;
+          const loose = Array.prototype.some.call(d.childNodes, (n) => n.nodeType === 3 && n.textContent.trim());
+          const nx = d.querySelector('#ec-next');
+          return [Array.prototype.map.call(d.querySelectorAll('button'), (b) => b.id).join(' '),
+            (d.querySelector('.primary') || {}).id || '', nx ? nx.textContent : '', loose].join('|'); };
+        const m10 = { id: 'campaign_10', tut: false, next: '', nextLabel: '' };
+        const m5 = { id: 'campaign_5', tut: false, next: 'campaign_6', nextLabel: 'Next mission' };
+        return [
+          one({ mi: m10, won: true, canStart: true, arcEnd: true, arcDone: false }),
+          one({ mi: m10, won: true, canStart: true, arcEnd: true, arcDone: true }),
+          one({ mi: m5, won: true, canStart: true, arcEnd: true, arcDone: true }),
+          one({ mi: m5, won: true, canStart: true, arcEnd: false }),
+          one({ mi: m5, won: false, canStart: true, arcEnd: false })]; })()`);
+      check(JSON.stringify(mbs) === JSON.stringify([
+        'ec-again ec-title|ec-again||false',
+        'ec-story ec-again ec-title|ec-story||false',
+        'ec-story ec-next ec-again ec-title|ec-story|Begin the next story|false',
+        'ec-next ec-again ec-title|ec-next|Next mission|false',
+        'ec-again ec-title|ec-again||false']),
+        'mission end card buttons: no stray next-story label without a next mission (' + JSON.stringify(mbs) + ')');
       const bad = await evalJs(`RTS_LOCAL.startMatch({ kind: 'tutorial', mission: 'nope' })`);
       check(bad === false, 'startMatch refuses an unknown mission');
       await evalJs(`setTimeout(() => RTS_LOCAL.startMatch({ kind: 'tutorial', mission: 'tutorial_1' }), 0); 1`);
