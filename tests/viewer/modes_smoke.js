@@ -338,6 +338,31 @@ async function go(url) {
       })`);
       check(rp && rp.compact && !rp.err && rp.head === 'RTSR 1\n' && /\.rtsc/.test(rp.accept),
         'the Replays page expands an RTSC file and its Open file takes .rtsc (' + JSON.stringify(rp) + ')');
+      // Bill S2: a file claiming tick 2000000000 is refused at once, and
+      // cancel() stops a running expand (the next one still works).
+      const s2 = await evalAsync(`new Promise((done) => {
+        const c = ${JSON.stringify(rt ? rt.c : '')};
+        const huge = c.replace(/\\nend [^\\n]*\\n?$/, '\\n').replace(/F \\d+ ([0-9a-f]{16})\\n$/, 'F 2000000000 $1\\n');
+        const t0 = Date.now();
+        RTS_REPLAY.expand(huge, (err) => {
+          const ms = Date.now() - t0;
+          RTS_REPLAY.expand(c, (err2) => {
+            const busy = RTS_REPLAY.busy();
+            RTS_REPLAY.expand(c, (err3, full3) => done({ err, ms, err2, busy, err3, head3: full3.slice(0, 7) }));
+          });
+          RTS_REPLAY.cancel();
+        });
+      })`);
+      check(s2 && /over 4 hours/.test(s2.err) && s2.ms < 5000 && s2.err2 === 'cancelled' && !s2.busy &&
+        !s2.err3 && s2.head3 === 'RTSR 1\n',
+        'an RTSC claiming tick 2000000000 is refused, and cancel() stops an expand (' + JSON.stringify(s2) + ')');
+      // Bill S3: the pages run under web.config's CSP and nosniff (the
+      // test server sends them; a blocked script, worker or wasm would
+      // also show as a console error below).
+      const hd = await evalAsync(`fetch('index.html').then((r) => ({
+        csp: r.headers.get('content-security-policy') || '', nosniff: r.headers.get('x-content-type-options') }))`);
+      check(hd && /frame-ancestors 'self'/.test(hd.csp) && /script-src 'self' 'wasm-unsafe-eval'/.test(hd.csp) &&
+        hd.nosniff === 'nosniff', 'the site sends its CSP and nosniff (' + JSON.stringify(hd) + ')');
     }
   } catch (e) {
     check(false, e.message);
