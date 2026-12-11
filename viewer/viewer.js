@@ -2468,6 +2468,7 @@
       ctx.fillStyle = dt.col;
       ctx.fillRect(0, 0, canvas.width, canvas.height);
     }
+    if (phaseTest === null) drawEastGrey();
     if (dt.night < 0.08 || lowFx()) return;
     ctx.globalCompositeOperation = 'lighter';
     things.forEach(function (d) {
@@ -2490,6 +2491,31 @@
   // fighter a small torch. Raiders carry none: they wait in the dark.
   // Drawn after the tint, so they light the ground; cheap enough to
   // keep with Reduce effects (a few dozen gradients).
+  // "Grey in the east": on a night map with a dawn, the sky over the
+  // map's east edge pales first. Over the dawn ramp a cool grey light
+  // with a warm rim grows from the screen side that faces map east
+  // (whatever way the board is turned), then fades as the day comes.
+  function drawEastGrey() {
+    var n = nightOf(), dawn = n ? +n.dawnTick || 0 : 0;
+    if (!dawn) return;
+    var t = Math.floor(headTick), t0 = dawn - DAWN_RAMP, k;
+    if (t <= t0 || t >= dawn + 1200) return;
+    k = t < dawn ? Math.min(1, 2 * (t - t0) / DAWN_RAMP) : 1 - (t - dawn) / 1200;  // full by mid-ramp
+    k = k * k * (3 - 2 * k);
+    var a = proj.toScreen(cam.cx, cam.cy, 0), b = proj.toScreen(cam.cx + 1, cam.cy, 0);
+    var dx = b.x - a.x, dy = b.y - a.y, L = Math.hypot(dx, dy);
+    if (L < 1e-6) return;
+    dx /= L; dy /= L;
+    var W = canvas.width, H = canvas.height, cx = W / 2, cy = H / 2;
+    var R = Math.abs(dx) * W / 2 + Math.abs(dy) * H / 2;  // centre to the east edge
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    var g = ctx.createLinearGradient(cx + dx * R, cy + dy * R, cx - dx * R * 0.2, cy - dy * R * 0.2);
+    g.addColorStop(0, 'rgba(255,196,160,' + (0.3 * k).toFixed(3) + ')');
+    g.addColorStop(0.15, 'rgba(206,212,232,' + (0.24 * k).toFixed(3) + ')');
+    g.addColorStop(1, 'rgba(206,212,232,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+  }
   function drawNightLights(things, a) {
     var bear = bearerSet(), d = view.dpr, T = view.tile;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
