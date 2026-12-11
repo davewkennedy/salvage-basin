@@ -1,0 +1,147 @@
+map 1
+// Campaign mission 2: The Salt Road. Hold the canyon camp (west)
+// until the salt caravan gets through. Raiders come from the east.
+size 56 40
+rows
+########################################################
+########################################################
+########################################################
+########################################################
+########################################################
+########################################################
+...........###............####..........................
+..........#####...........####.........~~~..............
+..........#####...........####........~~~~~.............
+..........#####...........####........~~~~~.............
+...........###............####........~~~~~.............
+..........................####.........~~~..............
+..........................####..........................
+..........................####..........................
+..........................####..........................
+..........................####..........................
+..........................####..........................
+........................................................
+........................................................
+........................................................
+........................................................
+........................................................
+........................................................
+..........................####..........................
+..........................####..........................
+..........................####..........................
+..........................####..........................
+..........................####..........................
+.......~~~................####.............###..........
+......~~~~~...............####............#####.........
+......~~~~~...............####............#####.........
+......~~~~~...............####............#####.........
+.......~~~................####.............###..........
+..........................####..........................
+########################################################
+########################################################
+########################################################
+########################################################
+########################################################
+########################################################
+end
+player 1 stock 250 250 100 50
+player 2 stock 0 0 0 0 ai none
+entity hq 1 4 18
+entity shelter 1 4 13
+entity shelter 1 4 24
+entity trainer_a 1 11 17
+entity worker 1 9 13
+entity worker 1 9 14
+entity worker 1 9 23
+entity worker 1 9 24
+entity worker 1 10 25
+entity melee_a 1 16 19
+entity melee_a 1 16 21
+entity ranged_a 1 15 20
+entity node_a 0 2 8
+entity node_a 0 3 8
+entity node_b 0 16 10
+entity node_b 0 17 10
+entity node_b 0 16 11
+entity node_b 0 17 11
+entity node_c 0 16 28
+entity node_c 0 17 28
+entity node_c 0 16 29
+entity node_c 0 17 29
+entity node_b 0 20 30
+entity node_b 0 21 30
+entity node_d 0 2 29
+entity node_d 0 3 29
+entity node_c 0 36 19
+entity node_c 0 37 19
+entity node_c 0 36 20
+entity node_c 0 37 20
+
+title Mission 2: The Salt Road
+weather storms
+victory none
+
+trigger intro
+do message The salt caravan is coming down the canyon. Our camp guards the west end of the Salt Road.
+do message Raiders have heard of it. Hold the camp until the caravan is through: eight minutes.
+do objective hold Keep your {hq} standing for 8 minutes
+do mark gate 27 19 Canyon gate
+do reveal 1 30 6 55 33 8
+
+trigger wave1
+when time >= 75
+do message Dust riders at the east end of the canyon!
+do spawn fast_a 2 53 18 3
+do send 2 6 19
+
+trigger wave2
+when time >= 170
+do message A second band of raiders, on foot this time.
+do spawn melee_a 2 53 17 4
+do spawn ranged_a 2 53 21 2
+do send 2 6 19
+
+trigger squall
+when time >= 230
+do message The wind is rising. They like to come in under the dust.
+do storm 15 45
+
+trigger wave3
+when time >= 255
+do spawn melee_a 2 53 17 4
+do spawn fast_a 2 53 21 3
+do send 2 6 19
+
+trigger supply
+when time >= 300
+do message A runner from the caravan brings water and scrap for the defence.
+do give 1 0 200
+do give 1 1 150
+
+trigger wave4
+when time >= 370
+do message The raiders throw everything they have at us!
+do spawn melee_a 2 53 16 5
+do spawn ranged_a 2 53 20 4
+do spawn fast_a 2 53 23 3
+do send 2 6 19
+
+trigger gatelost
+when time >= 30
+when area 2 army 25 14 30 25 >= 6
+do message They are through the gate! Fall back to the camp.
+do unmark gate
+
+trigger caravan
+when time >= 480
+when buildings 1 hq >= 1
+do complete hold
+do unmark gate
+do message The caravan rolls through the gate. The salt is safe, and so is the camp.
+do win 1
+
+trigger fallen
+when buildings 1 hq == 0
+do fail hold
+do message The camp has fallen. The caravan turns back.
+do lose 1

@@ -15,6 +15,10 @@ Rev   Date        Author  Description
 0.2   2026-12-07  Dale    Setting chosen: Salvage Basin (O-1 closed).
                           Requirements stay key-based; display names in
                           data/names-salvage-basin.txt (placeholders).
+0.3   2026-12-10  Dale    Phases 2-4 started on dale-next: TRG, TUT, CMP
+                          and RMG built (status notes under each); new
+                          areas WTH (weather, water) and SRS-AI-007
+                          (AI levels that really differ).
 
 
 APPROVAL (unsigned)
@@ -552,6 +556,18 @@ SRS-AI-006   On a map with mirror-symmetric starts, each of two
   Source: assumption (found by self-play, 2026-12-06).
   Priority: P2   Verify: T (tools/selfplay.sh)
 
+SRS-AI-007   Over the same maps and seeds, with sides swapped, each
+             difficulty level shall win more of its decisive matches
+             against the level below it than it loses.
+  Rationale: SRS-AI-004 asks for levels; this makes them mean something.
+  Source: assumption (2026-12-10).   Priority: P2
+  Verify: T (tools/ai_levels.sh; tests ai_levels_differ checks that the
+          economies differ)
+  Status 2026-12-10: easy (1), normal (2, the phase 1 AI unchanged) and
+          hard (3). Over 6 seeds x 4 maps x 2 sides: hard beat normal
+          29-15, normal beat easy 15-4. Many matches still end with no
+          winner: no level hunts down the last stragglers well.
+
 3.12 Headless tools  (area TOOL)
 
 SRS-TOOL-001 The project shall include a command-line program that runs
@@ -608,7 +624,7 @@ SRS-IP-001   No shipped name, text, image, sound, music, or map shall be
 
 4. LATER PHASES (headline level)
 ------------------------------------------------------------------------------
-4.1 Phase 2: scenarios and triggers  (area SCN)
+4.1 Phase 2: scenarios, triggers and tutorial  (areas SCN, TRG, TUT)
 SRS-SCN-001  The game shall load scenarios that define a map, players,
              starting entities, starting resources and triggers.
 SRS-SCN-002  Triggers shall combine conditions (time, area entered,
@@ -620,6 +636,39 @@ SRS-SCN-004  The game shall show objectives and their status to the
              player.
 Source: R1, R2 (plan step 2). Priority: P1 for phase 2.
 
+Built 2026-12-10 (SDD 12). The SCN headlines became these testable
+requirements (tests/test_scenario.cpp names them):
+SRS-TRG-001  A map file shall be able to carry a scenario: a title, a
+             victory rule and triggers of "when" and "do" lines.
+SRS-TRG-002  A bad scenario line shall stop the load with an error that
+             names the file line.
+SRS-TRG-003  Time conditions and message actions shall fire on the
+             right tick, and the title shall reach the player at the
+             start.
+SRS-TRG-004  Area conditions, objectives (new, complete, fail) and map
+             markers shall work.
+SRS-TRG-005  Unit, building and stock conditions, and resource grants,
+             shall work.
+SRS-TRG-006  Spawn and send actions, and lost-count conditions, shall
+             work.
+SRS-TRG-007  A reveal shall show the area for its given time only.
+SRS-TRG-008  Triggers shall be able to win or lose the match; under
+             "victory none" only triggers end it.
+SRS-TRG-009  "fired" conditions (with a delay) and repeating triggers
+             shall work.
+SRS-TRG-010  Triggers shall be deterministic and survive a snapshot
+             (part of the state hash when present, absent otherwise so
+             older replays still verify).
+SRS-TUT-001  The game shall include tutorial missions that teach
+             selecting, moving and scouting;
+SRS-TUT-002  gathering and training workers;
+SRS-TUT-003  building (housing, a drop-off, a trainer);
+SRS-TUT-004  training soldiers, counters, defending and attacking.
+             Each mission shall be winnable by following its
+             objectives (a scripted player in the tests does).
+Priority: P1. Verify: T. Status: built (maps/tutorial_1..4.txt; the web
+build shows objectives, messages, a title banner and map flags).
+
 4.2 Phase 3: campaign mission 1  (area CMP)
 SRS-CMP-001  The game shall include one complete campaign mission with
              an intro, objectives, at least one scripted event and a
@@ -630,17 +679,54 @@ SRS-CMP-003  The campaign shall carry chosen state between missions
              (Garden Guard precedent: "lives carried over").
 Source: R1, R2 (plan step 3; "10-map campaign with lives carried over").
 Priority: P1 for phase 3 (CMP-003 P2).
+Status 2026-12-10: CMP-001 built: maps/campaign_1.txt, "The Dry
+Season" (intro, three objectives, a scripted dust storm, raids, a win
+and a loss; a hard AI in the player's seat wins it in the tests).
+Mission 2, maps/campaign_2.txt, "The Salt Road" (hold for eight
+minutes against waves; doing nothing loses, a hard AI holds).
+CMP-002 built in the web build only (won missions are kept per browser,
+localStorage). CMP-003 not started.
 
 4.3 Phase 4: random maps  (area RMG)
 SRS-RMG-001  The game shall generate a playable map from a seed and a
-             map-type setting.
-SRS-RMG-002  Every player's start shall have resources within a data-
-             defined tolerance of every other player's.
-SRS-RMG-003  Every start position shall have a land path to every other
-             start position (no one boxed in) unless the map type is
-             water-based by design.
-SRS-RMG-004  The same seed and settings shall always produce the same map.
+             map-type setting, named by one short text (for example
+             "random:canyon:42:mirror") anywhere a map file is accepted.
+SRS-RMG-002  The same seed and settings shall always produce the same
+             map.
+SRS-RMG-003  Every player's start shall be the image of every other
+             player's under the map's symmetry (rotated or mirrored):
+             terrain, resources and starting entities.
+SRS-RMG-004  Units trained at matching buildings shall appear on
+             matching tiles (no side wins a tie-break).
+SRS-RMG-005  Every start position and every resource shall have a land
+             path from every start (no one boxed in, nothing walled
+             off).
+SRS-RMG-006  Two equal AIs shall win about as often from either start
+             over many random maps (tools/mapgen_fair.sh).
+SRS-RMG-007  A random map shall play like any map (world creation,
+             replays and replay verification included).
+SRS-RMG-008  There shall be at least three styles of terrain.
 Source: R1, R2 ("fair random map generator"). Priority: P1 for phase 4.
+Status 2026-12-10: built: open basin, canyon, dry lakes; rotated or
+mirrored. tools/rts_mapgen --check 60 runs in CTest (600 maps checked
+by hand, no failures). The web build has a Map menu and share links.
+
+4.3a Weather and water  (area WTH)
+SRS-WTH-001  Weather shall be off unless the map turns it on, so older
+             maps and replays play exactly as before.
+SRS-WTH-002  A map shall be able to turn on dust storms, timed from the
+             match seed only, each warned to every player at least 20
+             seconds ahead and ended with a notice.
+SRS-WTH-003  During a storm every unit's and building's sight shall
+             shrink and units shall move more slowly.
+SRS-WTH-004  A map shall be able to make water sources refill slowly,
+             so water stays the resource worth fighting over.
+SRS-WTH-005  A scenario shall be able to call a storm (warning and
+             length given), and the player shall be told of it.
+SRS-WTH-006  Random maps shall have storms and refilling springs.
+Source: David (2026-12-10: "dust storms and water as the key
+resource"). Priority: P2. Verify: T (tests/test_weather.cpp).
+Status 2026-12-10: built; campaign mission 1 has both too.
 
 4.4 Phase 5: multiplayer  (area NET)
 SRS-NET-001  Two to eight players shall be able to play one match over a

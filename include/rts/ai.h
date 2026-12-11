@@ -20,7 +20,8 @@ struct AiConfig {
     //          army it has seen, attacks in groups of 10 (the first at
     //          7), hunts enemy units when it knows no buildings, scouts
     //          the part of the map it saw longest ago, and builds
-    //          drop-offs next to resources far from home.
+    //          drop-offs next to resources far from home, and attacks
+    //          under cover of a dust storm with half a group.
     int level = 2;
     int workerTarget = 14;
     int armySize = 8;

@@ -59,9 +59,15 @@
     { id: 'tutorial_2', title: 'Tutorial 2: Water and scrap', blurb: 'Gather resources and train workers.' },
     { id: 'tutorial_3', title: 'Tutorial 3: Build a camp', blurb: 'Housing, a drop-off by distant scrap, a trainer.' },
     { id: 'tutorial_4', title: 'Tutorial 4: Hold the line', blurb: 'Train soldiers, learn the counters, beat a raid and strike back.' },
-    { id: 'campaign_1', title: 'Mission 1: The Dry Season', blurb: 'Race the Rust Gate clan to the springs of the Green Hollow. Dust storms.' }
+    { id: 'campaign_1', title: 'Mission 1: The Dry Season', blurb: 'Race the Rust Gate clan to the springs of the Green Hollow. Dust storms.' },
+    { id: 'campaign_2', title: 'Mission 2: The Salt Road', blurb: 'Hold the canyon camp for eight minutes while raiders come up the Salt Road.' }
   ];
   var MISSION_KEY = 'rts.mission';
+  // Missions won in this browser: { id: 1 }.
+  var DONE_KEY = 'rts.done';
+  function missionsDone() {
+    try { return JSON.parse(localStorage.getItem(DONE_KEY)) || {}; } catch (e) { return {}; }
+  }
   // The computer player's skill for skirmish and random maps (missions
   // use their own): 1 easy, 2 normal, 3 hard; remembered.
   var AI_KEY = 'rts.ai', AI_NAMES = { 1: 'Easy', 2: 'Normal', 3: 'Hard' };
@@ -132,10 +138,14 @@
     //     random): 'easy' | 'normal' | 'hard' or 1..3, remembered;
     //     missing = as before. Returns false (and does nothing) for a
     //     bad choice.
-    //   tutorials()  [{ id, title, blurb }] in play order
+    //   tutorials()  [{ id, title, blurb, done }] in play order; done =
+    //     won at least once in this browser (localStorage rts.done)
     startMatch: startMatch,
     tutorials: function () {
-      return MISSIONS.map(function (m) { return { id: m.id, title: m.title, blurb: m.blurb }; });
+      var done = missionsDone();
+      return MISSIONS.map(function (m) {
+        return { id: m.id, title: m.title, blurb: m.blurb, done: !!done[m.id] };
+      });
     }
   };
   window.RTS_LOCAL = api;
@@ -233,7 +243,16 @@
         sse(c, text);
       }
     }
-    if (tag === '@E') { g.ended = true; g.endLine = text; }
+    if (tag === '@E') {
+      g.ended = true;
+      g.endLine = text;
+      // A mission won by player 1 is remembered (SRS-CMP-002).
+      if (mission && / winner=1 /.test(text)) {
+        var done = missionsDone();
+        done[mission.id] = 1;
+        try { localStorage.setItem(DONE_KEY, JSON.stringify(done)); } catch (e) { /* no storage */ }
+      }
+    }
   }
 
   // One server-sent event. As in a browser's EventSource, an event
@@ -439,40 +458,24 @@
     });
   }
   // Dust storms (@T "storm warn|on <s>", "storm off"): a countdown chip
-  // at the top of the map and a moving dust haze over it while the storm
-  // blows. The sim itself cuts sight and speed; this only shows it.
+  // at the top of the map and messages. The look of the storm itself is
+  // the viewer's (it reads RTS_LOCAL.storm); the sim cuts sight and speed.
   var stormEl = null, stormState = { phase: 'off', until: 0 }, stormTimer = 0;
   function stormView(phase, secs) {
     var stage = document.getElementById('stage');
     if (!stage) return;
     if (!stormEl) {
-      if (!document.getElementById('story-storm-css')) {
-        var css = document.createElement('style');
-        css.id = 'story-storm-css';
-        css.textContent = '@keyframes rts-dust{from{background-position:0 0,0 0}' +
-          'to{background-position:-400px 120px,-900px 60px}}';
-        document.head.appendChild(css);
-      }
       stormEl = {
         chip: el('div', 'position:absolute;left:50%;top:10px;transform:translateX(-50%);' +
           'padding:5px 14px;z-index:20;pointer-events:none;' + PANEL_CSS +
-          'font-weight:bold;color:var(--accent,#e0a458);border-color:var(--brass,#b08d57)'),
-        haze: el('div', 'position:absolute;inset:0;z-index:5;pointer-events:none;' +
-          'transition:opacity 2s;opacity:0;' +
-          'background-image:repeating-linear-gradient(100deg,rgba(196,150,90,.0) 0 40px,' +
-          'rgba(196,150,90,.18) 60px 120px,rgba(196,150,90,0) 150px 200px),' +
-          'linear-gradient(rgba(150,105,60,.38),rgba(150,105,60,.38));' +
-          'animation:rts-dust 6s linear infinite')
+          'font-weight:bold;color:var(--accent,#e0a458);border-color:var(--brass,#b08d57)')
       };
       stormEl.chip.id = 'storm-chip';
-      stormEl.haze.id = 'storm-haze';
       stormEl.chip.hidden = true;
-      stage.appendChild(stormEl.haze);
       stage.appendChild(stormEl.chip);
     }
     stormState = { phase: phase, until: Date.now() + secs * 1000 };
     api.storm = phase;
-    stormEl.haze.style.opacity = phase === 'on' ? '1' : '0';
     if (phase === 'warn') addMessage('Dust storm coming in ' + secs + ' seconds! Sight will drop to a few tiles and everyone moves slower.');
     else if (phase === 'on') addMessage('Dust storm! You can barely see. It passes in about ' + secs + ' seconds.');
     else if (phase === 'off' && secs >= 0) addMessage('The dust storm has passed.');
@@ -685,8 +688,10 @@
       '<label style="display:block;margin:4px 0"><input type="radio" name="mm-kind" value="skirmish"' +
       (!mapSpec && choice.kind !== 'random' ? ' checked' : '') + '> Skirmish: the hand-made map</label>' +
       '<label style="display:block;margin:4px 0"><input type="radio" name="mm-kind" value="tutorial"' +
-      (mission ? ' checked' : '') + '> Tutorial <select id="mm-mission">' +
-      MISSIONS.map(function (m) { return opt(m.id, m.title, mission ? mission.id : ''); }).join('') +
+      (mission ? ' checked' : '') + '> Missions <select id="mm-mission">' +
+      MISSIONS.map(function (m) {
+        return opt(m.id, m.title + (missionsDone()[m.id] ? ' ✓' : ''), mission ? mission.id : '');
+      }).join('') +
       '</select></label>' +
       '<label style="display:block;margin:8px 0 2px">Opponent <select id="mm-ai">' +
       opt('1', 'Easy', String(aiLevel)) + opt('2', 'Normal', String(aiLevel)) +
