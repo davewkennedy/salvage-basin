@@ -3377,6 +3377,148 @@
     if (!s) return false;
     return typeof s.has === 'function' ? s.has(id) : (Array.isArray(s) && s.indexOf(id) >= 0);
   }
+  // ------------------------------------------------------------ timeline
+  // The end card's Timeline: how each side grew over the match, one
+  // measure at a time (army, salvagers, resources gathered so far,
+  // standing buildings), one line per side in its team colour with its
+  // name at the line's end, and a crosshair that reads out every side
+  // at the time under the pointer.
+  var TL_MEASURES = [
+    { key: 'army', label: 'Army', tip: 'Fighting units alive' },
+    { key: 'workers', label: 'Salvagers', tip: 'Workers alive' },
+    { key: 'gathered', label: 'Gathered', tip: 'Resources gathered so far' },
+    { key: 'bldg', label: 'Buildings', tip: 'Buildings standing' }
+  ];
+  function timelineData(cols) {
+    var n = rep.frames.length, step = Math.max(1, Math.ceil(n / 240)), out = { t: [] }, run = {};
+    TL_MEASURES.forEach(function (m) { out[m.key] = {}; cols.forEach(function (p) { out[m.key][p] = []; }); });
+    cols.forEach(function (p) { run[p] = 0; });
+    for (var i = 0; i < n; i++) {
+      var b = rep.frames[i];
+      if (i > 0) {
+        var a = rep.frames[i - 1];
+        cols.forEach(function (p) {
+          if (!a.players[p] || !b.players[p]) return;
+          for (var r = 0; r < 4; r++) { var d = b.players[p].stock[r] - a.players[p].stock[r]; if (d > 0) run[p] += d; }
+        });
+      }
+      if (i % step && i !== n - 1) continue;
+      var c = {};
+      cols.forEach(function (p) { c[p] = { army: 0, workers: 0, bldg: 0 }; });
+      b.ents.forEach(function (e) {
+        var C = c[e.owner], k = rep.kinds[e.kind];
+        if (!C || !k) return;
+        if (k.cat === 'u') { if (k.canBuild) C.workers++; else C.army++; }
+        else if (k.cat === 'b' && e.built) C.bldg++;
+      });
+      out.t.push(b.tick);
+      cols.forEach(function (p) {
+        out.army[p].push(c[p].army); out.workers[p].push(c[p].workers);
+        out.bldg[p].push(c[p].bldg); out.gathered[p].push(run[p]);
+      });
+    }
+    return out;
+  }
+  function buildTimeline(box, cols) {
+    var D = timelineData(cols), cur = 'army', hover = -1;
+    var who = function (p) { return live && p === 1 ? 'You' : 'Player ' + p; };
+    box.innerHTML = '<div class="tl-seg" role="radiogroup" aria-label="Measure">' + TL_MEASURES.map(function (m) {
+      return '<button class="seg" role="radio" data-k="' + m.key + '" title="' + m.tip + '">' + m.label + '</button>';
+    }).join('') + '</div><div class="tl-plot"><canvas></canvas><div class="tl-tip" hidden></div></div>' +
+      '<div class="tl-legend">' + cols.map(function (p) {
+        return '<span><i style="background:' + COLORS.p[p] + '"></i>' + who(p) + '</span>';
+      }).join('') + '</div>';
+    var cv = box.querySelector('canvas'), tip = box.querySelector('.tl-tip');
+    var segs = Array.prototype.slice.call(box.querySelectorAll('.seg'));
+    var geo = null;
+    function nice(v) {
+      if (v <= 5) return 5;
+      var e = Math.pow(10, Math.floor(Math.log10(v))), f = v / e;
+      return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * e;
+    }
+    function draw() {
+      segs.forEach(function (b) { b.setAttribute('aria-checked', b.dataset.k === cur ? 'true' : 'false'); });
+      var r = cv.getBoundingClientRect(), d = window.devicePixelRatio || 1;
+      var W = Math.max(1, Math.round(r.width * d)), H = Math.max(1, Math.round(r.height * d));
+      if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+      var g = cv.getContext('2d');
+      g.setTransform(d, 0, 0, d, 0, 0);
+      var w = W / d, h = H / d, L = 36, R = 64, T = 8, B = 20;
+      g.clearRect(0, 0, w, h);
+      var series = D[cur], max = 0;
+      cols.forEach(function (p) { series[p].forEach(function (v) { if (v > max) max = v; }); });
+      var top = nice(max), t0 = D.t[0], t1 = D.t[D.t.length - 1] || 1;
+      var X = function (i) { return L + (D.t[i] - t0) / Math.max(1, t1 - t0) * (w - L - R); };
+      var Y = function (v) { return T + (1 - v / top) * (h - T - B); };
+      geo = { X: X, L: L, R: R, w: w };
+      // Recessive grid and axis labels.
+      g.font = '10px Consolas, monospace'; g.fillStyle = 'rgba(232,214,186,.55)';
+      g.strokeStyle = 'rgba(232,214,186,.1)'; g.lineWidth = 1;
+      g.textAlign = 'right'; g.textBaseline = 'middle';
+      for (var k = 0; k <= 4; k++) {
+        var v = top * k / 4, y = Math.round(Y(v)) + 0.5;
+        g.beginPath(); g.moveTo(L, y); g.lineTo(w - R, y); g.stroke();
+        g.fillText(v >= 1000 ? (v / 1000).toFixed(v % 1000 ? 1 : 0) + 'k' : String(Math.round(v)), L - 6, y);
+      }
+      g.textAlign = 'center'; g.textBaseline = 'top';
+      var mins = (t1 - t0) / ((rep.meta.tps || 20) * 60), every = mins > 40 ? 10 : mins > 16 ? 5 : mins > 6 ? 2 : 1;
+      for (var mm = 0; mm * (rep.meta.tps || 20) * 60 <= t1 - t0; mm += every) {
+        var tx = L + mm * (rep.meta.tps || 20) * 60 / Math.max(1, t1 - t0) * (w - L - R);
+        g.fillText(mm + 'm', tx, h - B + 5);
+      }
+      // Lines: 2 px, team colour; the name at the end of each line.
+      var ends = [];
+      cols.forEach(function (p) {
+        var s = series[p];
+        g.strokeStyle = COLORS.p[p]; g.lineWidth = 2; g.lineJoin = 'round'; g.lineCap = 'round';
+        g.beginPath();
+        for (var i = 0; i < s.length; i++) { if (i) g.lineTo(X(i), Y(s[i])); else g.moveTo(X(i), Y(s[i])); }
+        g.stroke();
+        ends.push({ p: p, y: Y(s[s.length - 1]), v: s[s.length - 1] });
+      });
+      // End labels, nudged apart so they never sit on each other.
+      ends.sort(function (a, b) { return a.y - b.y; });
+      for (var e = 1; e < ends.length; e++) if (ends[e].y - ends[e - 1].y < 12) ends[e].y = ends[e - 1].y + 12;
+      g.textAlign = 'left'; g.textBaseline = 'middle'; g.font = '11px Bahnschrift, "Segoe UI", sans-serif';
+      ends.forEach(function (o) {
+        g.fillStyle = COLORS.p[o.p]; g.beginPath(); g.arc(w - R + 6, o.y, 3, 0, Math.PI * 2); g.fill();
+        g.fillStyle = 'rgba(242,223,191,.9)'; g.fillText(who(o.p), w - R + 13, o.y);
+      });
+      // Crosshair.
+      if (hover >= 0) {
+        var hx = Math.round(X(hover)) + 0.5;
+        g.strokeStyle = 'rgba(242,223,191,.45)'; g.lineWidth = 1;
+        g.beginPath(); g.moveTo(hx, T); g.lineTo(hx, h - B); g.stroke();
+        cols.forEach(function (p) {
+          var y2 = Y(series[p][hover]);
+          g.fillStyle = '#1e1712'; g.beginPath(); g.arc(hx, y2, 5, 0, Math.PI * 2); g.fill();
+          g.fillStyle = COLORS.p[p]; g.beginPath(); g.arc(hx, y2, 3.5, 0, Math.PI * 2); g.fill();
+        });
+      }
+    }
+    function showTip(i, px) {
+      if (i < 0) { tip.hidden = true; return; }
+      var m = TL_MEASURES.filter(function (x) { return x.key === cur; })[0];
+      tip.innerHTML = '<b>' + fmtTime(D.t[i]) + '</b> &middot; ' + m.tip + cols.map(function (p) {
+        return '<div><i style="background:' + COLORS.p[p] + '"></i>' + who(p) + '<span>' + D[cur][p][i] + '</span></div>';
+      }).join('');
+      tip.hidden = false;
+      var plotW = cv.getBoundingClientRect().width;
+      tip.style.left = Math.min(plotW - tip.offsetWidth - 4, Math.max(4, px + 12)) + 'px';
+    }
+    cv.addEventListener('mousemove', function (ev) {
+      if (!geo) return;
+      var x = ev.clientX - cv.getBoundingClientRect().left, best = -1, bd = 1e9;
+      for (var i = 0; i < D.t.length; i++) { var dd = Math.abs(geo.X(i) - x); if (dd < bd) { bd = dd; best = i; } }
+      if (x < geo.L - 12 || x > geo.w - geo.R + 12) best = -1;
+      hover = best; draw(); showTip(best, x);
+    });
+    cv.addEventListener('mouseleave', function () { hover = -1; draw(); showTip(-1); });
+    segs.forEach(function (b) { b.onclick = function () { cur = b.dataset.k; draw(); if (hover >= 0) showTip(hover, geo.X(hover)); Sfx.play('ui'); }; });
+    box.draw = draw;
+    box.pick = function (k, i) { cur = k; hover = i === undefined ? -1 : i; draw(); if (hover >= 0) showTip(hover, geo.X(hover)); };
+    draw();
+  }
   // ---------------------------------------------------------- highlights
   // The end card's contact sheet: a strip of frames from the match
   // (the first light, first blood, the biggest battle, a dust storm,
@@ -3658,10 +3800,15 @@
       place ? '<p class="ec-kicker">' + esc(place.name) + '</p>' : '') +
       '<h2>' + esc(r.title) + '</h2><p class="ec-detail">' + esc(r.detail) + '</p>' +
       '<p class="ec-time">Match time ' + fmtTime(rep.end.tick) + '</p>' +
-      '<table>' + head + '</tr>' + body + '</table><div class="ec-btns">' + btns +
+      (rep.frames.length >= 10 ? '<div class="ec-tabs" role="tablist"><button role="tab" data-v="scores" aria-selected="true">Scores</button>' +
+        '<button role="tab" data-v="timeline" aria-selected="false">Timeline</button></div>' : '') +
+      '<div id="ec-scores"><table>' + head + '</tr>' + body + '</table></div><div id="ec-timeline" hidden></div><div class="ec-btns">' + btns +
       '<button id="ec-close">Look at the map</button></div></div>';
     $('stage').appendChild(card);
     buildReel(card);
+    Array.prototype.forEach.call(card.querySelectorAll('.ec-tabs button'), function (tb) {
+      tb.onclick = function () { ecView(card, cols, tb.dataset.v); };
+    });
     $('ec-close').onclick = function () { card.remove(); };
     if ($('ec-again')) $('ec-again').onclick = mi && canStart ?
       function () { L.startMatch({ kind: 'tutorial', mission: mi.id }); } :
@@ -3671,6 +3818,23 @@
     if ($('ec-random')) $('ec-random').onclick = function () { L.startMatch({ kind: 'random', style: 'any', sym: 'any' }); };
     var fb = $('ec-next') || $('ec-again') || $('ec-close');
     if (fb) fb.focus();
+  }
+  // Scores or Timeline on the end card (the timeline is built the
+  // first time it is asked for).
+  function ecView(card, cols, v) {
+    Array.prototype.forEach.call(card.querySelectorAll('.ec-tabs button'), function (tb) {
+      tb.setAttribute('aria-selected', tb.dataset.v === v ? 'true' : 'false');
+    });
+    var tl = $('ec-timeline'), sc = $('ec-scores');
+    if (!sc.hidden) sc.dataset.h = sc.offsetHeight;
+    sc.hidden = v !== 'scores';
+    tl.hidden = v !== 'timeline';
+    // Same height as the table, so the card does not jump.
+    if (v === 'timeline') {
+      tl.style.height = Math.max(170, Math.min(300, +sc.dataset.h || 0)) + 'px';
+      if (!tl.draw) buildTimeline(tl, cols); else tl.draw();
+    }
+    Sfx.play('ui');
   }
   function liveOver() {
     if ($('watching')) $('watching').remove();

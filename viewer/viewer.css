@@ -650,3 +650,28 @@ body.photo #director-chip { display: none; }
 #title-daily:hover #title-postcard { transform: rotate(0deg) scale(2.2); z-index: 2; }
 @media (prefers-reduced-motion: reduce) { #title-postcard { animation: none; transition: none; } }
 canvas.orbiting { cursor: move; }
+/* End card: Scores | Timeline tabs, and the timeline chart. */
+#endcard .ec-tabs { display: flex; justify-content: center; gap: 0; margin: 0 auto 10px; }
+#endcard .ec-tabs button { min-height: 0; padding: 3px 14px; font: 600 11px Bahnschrift, "Segoe UI", sans-serif;
+  letter-spacing: .14em; text-transform: uppercase; border-radius: 0; color: var(--muted); }
+#endcard .ec-tabs button:first-child { border-radius: 4px 0 0 4px; }
+#endcard .ec-tabs button:last-child { border-radius: 0 4px 4px 0; }
+#endcard .ec-tabs button[aria-selected="true"] { color: #fff3dc; border-color: var(--accent);
+  background: linear-gradient(#8a5a2c, #5e3b1c); }
+#ec-timeline { width: min(640px, 78vw); margin: 0 auto 14px; display: flex; flex-direction: column; gap: 6px; }
+#ec-timeline[hidden] { display: none; }
+#ec-timeline .tl-seg { display: flex; justify-content: center; }
+#ec-timeline .seg { min-height: 0; padding: 2px 10px; font-size: 12px; border-radius: 0; }
+#ec-timeline .seg:first-child { border-radius: 4px 0 0 4px; }
+#ec-timeline .seg:last-child { border-radius: 0 4px 4px 0; }
+#ec-timeline .seg[aria-checked="true"] { color: #fff3dc; border-color: var(--accent); background: linear-gradient(#8a5a2c, #5e3b1c); }
+#ec-timeline .tl-plot { position: relative; flex: 1; min-height: 120px; }
+#ec-timeline canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; cursor: crosshair; }
+#ec-timeline .tl-tip { position: absolute; top: 4px; pointer-events: none; padding: 5px 8px; border-radius: 3px;
+  background: rgba(20,14,10,.94); border: 1px solid #6b5a47; font-size: 11px; color: #f2dfbf; text-align: left;
+  white-space: nowrap; box-shadow: 0 4px 12px rgba(0,0,0,.5); }
+#ec-timeline .tl-tip div { display: flex; align-items: center; gap: 6px; margin-top: 2px; }
+#ec-timeline .tl-tip span { margin-left: auto; padding-left: 12px; font-family: Consolas, monospace; }
+#ec-timeline .tl-tip i, #ec-timeline .tl-legend i { display: inline-block; width: 10px; height: 3px; border-radius: 2px; }
+#ec-timeline .tl-legend { display: flex; justify-content: center; gap: 14px; font-size: 11px; color: var(--muted); }
+#ec-timeline .tl-legend span { display: inline-flex; align-items: center; gap: 5px; }
