@@ -550,3 +550,17 @@ body.photo #story-banner, body.photo #storm-chip, body.photo #watching, body.pho
 #ec-print .pr-img canvas { display: block; }
 #ec-print .pr-btns { display: flex; gap: 8px; }
 @media (prefers-reduced-motion: reduce) { #ec-print, #ec-print .pr-img, #endcard .ec-shot canvas { animation: none; } }
+
+/* A random map's place name, opening the match like a film title. */
+#place-title { position: absolute; left: 0; right: 0; top: 34%; z-index: 12; pointer-events: none; text-align: center;
+  display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 26px 0;
+  background: radial-gradient(ellipse 34% 50% at center, rgba(20,13,8,.55), rgba(20,13,8,0));
+  animation: pt-life 5.2s ease-in-out forwards; text-shadow: 0 2px 12px rgba(0,0,0,.75), 0 0 2px rgba(0,0,0,.9); }
+#place-title h2 { margin: 0; font: 600 42px/1.1 Bahnschrift, "Segoe UI", sans-serif; letter-spacing: .22em;
+  text-transform: uppercase; color: #f6e2bd; animation: pt-track 5.2s ease-out forwards; }
+#place-title p { margin: 0; font: 600 13px Bahnschrift, "Segoe UI", sans-serif; letter-spacing: .18em; color: #f0d6a6; text-transform: uppercase; }
+#place-title .pt-rule { display: block; width: 260px; height: 1px; background: linear-gradient(90deg, transparent, #e0a458, transparent); }
+@keyframes pt-life { 0% { opacity: 0; } 14% { opacity: 1; } 72% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes pt-track { from { letter-spacing: .12em; } to { letter-spacing: .26em; } }
+@media (max-height: 700px) { #place-title h2 { font-size: 32px; } }
+@media (prefers-reduced-motion: reduce) { #place-title h2 { animation: none; } }

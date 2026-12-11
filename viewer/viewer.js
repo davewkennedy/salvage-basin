@@ -696,6 +696,47 @@
       ', free-for-all';
   }
 
+  // A random map gets a place name, made from its spec (the same map
+  // always has the same name, on every computer): "Rustwater Flats",
+  // "The Salt Narrows", "Far Shallows". It opens the match as a film
+  // title and is printed on photo borders and the end card.
+  var PLACE = {
+    first: ['Rust', 'Salt', 'Dust', 'Bone', 'Glass', 'Copper', 'Ash', 'Cinder', 'Brine', 'Tin', 'Ochre', 'Scrap',
+            'Wire', 'Iron', 'Gravel', 'Bitter', 'Red', 'Pale', 'Sun', 'Lantern', 'Hammer', 'Mule', 'Crow', 'Tanker'],
+    mid: ['water', 'wind', 'glass', 'iron', 'bone', 'fall', 'reach', 'well', 'gate', 'pipe'],
+    adj: ['Lower', 'Far', 'Broken', 'Old', 'Long', 'Dry', 'Quiet', 'Burnt', 'Sunken', 'High'],
+    basin: ['Flats', 'Basin', 'Pan', 'Bowl', 'Reach', 'Plain', 'Yards', 'Barrens'],
+    canyon: ['Gulch', 'Narrows', 'Cut', 'Gorge', 'Draw', 'Teeth', 'Breaks', 'Wash'],
+    lakes: ['Mere', 'Shallows', 'Sinks', 'Pools', 'Springs', 'Wells', 'Lakes', 'Marsh']
+  };
+  var STYLE_WORDS = { basin: 'Open basin', canyon: 'Canyon', lakes: 'Dry lakes' };
+  var SYM_WORDS = { rot: 'corner starts', mirror: 'side starts', ffa3: 'three-way', ffa4: 'four-way' };
+  function placeName(spec) {
+    var m = /^random:(basin|canyon|lakes):(\d+)(?::(\w+))?$/.exec(String(spec || ''));
+    if (!m) return null;
+    var h = (+m[2] ^ (m[1].length * 0x9e3779b9)) >>> 0;
+    var pick = function (list) {  // a 32-bit mix (murmur3's finaliser) per pick
+      h = (h + 0x6d2b79f5) >>> 0;
+      var x = Math.imul(h ^ (h >>> 16), 0x85ebca6b);
+      x = Math.imul(x ^ (x >>> 13), 0xc2b2ae35);
+      return list[((x ^ (x >>> 16)) >>> 0) % list.length];
+    };
+    var form = pick([0, 0, 1, 1, 2, 2, 2, 3]), a = pick(PLACE.first), mid = pick(PLACE.mid), b = pick(PLACE[m[1]]);
+    var name = form === 0 ? a + ' ' + b : form === 1 ? 'The ' + a + ' ' + b :
+      form === 2 ? a + mid + ' ' + b : pick(PLACE.adj) + ' ' + b;
+    return { name: name, sub: STYLE_WORDS[m[1]] + ' \u00b7 ' + (SYM_WORDS[m[3] || 'rot'] || m[3]) + ' \u00b7 seed ' + m[2] };
+  }
+  function showPlaceTitle() {
+    var pn = rep && placeName(rep.meta.map);
+    if (!pn || titleOpen || $('place-title')) return;
+    var auto = !navigator.webdriver && !/HeadlessChrome/.test(navigator.userAgent);
+    if (!auto && !/[?&#]placetitle=1/.test(location.search + location.hash)) return;
+    var t = el('div', { id: 'place-title', 'aria-hidden': 'true' },
+      '<span class="pt-rule"></span><h2>' + esc(pn.name) + '</h2><p>' + esc(pn.sub) + '</p><span class="pt-rule"></span>');
+    $('stage').appendChild(t);
+    setTimeout(function () { t.remove(); }, 5200);
+  }
+
   // The goal, shown when a match or replay starts; it fades after a
   // while or at the first click on the map.
   var goalUntil = 0;
@@ -711,6 +752,7 @@
     g.hidden = false;
     g.classList.remove('fade');
     goalUntil = Date.now() + (live ? 12000 : 6000);
+    showPlaceTitle();
   }
   function ageGoal() {
     var g = $('goal');
@@ -3052,7 +3094,9 @@
     g.strokeRect(bw + 0.5, bw + 0.5, W - 2 * bw - 1, H - 2 * bw - 1);
     g.font = Math.round(bw * 0.42) + 'px Bahnschrift, "Segoe UI", sans-serif';
     g.fillStyle = 'rgba(240,200,120,.8)'; g.textBaseline = 'middle';
-    g.textAlign = 'left'; g.fillText('SALVAGE BASIN  ·  ' + m.label.toUpperCase(), bw * 1.2, H - bw / 2);
+    var pn = placeName(rep.meta.map);
+    g.textAlign = 'left';
+    g.fillText('SALVAGE BASIN  \u00b7  ' + (pn ? pn.name.toUpperCase() + '  \u00b7  ' : '') + m.label.toUpperCase(), bw * 1.2, H - bw / 2);
     g.textAlign = 'right'; g.fillText(fmtTime(m.t) + '  ·  ' + m.note, W - bw * 1.2, H - bw / 2);
     var lb = el('div', { id: 'ec-print', role: 'dialog', 'aria-label': m.label },
       '<div class="pr-img"></div><div class="pr-btns"><button id="pr-save" class="primary">Save picture</button>' +
@@ -3149,7 +3193,9 @@
       btns = (live ? '<button id="ec-again" class="primary">Play again</button>' : '') +
         (live && canStart ? '<button id="ec-random">New random map</button>' : '');
     }
-    card.innerHTML = '<div class="ec-inner">' + (mi ? '<p class="ec-kicker">' + esc(mi.title) + '</p>' : '') +
+    var place = !mi && placeName(rep.meta.map);
+    card.innerHTML = '<div class="ec-inner">' + (mi ? '<p class="ec-kicker">' + esc(mi.title) + '</p>' :
+      place ? '<p class="ec-kicker">' + esc(place.name) + '</p>' : '') +
       '<h2>' + esc(r.title) + '</h2><p class="ec-detail">' + esc(r.detail) + '</p>' +
       '<p class="ec-time">Match time ' + fmtTime(rep.end.tick) + '</p>' +
       '<table>' + head + '</tr>' + body + '</table><div class="ec-btns">' + btns +
@@ -3502,7 +3548,8 @@
       ctx.fillStyle = 'rgba(240,200,120,.75)';
       ctx.textBaseline = 'middle';
       ctx.textAlign = 'left';
-      ctx.fillText('SALVAGE BASIN', bw * 1.2, H - bw / 2);
+      var pn = placeName(rep.meta.map);
+      ctx.fillText('SALVAGE BASIN' + (pn ? '  \u00b7  ' + pn.name.toUpperCase() : ''), bw * 1.2, H - bw / 2);
       ctx.textAlign = 'right';
       ctx.fillText(fmtTime(Math.floor(headTick)), W - bw * 1.2, H - bw / 2);
     }
@@ -3597,7 +3644,9 @@
         (hasPlayers ? '<select id="title-players" title="Players"><option value="2">1 rival</option>' +
           '<option value="3">3-way free-for-all</option><option value="4">4-way free-for-all</option></select>' : '') +
         '</div>' : '') +
-      (daily ? '<button id="title-daily" class="big daily">Today\'s map<small>A new basin each day, the same for everyone' +
+      (daily ? '<button id="title-daily" class="big daily">Today\'s map' +
+        (placeName(daily.spec) ? ': ' + esc(placeName(daily.spec).name) : '') +
+        '<small>A new basin each day, the same for everyone' +
         (daily.date ? ' &middot; ' + esc(String(daily.date)) : '') + '</small></button>' : '') +
       (tuts.length ? '<div class="row"><button id="title-tutorial" class="big">Tutorial<small id="title-tut-blurb"></small></button>' +
         '<select id="title-mission" title="Lesson">' + tuts.map(function (m, i) {
@@ -3791,6 +3840,7 @@
     var t = $('title');
     if (t) { t.classList.add('fade'); setTimeout(function () { t.remove(); }, 450); }
     if (go) { post('go'); setLivePaused(false); Sfx.play('ui'); }
+    setTimeout(showPlaceTitle, 300);
   }
 
   // -------------------------------------------------------------- start
@@ -3831,6 +3881,7 @@
                result: rep && rep.end ? gameOverText(rep.end.winner) : '' };
     },
     showEndCard: showEndCard,
+    placeName: function (spec) { return placeName(spec || (rep && rep.meta.map)); },
     matchStats: function () { return rep ? matchStats() : null; },
     toPage: function (subX, subY) {
       var r = canvas.getBoundingClientRect();
