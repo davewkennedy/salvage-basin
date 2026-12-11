@@ -309,13 +309,14 @@
         sessionStorage.setItem(SCRIPT_KEY, JSON.stringify({ text: String(text), fast: !!fast }));
       } catch (e) { /* no storage */ }
     },
-    //   tutorials()  [{ id, title, blurb, done }] in play order; done =
-    //     won at least once in this browser (localStorage rts.done)
+    //   tutorials()  [{ id, title, blurb, done, arc }] in play order; done =
+    //     won at least once in this browser (localStorage rts.done); arc =
+    //     the story arc (1: missions 1-5, 2: 6-10; 0 for a tutorial)
     startMatch: startMatch,
     tutorials: function () {
       var done = missionsDone();
       return MISSIONS.map(function (m) {
-        return { id: m.id, title: m.title, blurb: m.blurb, done: !!done[m.id] };
+        return { id: m.id, title: m.title, blurb: m.blurb, done: !!done[m.id], arc: m.arc || 0 };
       });
     }
   };

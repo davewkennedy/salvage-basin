@@ -672,8 +672,9 @@ The replay file carries the Night and Convoy lines as "T" records
 "convoy ..." lines.
 
 Mission 5 added (2026-12-11): "do lose 1" in a match of three or more
-players ends it with no winner (winner 0), so a lost finale does not
-run on between the computer players. The map is the generated
+players ends it with no winner (winner 0); since mission 10, so does
+any defeat of player 1 on a scenario map (a concede), so a lost
+finale does not run on between the computer players. The map is the generated
 random:canyon:11:ffa3 with seats, a head start and the story.
 
 Mission 6 added (2026-12-11), the first of the second arc:

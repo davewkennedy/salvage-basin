@@ -147,7 +147,8 @@ async function go(url) {
 
       // Title-screen hooks: tutorials() and startMatch().
       const tl = await evalJs('RTS_LOCAL.tutorials()');
-      check(Array.isArray(tl) && tl.length >= 7 && tl.every((m) => m.id && m.title && m.blurb && typeof m.done === 'boolean'),
+      check(Array.isArray(tl) && tl.length >= 7 && tl.every((m) => m.id && m.title && m.blurb && typeof m.done === 'boolean' &&
+          m.arc === (/^campaign_([1-5])$/.test(m.id) ? 1 : /^campaign_/.test(m.id) ? 2 : 0)),
         'RTS_LOCAL.tutorials() lists the missions (' + (tl && tl.length) + ')');
       const cd = await evalJs(`(() => { const keep = localStorage.getItem('rts.done');
         const all = {}; RTS_LOCAL.tutorials().forEach((m) => { if (/^campaign_/.test(m.id)) all[m.id] = 1; });
