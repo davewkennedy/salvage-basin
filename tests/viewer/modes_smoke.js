@@ -207,18 +207,26 @@ async function go(url) {
         'mission messages show, {keys} replaced (' + story.log[0] + ')');
       const fm = story.marks.filter((m) => m.id === 'flag1')[0];
       check(fm && fm.x === 19 && fm.y === 13 && fm.text && story.flag === 1, 'the flag marker is on the map, and in RTS_LOCAL.marks (' + JSON.stringify(story.marks) + ')');
-      // The glide takes 0.9 s: poll until the camera settles (up to 2 s).
       // The opening flag frames the HQ (centre 4.5,13.5) and the flag
-      // (19.5,13.5) together (Bill CHECK 22), so it ends between them.
-      let hooks = null;
-      for (let i = 0; i < 20; i++) {
+      // (19.5,13.5) together (Bill CHECK 22; RtsViewer.frameFlag, which
+      // also keeps them clear of the objectives box, Peggy). The glide
+      // takes 0.9 s: poll until both are on the map and clear of the box.
+      const VIS = `(() => { const m = document.getElementById('map').getBoundingClientRect();
+        const ob = document.getElementById('story-objectives'), o = ob && !ob.hidden ? ob.getBoundingClientRect() : null;
+        const inView = (p) => p.x > m.left + 8 && p.x < m.right - 8 && p.y > m.top + 8 && p.y < m.bottom - 8 &&
+          !(o && p.x < o.right && p.y < o.bottom);
+        const hq = RtsViewer.toPage(4.5 * 256, 13.5 * 256), fl = RtsViewer.toPage(19.5 * 256, 13.5 * 256);
+        return { hq: inView(hq), flag: inView(fl) }; })()`;
+      let hooks = null, vis = null;
+      for (const w0 = Date.now(); Date.now() - w0 < 5000;) {
         hooks = await evalJs('({ next: RTS_LOCAL.nextMission, end: RTS_LOCAL.missionEnd, cam: RtsViewer.state().cam })');
-        if (Math.abs(hooks.cam.cx - 12) < 1.5 && Math.abs(hooks.cam.cy - 13.5) < 1.5) break;
+        vis = await evalJs(VIS);
+        if (vis.hq && vis.flag) break;
         await sleep(100);
       }
       check(hooks.next === 'tutorial_2' && hooks.end === null, 'nextMission and missionEnd (' + JSON.stringify(hooks) + ')');
-      check(Math.abs(hooks.cam.cx - 12) < 1.5 && Math.abs(hooks.cam.cy - 13.5) < 1.5,
-        'the camera frames the HQ and the opening flag (' + JSON.stringify(hooks.cam) + ')');
+      check(vis.hq && vis.flag, 'the camera frames the HQ and the opening flag, clear of the objectives box (' +
+        JSON.stringify(vis) + ' ' + JSON.stringify(hooks.cam) + ')');
       const onView = await evalJs(`(() => { const r = document.getElementById('map').getBoundingClientRect();
         const p = RtsViewer.toPage(19.5 * 256, 13.5 * 256), h = RtsViewer.toPage(4.5 * 256, 13.5 * 256);
         const inside = (q) => q.x > r.left + 40 && q.x < r.right - 40 && q.y > r.top + 40 && q.y < r.bottom - 40;
