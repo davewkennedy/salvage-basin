@@ -35,12 +35,19 @@
   var nodeMax = new Map();   // node id -> largest amount seen (for frac)
   var hoverId = 0;           // entity under the mouse
   var pings = [];            // minimap pings: { x, y, t, col }
-  var opts = { day: true, tilt: false, life: true, fx: 'auto', cb: false, big: false };
+  var opts = { day: true, tilt: false, life: true, fx: 'auto', cb: false, big: false, text: 1, motion: 'auto' };
   try {
     opts.day = localStorage.getItem('rts.day') !== '0';
     opts.fx = localStorage.getItem('rts.fx') || 'auto';     // 'auto' | 'full' | 'low'
     opts.cb = localStorage.getItem('rts.cb') === '1';       // colour-blind team colours
     opts.big = localStorage.getItem('rts.big') === '1';     // large text
+    // Text size 1 normal, 2 large (the old Large text), 3 larger.
+    opts.text = +localStorage.getItem('rts.text') || (opts.big ? 2 : 1);
+    if (!(opts.text >= 1 && opts.text <= 3)) opts.text = 1;
+    opts.big = opts.text > 1;
+    // Reduce motion: 'auto' follows the system's prefers-reduced-motion,
+    // 'on' and 'off' are the View menu's choice.
+    opts.motion = localStorage.getItem('rts.motion') || 'auto';
     opts.life = localStorage.getItem('rts.life') !== '0';
     opts.tilt = localStorage.getItem('rts.tilt') === '1';
   } catch (e) { /* no storage */ }
@@ -79,6 +86,8 @@
     for (var i = 1; i < src.length; i++) COLORS.p[i] = civil(i) ? CIVIL_COL : src[i];
     for (var j = 1; j <= 4; j++) document.documentElement.style.setProperty('--p' + j, COLORS.p[j]);
     document.documentElement.classList.toggle('big-ui', opts.big);
+    document.documentElement.classList.toggle('bigger-ui', opts.text === 3);
+    document.documentElement.classList.toggle('calm-ui', motionPref());
     hudKey = '';  // redraw the panels
     if (rep) buildLegend();
     viewMenuState();
@@ -87,6 +96,13 @@
   // slow for a few seconds (software rendering, an old laptop); the
   // View menu forces them on or off.
   var autoLow = false, slowFor = 0, dtAvg = 1 / 60;
+  // Reduced motion: no camera shake, sways, turning boards, flashes or
+  // card animations; camera glides become cuts.
+  function motionPref() {
+    if (opts.motion === 'on') return true;
+    if (opts.motion === 'off') return false;
+    return !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+  }
   function lowFx() { return opts.fx === 'low' || (opts.fx === 'auto' && autoLow); }
   function watchSpeed(dt) {
     if (opts.fx !== 'auto' || autoLow || !dt) return;
@@ -1321,7 +1337,7 @@
       var f = Math.min(1, dt * 0.8);
       cam.cx += (director.tx - cam.cx) * f;
       cam.cy += (director.ty - cam.cy) * f;
-      if (!proj.isTop() && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      if (!proj.isTop() && !reduceMotion) {
         cam.angle += dt * 0.025; cam.angleTo = cam.angle;
       }
       applyCam();
@@ -1329,7 +1345,7 @@
   }
   function updateGlide(dt) {
     if (!glide) return;
-    glide.t = Math.min(glide.dur, glide.t + dt);
+    glide.t = reduceMotion ? glide.dur : Math.min(glide.dur, glide.t + dt);
     var u = glide.t / glide.dur, e = u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
     var g = glide;
     cam.cx = g.x0 + (g.x1 - g.x0) * e;
@@ -2800,7 +2816,7 @@
   }
   function updateBolt(dt) {
     if (!rep || !opts.day || lowFx() || !lastTint || lastTint.night < 0.6 || skyFor().kind !== 'broken' ||
-        storm.lvl > 0.2 || (live ? livePaused : !playing) || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        storm.lvl > 0.2 || (live ? livePaused : !playing) || reduceMotion) {
       bolt.t = -1;
       return;
     }
@@ -6320,7 +6336,7 @@
   // Sounds for what fx saw, louder near the middle of the view and
   // panned left or right; things off screen are not heard.
   var shakeT = 0, shaking = false;
-  var reduceMotion = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+  var reduceMotion = motionPref();
   function updateShake() {
     if (shakeT > 0) {
       shakeT = Math.max(0, shakeT - drawDt);
@@ -6483,6 +6499,23 @@
     try { localStorage.setItem('rts.life', opts.life ? '1' : '0'); } catch (e) { /* */ }
     viewMenuState();
   }
+  function setTextSize(n) {
+    opts.text = n;
+    opts.big = n > 1;
+    try { localStorage.setItem('rts.text', String(n)); localStorage.setItem('rts.big', opts.big ? '1' : '0'); } catch (e) { /* */ }
+    applyTeamColours();
+    resize();
+  }
+  // The View menu's Reduce motion: an explicit choice, kept; a choice
+  // that matches the system again goes back to following it.
+  function setMotion(on) {
+    var sys = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+    opts.motion = on === sys ? 'auto' : on ? 'on' : 'off';
+    try { localStorage.setItem('rts.motion', opts.motion); } catch (e) { /* */ }
+    reduceMotion = motionPref();
+    if (reduceMotion) { shakeT = 0; bolt.t = -1; }
+    document.documentElement.classList.toggle('calm-ui', reduceMotion);
+  }
   function viewMenuState() {
     if ($('life-btn')) $('life-btn').setAttribute('aria-checked', opts.life ? 'true' : 'false');
     if ($('dir-btn')) $('dir-btn').setAttribute('aria-checked', director ? 'true' : 'false');
@@ -6494,7 +6527,11 @@
     });
     if ($('fx-btn')) $('fx-btn').setAttribute('aria-checked', lowFx() ? 'true' : 'false');
     if ($('cb-btn')) $('cb-btn').setAttribute('aria-checked', opts.cb ? 'true' : 'false');
-    if ($('big-btn')) $('big-btn').setAttribute('aria-checked', opts.big ? 'true' : 'false');
+    if ($('motion-btn')) $('motion-btn').setAttribute('aria-checked', reduceMotion ? 'true' : 'false');
+    Array.prototype.forEach.call(document.querySelectorAll('#view-menu .textsize button'), function (b) {
+      b.classList.toggle('on', +b.dataset.t === opts.text);
+      b.setAttribute('aria-pressed', +b.dataset.t === opts.text ? 'true' : 'false');
+    });
     if ($('view-btn')) $('view-btn').classList.toggle('on', opts.tilt);
   }
   function initViewTools() {
@@ -6526,12 +6563,14 @@
       try { localStorage.setItem('rts.cb', opts.cb ? '1' : '0'); } catch (e) { /* */ }
       applyTeamColours();
     });
-    item('big-btn', 'Large text', '', function () {
-      opts.big = !opts.big;
-      try { localStorage.setItem('rts.big', opts.big ? '1' : '0'); } catch (e) { /* */ }
-      applyTeamColours();
-      resize();
+    item('motion-btn', 'Reduce motion', '', function () { setMotion(!reduceMotion); });
+    var ts = el('div', { 'class': 'turn preset textsize' }, '<span>Text size</span>');
+    [[1, 'Normal'], [2, 'Large'], [3, 'Larger']].forEach(function (t) {
+      var b = el('button', { 'data-t': t[0], title: t[1] + ' text in the panels, bars and cards' }, t[1]);
+      b.onclick = function (ev) { ev.stopPropagation(); setTextSize(t[0]); viewMenuState(); };
+      ts.appendChild(b);
     });
+    menu.appendChild(ts);
     var pb = el('button', { id: 'photo-btn', role: 'menuitem', 'class': 'mi' }, '<span class="box cam"></span>Photo mode<kbd>P</kbd>');
     pb.onclick = function (ev) { ev.stopPropagation(); menu.hidden = true; togglePhoto(); };
     menu.appendChild(pb);
@@ -7599,13 +7638,15 @@
       if (o.sprites !== undefined) { spritesOn = !!o.sprites; sprites.clear(); rockKey = ''; }
       if (o.prof !== undefined) prof = o.prof ? { frames: 0, ms: {} } : null;
       if (o.cb !== undefined) { opts.cb = !!o.cb; applyTeamColours(); }
-      if (o.big !== undefined) { opts.big = !!o.big; applyTeamColours(); resize(); }
+      if (o.big !== undefined) { opts.big = !!o.big; opts.text = opts.big ? Math.max(2, opts.text) : 1; applyTeamColours(); resize(); }
+      if (o.text !== undefined) setTextSize(o.text);
+      if (o.motion !== undefined) setMotion(!!o.motion);
       if (o.birds) fx.feedBirds(o.birds[0], o.birds[1]);
       lookAt(o.x !== undefined ? o.x : cam.cx, o.y !== undefined ? o.y : cam.cy);
       if (o.goalCheck) goalClearOfHome();
       if (o.director !== undefined && !!o.director !== !!director) toggleDirector();
       if (o.bolt) { bolt.wait = 0; }
-      return { zoom: cam.zoom, cx: cam.cx, cy: cam.cy, angle: cam.angle, mode: proj.mode };
+      return { zoom: cam.zoom, cx: cam.cx, cy: cam.cy, angle: cam.angle, mode: proj.mode, motion: reduceMotion, text: opts.text };
     },
     // Photo roll hooks: { add } takes a picture (no download), { keep: i }
     // rings frame i, { open }, { sheet } shows the contact sheet,

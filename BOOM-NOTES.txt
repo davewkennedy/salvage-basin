@@ -1251,3 +1251,21 @@ Merged next 800be11 (already in boom-next but for Dale's last few).
   what, res, foe, day, streak, mod, medals, url }. local_smoke checks
   it on the conceded match. Scratch: boom/sc1.json, sc1.sh (shows the
   card as an image at 1500 x 1000).
+- View menu, Reduce motion (rts.motion: auto follows the system's
+  prefers-reduced-motion; ticking or unticking it is kept as on/off,
+  and a choice that matches the system goes back to auto). With it:
+  camera glides are cuts, no shake when a building falls, the director
+  does not turn a tilted board, no lightning flashes, the campaign
+  ending scene stands still, the ford animation is skipped, and
+  html.calm-ui ends every CSS animation and transition at once (cards,
+  medals, chips, hints). One variable (reduceMotion) is read
+  everywhere; motionPref() works it out.
+- View menu, Text size: Normal / Large / Larger (rts.text 1-3; the old
+  rts.big still reads as Large). Larger (html.bigger-ui) is 1.34x for
+  the side panel, toasts, goal, end card, intro, watching banner and
+  tip; the top and bottom bars stay at Large's 1.18 so the top bar
+  keeps one row at 1366 px (at 1.34 it ran off the page). Checked at
+  1366x768: no page scrollbar; the side panel scrolls.
+- Hook: RtsViewer.camera({ motion, text }) returns motion and text.
+  local_smoke checks both switch the page (classes, zoom, storage) and
+  puts them back. Scratch: boom/tx1.json, tx1.sh.

@@ -280,6 +280,15 @@ const newLines = async (n0, re) => (await evalJs(SENT)).slice(n0).filter((l) => 
     const card = (await B.cdp('Runtime.evaluate', { expression: 'RtsViewer.shareCard({ url: true }).then((o) => o && Object.assign({}, o, { url: o.url.slice(0, 22), len: o.url.length }))', awaitPromise: true, returnByValue: true })).result.value;
     check(card && card.w === 1500 && card.h === 1000 && /^Conceded at \d+:\d\d$/.test(card.res) && card.url === 'data:image/png;base64,' && card.len > 100000 && /^\d{4}-\d\d-\d\d$/.test(card.day),
       'the share card draws the finished match (' + JSON.stringify(card) + ')');
+    // View menu: Reduce motion and Text size (kept; put back after).
+    const acc = await evalJs(`(() => { const h = document.documentElement, o = {};
+      RtsViewer.camera({ motion: true, text: 3 }); o.on = [h.classList.contains('calm-ui'), h.classList.contains('bigger-ui'),
+        getComputedStyle(document.getElementById('side')).zoom, localStorage.getItem('rts.text')];
+      RtsViewer.camera({ motion: false, text: 1 }); o.off = [h.classList.contains('calm-ui'), h.classList.contains('big-ui'),
+        h.classList.contains('bigger-ui')];
+      localStorage.removeItem('rts.motion'); return o; })()`);
+    check(acc && acc.on[0] && acc.on[1] && Math.abs(acc.on[2] - 1.34) < 0.01 && acc.on[3] === '3' && !acc.off[0] && !acc.off[1] && !acc.off[2],
+      'Reduce motion and Text size switch the page (' + JSON.stringify(acc) + ')');
 
     // Phones get the "not available on mobile yet" page; tablets play.
     const visit = async (ua, w, h) => {
