@@ -589,6 +589,15 @@ flags=a,b") and verify reads them back. The web build passes won_<id>
 for every mission won in the browser: that is the campaign carry-over
 (veterans, a war chest).
 
+"leash <player> <x0> <y0> <x1> <y1>" holds a computer player's army to
+a tile rectangle (the AI, src/ai.cpp, reads World::leash). It fights
+what comes in and walks back from chases that end outside, but never
+marches on the enemy base. Mission 1 leashes the Rust Gate to the
+Hollow and its own side, so a lost army does not cost the mission.
+
+Objective texts may carry "{until <s>}"; the web build shows the time
+left to match second <s> (mission 2's hold).
+
 Missions: maps/tutorial_1..4.txt (tests/test_tutorial.cpp scripts a
 player through each one) and maps/campaign_1..3.txt.
 

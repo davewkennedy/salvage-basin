@@ -91,6 +91,24 @@ bool parseScenarioLine(const std::vector<std::string>& w, const std::string& raw
         if (sc.title.empty()) return bad("title needs a text");
         return true;
     }
+    if (k == "leash") {
+        sc.present = true;
+        ScenarioDef::Leash l;
+        if (w.size() != 6) return bad("expected 'leash <player> <x0> <y0> <x1> <y1>'");
+        try {
+            l.player = std::stoi(w[1]);
+            l.x0 = std::stoi(w[2]);
+            l.y0 = std::stoi(w[3]);
+            l.x1 = std::stoi(w[4]);
+            l.y1 = std::stoi(w[5]);
+        } catch (...) {
+            return bad("expected 'leash <player> <x0> <y0> <x1> <y1>'");
+        }
+        if (l.player < 1 || l.x1 < l.x0 || l.y1 < l.y0 || l.x0 < 0 || l.y0 < 0)
+            return bad("leash: a player 1+ and a rectangle x0 <= x1, y0 <= y1");
+        sc.leashes.push_back(l);
+        return true;
+    }
     if (k == "victory") {
         sc.present = true;
         if (w.size() != 2 || (w[1] != "standard" && w[1] != "none"))
