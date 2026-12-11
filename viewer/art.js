@@ -238,7 +238,18 @@
       gg.fillStyle = gR() < 0.5 ? 'rgba(255,245,220,.35)' : 'rgba(90,60,30,.28)';
       gg.fillRect(Math.floor(gR() * 64), Math.floor(gR() * 64), 1, 1);
     }
+    // Not on water (it looked like snow there).
     g.save();
+    g.beginPath();
+    for (var gy2 = 0; gy2 < h; gy2++) {
+      var run = -1;
+      for (var gx2 = 0; gx2 <= w; gx2++) {
+        var dry = gx2 < w && at(gx2, gy2) !== 2;
+        if (dry && run < 0) run = gx2;
+        if (!dry && run >= 0) { g.rect(run, gy2, gx2 - run, 1); run = -1; }
+      }
+    }
+    g.clip();
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.fillStyle = g.createPattern(gp, 'repeat');
     g.globalAlpha = 0.8;
@@ -331,7 +342,8 @@
           g.beginPath();
           g.moveTo(shape[0], shape[1]);
           g.lineTo(bx - br * 0.2, by - br * 0.1);
-          g.lineTo(shape[sides], shape[sides + 1]);
+          var mid = (sides >> 1) * 2;
+          g.lineTo(shape[mid], shape[mid + 1]);
           g.stroke();
         }
       }
@@ -1008,7 +1020,15 @@
   function drawUnit(ctx, role, r, o) {
     var team = o.team;
     ctx.save();
-    shadowEllipse(ctx, 0, 0, r * (role === 'rider' ? 1.15 : 0.78), r * (role === 'rider' ? 0.7 : 0.62), 0.32);
+    var br = r * (role === 'rider' ? 1.1 : 0.85);
+    shadowEllipse(ctx, 0, 0, br, br * 0.8, 0.32);
+    // Team base ring at the feet: tells the sides apart at a glance.
+    ctx.lineWidth = Math.max(r * 0.14, 0.035);
+    ctx.strokeStyle = 'rgba(20,12,6,.55)';
+    ellipse(ctx, 0, 0, br + ctx.lineWidth * 0.6, br * 0.9 + ctx.lineWidth * 0.6); ctx.stroke();
+    ctx.strokeStyle = team;
+    ctx.lineWidth *= 0.7;
+    ellipse(ctx, 0, 0, br, br * 0.9); ctx.stroke();
     ctx.rotate(o.facing || 0);
     if (o.lod) {
       ctx.fillStyle = team;
@@ -1058,7 +1078,7 @@
     ctx.fillRect(-r * 0.85, -r * 0.42, r * 0.38, r * 0.84);
     if (o.carry > 0) {
       var lc = ['#4aa3d8', '#a8714a', '#f4f1ea', '#8db343'][o.carryRes] || '#fff';
-      var ls = r * (0.25 + 0.25 * o.carry);
+      var ls = r * (0.16 + 0.16 * o.carry);
       ctx.fillStyle = lc;
       if (o.carryRes === 0) { circle(ctx, -r * 0.7, 0, ls); ctx.fill(); ctx.strokeStyle = '#2a5a70'; ctx.lineWidth = r * 0.07; ctx.stroke(); }
       else { ctx.fillRect(-r * 0.7 - ls, -ls, ls * 1.6, ls * 2); ctx.strokeStyle = 'rgba(20,12,6,.6)'; ctx.lineWidth = r * 0.06; ctx.strokeRect(-r * 0.7 - ls, -ls, ls * 1.6, ls * 2); }
@@ -1252,6 +1272,109 @@
     }
   }
 
+  // ======================================================= title scene
+  // The title screen's backdrop, in canvas px (w x h), at time t
+  // seconds: a dusty sky and a low sun, three ranges of dunes drifting
+  // at different speeds, a cistern tower with a pennant on a ridge, a
+  // salvager walking the crest, and wind-blown dust.
+  var titleDust = null;
+  function drawTitleScene(ctx, w, h, t) {
+    var sky = ctx.createLinearGradient(0, 0, 0, h * 0.75);
+    sky.addColorStop(0, '#3b2a2c');
+    sky.addColorStop(0.45, '#9c5a3c');
+    sky.addColorStop(0.8, '#e3a35f');
+    sky.addColorStop(1, '#f2cf8e');
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, w, h);
+    // Sun with a haze.
+    var sx = w * 0.68, sy = h * 0.5, sr = Math.min(w, h) * 0.09;
+    var glow = ctx.createRadialGradient(sx, sy, sr * 0.5, sx, sy, sr * 5);
+    glow.addColorStop(0, 'rgba(255,230,170,.55)');
+    glow.addColorStop(1, 'rgba(255,200,120,0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = '#ffe9b8';
+    circle(ctx, sx, sy, sr); ctx.fill();
+    // Haze bands across the sun.
+    ctx.fillStyle = 'rgba(200,120,80,.25)';
+    for (var b = 0; b < 3; b++) ctx.fillRect(0, sy - sr * 0.2 + b * sr * 0.35, w, sr * 0.08);
+    // Dunes: far, middle (with the tower), near.
+    function ridge(base, amp, speed, col, seed, extra) {
+      ctx.fillStyle = col;
+      ctx.beginPath();
+      ctx.moveTo(0, h);
+      var pts = [];
+      for (var x = 0; x <= w + 8; x += 8) {
+        var u = x / w + t * speed;
+        var y = base + Math.sin(u * 5.1 + seed) * amp * 0.5 + Math.sin(u * 11.3 + seed * 2) * amp * 0.25 +
+                Math.sin(u * 2.3 + seed * 3) * amp;
+        pts.push(x, y);
+        ctx.lineTo(x, y);
+      }
+      ctx.lineTo(w, h);
+      ctx.closePath();
+      ctx.fill();
+      if (extra) extra(pts);
+    }
+    ridge(h * 0.66, h * 0.05, 0.004, '#b77a4e', 1.3);
+    ridge(h * 0.74, h * 0.06, 0.009, '#8f5a3b', 2.1, function (pts) {
+      // The tower stands on the middle ridge, a third of the way across.
+      var i = Math.round(w * 0.3 / 8) * 2, tx = pts[i], ty = pts[i + 1];
+      var th = h * 0.2, tw = h * 0.07;
+      ctx.fillStyle = '#4a2f24';
+      ctx.fillRect(tx - tw * 0.08, ty - th, tw * 0.16, th);                 // mast
+      ctx.beginPath();                                                       // legs
+      ctx.moveTo(tx - tw * 0.7, ty); ctx.lineTo(tx - tw * 0.45, ty - th * 0.55);
+      ctx.lineTo(tx + tw * 0.45, ty - th * 0.55); ctx.lineTo(tx + tw * 0.7, ty);
+      ctx.lineWidth = Math.max(2, h * 0.006); ctx.strokeStyle = '#4a2f24'; ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(tx - tw * 0.6, ty - th * 0.1); ctx.lineTo(tx + tw * 0.5, ty - th * 0.5);
+      ctx.moveTo(tx + tw * 0.6, ty - th * 0.1); ctx.lineTo(tx - tw * 0.5, ty - th * 0.5);
+      ctx.stroke();
+      roundRect(ctx, tx - tw * 0.6, ty - th * 0.85, tw * 1.2, th * 0.32, tw * 0.1);  // tank
+      ctx.fill();
+      ctx.fillStyle = '#6b4330';
+      ctx.fillRect(tx - tw * 0.6, ty - th * 0.78, tw * 1.2, th * 0.04);
+      // Pennant on the mast.
+      var wv = Math.sin(t * 3) * tw * 0.12, py = ty - th;
+      ctx.fillStyle = '#c8553d';
+      ctx.beginPath();
+      ctx.moveTo(tx, py);
+      ctx.quadraticCurveTo(tx + tw * 0.4, py + wv, tx + tw * 0.8, py + tw * 0.12 + wv);
+      ctx.quadraticCurveTo(tx + tw * 0.4, py + tw * 0.2 - wv, tx, py + tw * 0.28);
+      ctx.closePath(); ctx.fill();
+    });
+    ridge(h * 0.86, h * 0.05, 0.016, '#5e3a29', 3.7, function (pts) {
+      // A salvager crossing the near crest, pack on the back.
+      var u = (t * 0.02) % 1.2 - 0.1, i = Math.max(0, Math.min(pts.length / 2 - 1, Math.round(u * w / 8))) * 2;
+      var x = pts[i], y = pts[i + 1], s = h * 0.035, st = Math.sin(t * 6) * s * 0.25;
+      ctx.fillStyle = '#2c1b14';
+      ctx.fillRect(x - s * 0.18, y - s * 1.6, s * 0.36, s * 0.9);                  // body
+      circle(ctx, x, y - s * 1.8, s * 0.22); ctx.fill();                          // head
+      ctx.fillRect(x - s * 0.55, y - s * 1.55, s * 0.36, s * 0.6);                 // pack
+      ctx.lineWidth = s * 0.14; ctx.strokeStyle = '#2c1b14';
+      ctx.beginPath(); ctx.moveTo(x, y - s * 0.7); ctx.lineTo(x - st, y); ctx.moveTo(x, y - s * 0.7); ctx.lineTo(x + st, y);
+      ctx.moveTo(x + s * 0.15, y - s * 1.4); ctx.lineTo(x + s * 0.7, y - s * 0.6); ctx.stroke();  // staff
+    });
+    // Near sand and drifting dust.
+    var fg = ctx.createLinearGradient(0, h * 0.85, 0, h);
+    fg.addColorStop(0, 'rgba(40,24,16,0)');
+    fg.addColorStop(1, 'rgba(30,18,12,.7)');
+    ctx.fillStyle = fg;
+    ctx.fillRect(0, h * 0.8, w, h * 0.2);
+    if (!titleDust) {
+      titleDust = [];
+      var R = rng(77);
+      for (var i = 0; i < 90; i++) titleDust.push([R(), R(), 0.3 + R() * 0.9, R()]);
+    }
+    titleDust.forEach(function (d) {
+      var x = ((d[0] + t * 0.05 * d[2]) % 1) * w, y = d[1] * h + Math.sin(t * d[2] + d[3] * 9) * h * 0.02;
+      ctx.strokeStyle = 'rgba(255,225,180,' + (0.12 + 0.2 * d[3]).toFixed(3) + ')';
+      ctx.lineWidth = 1 + d[2];
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - 10 - d[2] * 20, y + 2); ctx.stroke();
+    });
+  }
+
   // ======================================================== small art
   // A resource as a little emblem (HUD and map key), drawn in a box of
   // size px. Returns a data URL.
@@ -1272,6 +1395,7 @@
     PAL: PAL, shade: shade, mix: mix, hash2: hash2, rng: rng,
     buildTerrain: buildTerrain, drawWater: drawWater,
     drawNode: drawNode, drawBuilding: drawBuilding, drawUnit: drawUnit, drawPrism: drawPrism,
+    drawTitleScene: drawTitleScene,
     resourceIcon: resourceIcon, roundRect: roundRect, ellipse: ellipse, circle: circle
   };
 })();

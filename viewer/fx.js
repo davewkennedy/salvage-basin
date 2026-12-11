@@ -460,18 +460,19 @@
 
   // ---------------------------------------------------------- day tint
   // A slow day: one full cycle per DAY_TICKS of match time (8 minutes at
-  // 20 ticks a second), starting mid-morning. Returns a multiply colour
-  // and how dark it is (0 day .. 1 deep night) for the night lights.
+  // 20 ticks a second), starting mid-morning. Returns a see-through
+  // overlay colour (a plain blend: cheaper than multiply where there is
+  // no GPU) and how dark it is (0 day .. 1 deep night) for the lamps.
   var DAY_TICKS = 9600;
-  var KEYS = [  // [phase 0..1, r, g, b]
-    [0.00, 255, 246, 232],   // mid-morning
-    [0.25, 255, 252, 244],   // noon
-    [0.45, 255, 222, 190],   // late afternoon, golden
-    [0.55, 236, 186, 170],   // dusk
-    [0.68, 172, 182, 226],   // night
-    [0.82, 176, 186, 228],   // night
-    [0.92, 240, 206, 196],   // dawn
-    [1.00, 255, 246, 232]
+  var KEYS = [  // [phase 0..1, r, g, b, alpha]
+    [0.00, 255, 220, 170, 0.04],   // mid-morning
+    [0.25, 255, 245, 220, 0.00],   // noon
+    [0.45, 255, 170, 70, 0.12],    // late afternoon, golden
+    [0.55, 190, 80, 90, 0.20],     // dusk
+    [0.68, 18, 30, 85, 0.32],      // night
+    [0.82, 18, 30, 85, 0.32],      // night
+    [0.92, 230, 130, 120, 0.14],   // dawn
+    [1.00, 255, 220, 170, 0.04]
   ];
   function dayTint(tick) {
     var ph = ((tick % DAY_TICKS) + DAY_TICKS) % DAY_TICKS / DAY_TICKS;
@@ -480,12 +481,13 @@
       if (ph >= a[0] && ph <= b[0]) {
         var f = (ph - a[0]) / (b[0] - a[0]);
         f = f * f * (3 - 2 * f);
-        var r = a[1] + (b[1] - a[1]) * f, g = a[2] + (b[2] - a[2]) * f, bl = a[3] + (b[3] - a[3]) * f;
-        var night = Math.max(0, Math.min(1, (255 - (r + g) / 2) / 75));
-        return { col: 'rgb(' + Math.round(r) + ',' + Math.round(g) + ',' + Math.round(bl) + ')', night: night, phase: ph };
+        var c = [1, 2, 3, 4].map(function (j) { return a[j] + (b[j] - a[j]) * f; });
+        var night = Math.max(0, Math.min(1, (c[3] - 0.12) / 0.2)) * (c[2] < 120 ? 1 : 0.3);
+        return { col: 'rgba(' + Math.round(c[0]) + ',' + Math.round(c[1]) + ',' + Math.round(c[2]) + ',' + c[3].toFixed(3) + ')',
+                 alpha: c[3], night: night, phase: ph };
       }
     }
-    return { col: '#fff', night: 0, phase: ph };
+    return { col: 'rgba(0,0,0,0)', alpha: 0, night: 0, phase: ph };
   }
 
   window.RtsFx = { Fx: Fx, dayTint: dayTint, RES_COL: RES_COL };

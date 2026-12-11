@@ -100,3 +100,53 @@ JUDGEMENT CALLS
 MEASUREMENTS
 ------------
 (filled in below as they are taken)
+
+PASS 2 (after Hank's review, 2026-12-10 late)
+-----------------------------------------------
+- Units read at the default zoom: live play now starts at about 44
+  CSS px per tile on any map size (was a fixed zoom 2, too far out on
+  the bigger random maps); units are drawn larger, with a shadow and a
+  team-colour base ring at the feet.
+- HUD: weathered-metal bars with rivets, brushed plate panels, brass
+  and rust accents, stencil-style headings (Bahnschrift, a Windows
+  font, falls back to Segoe UI), resource icons drawn by art.js in the
+  player panels, the map key in two columns, animated toasts, the idle
+  button glows when workers are idle.
+- View menu: the Daylight / Tilt / turn controls moved into one "View"
+  menu; the speaker icon stays in the bar as the mute button.
+- Title screen (live play, once per browser tab): an animated dusk
+  scene drawn in code (dunes in three layers, a water tower with a
+  pennant, a salvager walking the crest, blowing dust). Skirmish,
+  Random map with a style picker, Tutorial with a lesson picker (via
+  Dale's RTS_LOCAL.startMatch / tutorials hooks), Watch replays, a
+  Sound toggle and How to play. The match waits, paused, behind it.
+  Skipped by headless Chrome and webdriver (so the smoke tests run as
+  before) and by ?notitle; ?title=1 forces it.
+- Bug fixed: a rock facet line was drawn to swapped coordinates on
+  seven-sided boulders, leaving long light streaks across the map.
+- Sand grain no longer speckles the water.
+- Day tint is now a plain see-through wash instead of a multiply: the
+  multiply cost about 4 fps in software rendering.
+
+JUDGEMENT CALLS (pass 2)
+- tests/viewer/live_smoke.js: the check "live play starts at zoom 2"
+  now checks "at least zoom 2 and about 44 CSS px per tile", since the
+  default zoom changed on purpose (Hank asked for readable units). No
+  other test changed.
+- The side panel had to stay unscrolled at 1400x860 with the build
+  buttons up (Peggy N7 check), so the minimap is 104 px tall (was 110)
+  and the map key is two columns with an arrow for "gives" (the text
+  "gives" is still there for screen readers and the test).
+
+MEASUREMENTS
+- 200 extra units moving and fighting on the replay viewer, headless
+  chromium with no GPU (software raster, 1400x860), 5 s:
+    old viewer (shapes):            56 fps
+    new art, day tint off:          56 fps, draw() 5.2 ms median
+    new art, day tint as multiply:  52 fps (since replaced by a wash)
+    new art, zoomed in (2.5):       34 fps, draw() 6.6 ms median
+    tilt view (zoom 1.5):           39 fps, draw() 7.9 ms median
+  draw() itself stays well under the 16.7 ms frame budget; the rest is
+  software rasterising, which a GPU does far faster. A browser with a
+  GPU should hold 60 fps; not measured here (no GPU in WSL).
+- Screenshots of each pass: docs/screenshots/next/boom-*.png.

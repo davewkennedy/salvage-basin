@@ -290,7 +290,10 @@
         setupReplay();
         playing = true;
         showGoal();
-        cam.zoom = 2;  // live: start close to your base, units readable
+        // Live: start close to your base with units readable: about
+        // 44 CSS px per tile, whatever the map size (random maps).
+        var fit = Math.min(canvas.width / rep.w, canvas.height / rep.h);
+        cam.zoom = Math.max(2, Math.min(ZOOM_MAX, 44 * view.dpr / Math.max(1e-3, fit)));
         lookHome();
       }
       $('scrub').max = String(r.frames[r.frames.length - 1].tick);
@@ -300,7 +303,12 @@
     es.addEventListener('note', function (ev) { showNotes(ev.data); });
     // The server says whether the clock runs, also right after a reload
     // (the button used to say Pause while the match was paused).
-    es.addEventListener('clock', function (ev) { setLivePaused(ev.data === 'paused'); });
+    es.addEventListener('clock', function (ev) {
+      // The clock starts when the page connects; hold it while the
+      // title screen is up.
+      if (titleOpen && ev.data === 'running') { post('pause'); return; }
+      setLivePaused(ev.data === 'paused');
+    });
     es.onerror = function () {
       st.textContent = rep && rep.end ? gameOverText(rep.end.winner) : 'Disconnected (is the server running?)';
     };
@@ -939,7 +947,9 @@
   // whole-map scale), with a floor for small zoom levels.
   function unitDrawR(k) {
     var t = view.tile, body = k.radius / sub() * t;
-    return Math.max(5 * view.dpr, body * (k.carry > 0 ? 1.6 : 1.9));
+    // Look-and-feel pass (Hank: salvagers were dots at the default
+    // zoom): bigger again, with a floor of 7 CSS px.
+    return Math.max(7 * view.dpr, body * (k.carry > 0 ? 1.75 : 2));
   }
   function unitLift() { return proj.isTop() ? 0 : 0.12; }
 
@@ -961,7 +971,7 @@
     Art.drawUnit(ctx, role, rT, {
       team: team(e.owner), facing: a.facing, walk: a.walk, moving: a.moving,
       carry: k.carry ? e.carry / k.carry : 0, carryRes: e.carryKind, swing: a.swing,
-      aiming: aiming, working: working, t: animT, id: e.id, lod: unitDrawR(k) < 8 * view.dpr
+      aiming: aiming, working: working, t: animT, id: e.id, lod: unitDrawR(k) < 6 * view.dpr
     });
   }
 
@@ -1076,7 +1086,7 @@
     });
   }
 
-  // The light of the day: a gentle multiply over the scene that runs
+  // The light of the day: a gentle see-through wash that runs
   // through noon, a golden afternoon, dusk, a blue night and dawn, with
   // the clock of the match (Fx.dayTint); at night, lamps glow at the
   // finished buildings. Toggle: the Day button (opts.day).
@@ -1087,10 +1097,10 @@
     var dt = Fx.dayTint(Math.floor(headTick));
     lastTint = dt;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.globalCompositeOperation = 'multiply';
-    ctx.fillStyle = dt.col;
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.globalCompositeOperation = 'source-over';
+    if (dt.alpha > 0.005) {
+      ctx.fillStyle = dt.col;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+    }
     if (dt.night < 0.08) return;
     ctx.globalCompositeOperation = 'lighter';
     things.forEach(function (d) {
@@ -1231,7 +1241,7 @@
         continue;
       }
       html += '<div class="res">';
-      for (var r = 0; r < 4; r++) html += '<span><span class="kv">' + esc(resName(r)) + '</span> ' + P.stock[r] + '</span>';
+      for (var r = 0; r < 4; r++) html += '<span><img class="ri" alt="" src="' + Art.resourceIcon(r, 32) + '"><span class="kv">' + esc(resName(r)) + '</span> ' + P.stock[r] + '</span>';
       html += '</div>';
       // Pop: units / room (round 3, Peggy N6: "Pop 12/0" was hard to
       // read). Full: say what adds room.
@@ -1914,50 +1924,192 @@
     : 'Hover over anything on the map for its name.<br><b>Keys:</b> space plays or pauses. Click to select; shift-click adds. Fog shows what one player could see. Wheel or +/- zooms; arrow keys, the middle mouse button or the minimap move around.';
 
   // ---------------------------------------------------------- view tools
-  // Top-bar toggles: sound (off by default), the day light, and the
-  // tilted camera with its turn buttons. Each is remembered.
-  var SPEAKER = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M2 6h3l4-3v10l-4-3H2z" fill="currentColor"/>' +
+  // Top bar, right side: a speaker button (sound, off by default) and a
+  // View menu (daylight, tilt view, turning the board). Each choice is
+  // remembered. (Hank: the separate buttons crowded the bar.)
+  var SPEAKER = '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M2 6h3l4-3v10l-4-3H2z" fill="currentColor"/>' +
     '<path class="waves" d="M11 5.5q1.6 2.5 0 5M12.8 3.8q3 4.2 0 8.4" stroke="currentColor" fill="none" stroke-width="1.3"/>' +
     '<path class="cross" d="M11 6l4 4M15 6l-4 4" stroke="currentColor" stroke-width="1.4"/></svg>';
-  function toolButton(id, html, title, onclick) {
-    var b = document.createElement('button');
-    b.id = id;
-    b.className = 'tool';
-    b.innerHTML = html;
-    b.title = title;
-    b.onclick = function () { onclick(); b.blur(); };
-    $('view-tools').appendChild(b);
-    return b;
+  function el(tag, attrs, html) {
+    var e = document.createElement(tag);
+    Object.keys(attrs || {}).forEach(function (k) { e.setAttribute(k, attrs[k]); });
+    if (html !== undefined) e.innerHTML = html;
+    return e;
   }
   function soundLabel() {
     var b = $('sound-btn');
+    if (!b) return;
     b.classList.toggle('on', Sfx.isOn());
     b.classList.toggle('muted', !Sfx.isOn());
-    b.querySelector('span').textContent = Sfx.isOn() ? 'Sound on' : 'Sound off';
+    b.title = (Sfx.isOn() ? 'Sound is on' : 'Sound is off') + ' (M). Off by default.';
+    b.setAttribute('aria-pressed', Sfx.isOn() ? 'true' : 'false');
+    if ($('title-sound')) $('title-sound').textContent = Sfx.isOn() ? 'Sound: on' : 'Sound: off';
   }
   function toggleSound() { Sfx.setOn(!Sfx.isOn()); soundLabel(); }
   function toggleDay() {
     opts.day = !opts.day;
     try { localStorage.setItem('rts.day', opts.day ? '1' : '0'); } catch (e) { /* */ }
-    $('day-btn').classList.toggle('on', opts.day);
+    viewMenuState();
+  }
+  function viewMenuState() {
+    if ($('day-btn')) $('day-btn').setAttribute('aria-checked', opts.day ? 'true' : 'false');
+    if ($('tilt-btn')) $('tilt-btn').setAttribute('aria-checked', opts.tilt ? 'true' : 'false');
+    if ($('view-btn')) $('view-btn').classList.toggle('on', opts.tilt);
   }
   function initViewTools() {
-    toolButton('sound-btn', SPEAKER + '<span></span>', 'Sound effects on or off (M). Off by default.', toggleSound);
+    var box = $('view-tools');
+    var sb = el('button', { id: 'sound-btn', 'class': 'tool icon' }, SPEAKER);
+    sb.onclick = function () { toggleSound(); sb.blur(); };
+    box.appendChild(sb);
     soundLabel();
-    toolButton('day-btn', 'Daylight', 'Day and night light over the map (N)', toggleDay).classList.toggle('on', opts.day);
-    toolButton('tilt-btn', 'Tilt view', 'Tilted 2.5D camera (V); [ and ] turn the board', function () { setTilt(!opts.tilt); })
-      .classList.toggle('on', opts.tilt);
-    toolButton('turn-l', '&#x27F2;', 'Turn the board left ([)', function () { turnBy(-1); });
-    toolButton('turn-r', '&#x27F3;', 'Turn the board right (])', function () { turnBy(1); });
+    var vb = el('button', { id: 'view-btn', 'class': 'tool', 'aria-haspopup': 'true', title: 'View options' }, 'View &#x25BE;');
+    var menu = el('div', { id: 'view-menu', role: 'menu' });
+    menu.hidden = true;
+    var item = function (id, text, key, fn) {
+      var b = el('button', { id: id, role: 'menuitemcheckbox', 'class': 'mi' },
+                 '<span class="box"></span>' + text + '<kbd>' + key + '</kbd>');
+      b.onclick = function (ev) { ev.stopPropagation(); fn(); viewMenuState(); };
+      menu.appendChild(b);
+      return b;
+    };
+    item('day-btn', 'Day and night', 'N', toggleDay);
+    item('tilt-btn', 'Tilt view (2.5D)', 'V', function () { setTilt(!opts.tilt); });
+    var turn = el('div', { 'class': 'turn' }, '<span>Turn the board</span>');
+    [['turn-l', '&#x27F2;', -1, '['], ['turn-r', '&#x27F3;', 1, ']']].forEach(function (t) {
+      var b = el('button', { id: t[0], title: 'Turn ' + (t[2] < 0 ? 'left' : 'right') + ' (' + t[3] + ')' }, t[1]);
+      b.onclick = function (ev) { ev.stopPropagation(); turnBy(t[2]); viewMenuState(); };
+      turn.appendChild(b);
+    });
+    menu.appendChild(turn);
+    vb.onclick = function (ev) { ev.stopPropagation(); menu.hidden = !menu.hidden; vb.blur(); };
+    document.addEventListener('click', function (ev) { if (!menu.contains(ev.target)) menu.hidden = true; });
+    box.appendChild(vb);
+    box.appendChild(menu);
+    viewMenuState();
   }
   window.addEventListener('keydown', function (ev) {
     if (ev.target.tagName === 'INPUT' || ev.target.tagName === 'SELECT' || ev.ctrlKey || ev.altKey || ev.metaKey) return;
+    if (titleOpen) return;
     if (ev.key === 'm' || ev.key === 'M') toggleSound();
     if (ev.key === 'n' || ev.key === 'N') toggleDay();
-    if (ev.key === 'v' || ev.key === 'V') setTilt(!opts.tilt);
+    if (ev.key === 'v' || ev.key === 'V') { setTilt(!opts.tilt); viewMenuState(); }
     if (ev.key === '[') turnBy(-1);
     if (ev.key === ']') turnBy(1);
   });
+
+  // --------------------------------------------------------- title screen
+  // Live play opens on a title screen, once per browser tab (New match
+  // and the Map menu reload the page and go straight in). The match
+  // waits, paused, behind it. Choices: Skirmish (the hand-made map),
+  // Random map (with a style), Tutorial (when the engine side offers
+  // one: RTS_LOCAL.tutorials()), Replays (web build). Automated browsers
+  // (navigator.webdriver, headless Chrome) and ?notitle skip it, and
+  // ?title=1 forces it (screenshots); so the smoke tests drive
+  // the match directly.
+  var titleOpen = false;
+  function wantTitle() {
+    if (window.RTS_LIVE && /[?&]title=1/.test(location.search)) return true;  // screenshots
+    if (!window.RTS_LIVE || navigator.webdriver || /HeadlessChrome/.test(navigator.userAgent) || /[?&]notitle\b/.test(location.search)) return false;
+    if (/[?&]map=/.test(location.search)) return false;  // a shared map link: just play it
+    try { if (sessionStorage.getItem('rts.titleSeen') === '1') return false; } catch (e) { /* */ }
+    return true;
+  }
+  function showTitle() {
+    titleOpen = true;
+    var L = window.RTS_LOCAL || null;
+    var tuts = L && typeof L.tutorials === 'function' ? (L.tutorials() || []) : [];
+    var canStart = !!(L && typeof L.startMatch === 'function');
+    var canRandom = canStart || !!(L && $('map-button'));
+    var curMap = L ? (L.map || '') : '';
+    var t = el('div', { id: 'title', role: 'dialog', 'aria-label': 'Salvage Basin' });
+    t.innerHTML =
+      '<canvas id="title-bg"></canvas>' +
+      '<div class="title-inner">' +
+      '<h1>Salvage Basin</h1>' +
+      '<p class="tag">Water is power. Scrap is everything else.</p>' +
+      '<div class="title-menu">' +
+      '<button id="title-skirmish" class="big">Skirmish<small>The hand-made basin, you against the computer</small></button>' +
+      (canRandom ? '<div class="row"><button id="title-random" class="big">Random map<small>A new basin every match</small></button>' +
+        '<select id="title-style" title="Map style"><option value="any">Any style</option><option value="basin">Open basin</option>' +
+        '<option value="canyon">Canyon</option><option value="lakes">Dry lakes</option></select></div>' : '') +
+      (tuts.length ? '<div class="row"><button id="title-tutorial" class="big">Tutorial<small id="title-tut-blurb"></small></button>' +
+        '<select id="title-mission" title="Lesson">' + tuts.map(function (m, i) {
+          return '<option value="' + i + '">' + esc(m.title || m.id) + '</option>';
+        }).join('') + '</select></div>' : '') +
+      '<div class="row small">' +
+      (L ? '<a href="replays.html" id="title-replays">Watch replays</a>' : '') +
+      '<button id="title-sound" class="link"></button>' +
+      '<button id="title-help" class="link">How to play</button></div>' +
+      '<div id="title-howto" hidden>' + esc('Gather Water, Scrap, Salt and Crops with your Salvagers; build a Lean-to for room and a Muster Yard for fighters; destroy every enemy unit and building.') +
+      '<br>Left-click or drag selects. Right-click moves, gathers, attacks or builds. Q W E R T: the buttons on the right.</div>' +
+      '</div></div>' +
+      '<div class="title-foot">An original game in progress. Art drawn in code; sound synthesised.</div>';
+    document.body.appendChild(t);
+    soundLabel();
+    if (curMap && $('title-style')) {
+      var m = /^random:(\w+):/.exec(curMap);
+      if (m) $('title-style').value = m[1];
+    }
+    $('title-skirmish').onclick = function () {
+      if (curMap && canStart) { leaveTitle(); if (L.startMatch({ kind: 'skirmish' }) === false) leaveTitle(true); return; }
+      if (curMap && $('map-button')) {
+        leaveTitle(true);
+        $('map-button').click();
+        var sk = document.querySelector('#map-menu input[value=skirmish]');
+        if (sk) sk.checked = true;
+        return;
+      }
+      leaveTitle(true);
+    };
+    if ($('title-random')) $('title-random').onclick = function () {
+      var style = $('title-style').value;
+      if (canStart) {
+        leaveTitle();
+        L.startMatch({ kind: 'random', style: style, sym: 'any', seed: Math.floor(Math.random() * 1000000) });
+        return;
+      }
+      // Until RTS_LOCAL.startMatch exists: the Map menu does it.
+      leaveTitle(true);
+      $('map-button').click();
+      var r = document.querySelector('#map-menu input[value=random]');
+      if (r) r.checked = true;
+      if ($('mm-style')) $('mm-style').value = style;
+      if ($('mm-roll')) $('mm-roll').click();
+    };
+    if ($('title-tutorial')) {
+      var tutBlurb = function () { $('title-tut-blurb').textContent = tuts[+$('title-mission').value].blurb || 'Learn the basics'; };
+      $('title-mission').onchange = tutBlurb;
+      tutBlurb();
+      $('title-tutorial').onclick = function () {
+        var m = tuts[+$('title-mission').value];
+        if (L.mission === m.id) { leaveTitle(true); return; }
+        leaveTitle();
+        L.startMatch({ kind: 'tutorial', mission: m.id });
+      };
+    }
+    $('title-sound').onclick = toggleSound;
+    $('title-help').onclick = function () { $('title-howto').hidden = !$('title-howto').hidden; };
+    var bg = $('title-bg'), g = bg.getContext('2d');
+    (function frame(now) {
+      if (!titleOpen) return;
+      var r = bg.getBoundingClientRect(), d = window.devicePixelRatio || 1;
+      if (bg.width !== Math.round(r.width * d) || bg.height !== Math.round(r.height * d)) {
+        bg.width = Math.round(r.width * d);
+        bg.height = Math.round(r.height * d);
+      }
+      Art.drawTitleScene(g, bg.width, bg.height, now / 1000);
+      requestAnimationFrame(frame);
+    })(performance.now());
+    $('title-skirmish').focus();
+  }
+  // Close the title. go: start the clock (the match was held paused).
+  function leaveTitle(go) {
+    titleOpen = false;
+    try { sessionStorage.setItem('rts.titleSeen', '1'); } catch (e) { /* */ }
+    var t = $('title');
+    if (t) { t.classList.add('fade'); setTimeout(function () { t.remove(); }, 450); }
+    if (go) { post('go'); setLivePaused(false); Sfx.play('ui'); }
+  }
 
   // -------------------------------------------------------------- start
   initViewTools();
@@ -1966,6 +2118,11 @@
   // The live server answers samples.js with "window.RTS_LIVE = true".
   if (window.RTS_LIVE) {
     startLive();
+    if (wantTitle()) {
+      // After the local engine has put its buttons in the top bar.
+      if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', showTitle);
+      else showTitle();
+    }
   } else {
     initSamples();
   }
