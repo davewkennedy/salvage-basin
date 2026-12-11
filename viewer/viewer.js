@@ -1073,9 +1073,24 @@
   canvas.addEventListener('wheel', function (ev) {
     if (!rep) return;
     ev.preventDefault();
+    if (ev.altKey) { orbitBy((ev.deltaY || ev.deltaX) > 0 ? 0.12 : -0.12, 0); return; }  // Alt + wheel turns
     var p = canvasPos(ev);
     zoomAt(ev.deltaY < 0 ? 1.25 : 0.8, p.x, p.y);
   }, { passive: false });
+  // Free orbit ("turn the board in all directions"): Alt or Shift with
+  // the middle button, or Alt with the left, drags the camera around:
+  // across turns the board to any angle, up and down tips it from
+  // nearly flat to low over the ground. Top view switches to tilt.
+  var ORBIT_PITCH = [0.3, 1.2];
+  function orbitBy(dAngle, dPitch) {
+    glide = null;
+    directorOff();
+    if (!opts.tilt || leavingTilt) { setTilt(true, true); viewMenuState(); }
+    cam.angle = cam.angleTo = cam.angle + dAngle;
+    cam.pitch = cam.pitchTo = Math.max(ORBIT_PITCH[0], Math.min(ORBIT_PITCH[1], cam.pitch + dPitch));
+    applyCam();
+  }
+  var orbitDrag = null;
   $('zoom-in').onclick = function () { zoomAt(1.25, canvas.width / 2, canvas.height / 2); };
   $('zoom-out').onclick = function () { zoomAt(0.8, canvas.width / 2, canvas.height / 2); };
   var keysHeld = {};
@@ -3007,6 +3022,13 @@
   canvas.addEventListener('mousedown', function (ev) {
     if (!rep) return;
     hideGoal();
+    if ((ev.button === 1 && (ev.altKey || ev.shiftKey)) || (ev.button === 0 && ev.altKey && placing < 0)) {
+      ev.preventDefault();
+      var o = canvasPos(ev);
+      orbitDrag = { x: o.x, y: o.y, b: ev.button };
+      canvas.classList.add('orbiting');
+      return;
+    }
     if (ev.button === 1) {  // middle button: drag the map
       ev.preventDefault();
       var q = canvasPos(ev);
@@ -3049,10 +3071,16 @@
     mouse.in = ev.clientX >= r.left && ev.clientX < r.right && ev.clientY >= r.top && ev.clientY < r.bottom;
     if (drag) { drag.x1 = p.x; drag.y1 = p.y; }
     if (panDrag) { panBy(panDrag.x - p.x, panDrag.y - p.y); panDrag.x = p.x; panDrag.y = p.y; }
+    if (orbitDrag) {
+      var k = 1 / (240 * view.dpr);
+      orbitBy((p.x - orbitDrag.x) * k * 1.6, (orbitDrag.y - p.y) * k);
+      orbitDrag.x = p.x; orbitDrag.y = p.y;
+    }
     if (miniDrag) miniLook(ev);
   });
 
   window.addEventListener('mouseup', function (ev) {
+    if (orbitDrag && ev.button === orbitDrag.b) { orbitDrag = null; canvas.classList.remove('orbiting'); return; }
     if (ev.button === 1) panDrag = null;
     if (ev.button === 0) miniDrag = false;
     if (!drag || ev.button !== 0) return;
@@ -3229,7 +3257,7 @@
   // because the last position seen was on the edge).
   function mouseGone() { mouse.in = false; }
   window.addEventListener('blur', function () {
-    keysHeld = {}; panDrag = null; miniDrag = false; mouseGone();
+    keysHeld = {}; panDrag = null; orbitDrag = null; miniDrag = false; mouseGone();
   });
   document.addEventListener('mouseout', function (ev) { if (!ev.relatedTarget) mouseGone(); });
   document.documentElement.addEventListener('mouseleave', mouseGone);
@@ -3830,8 +3858,8 @@
     try { localStorage.setItem('rts.helpOpen', helpBox.open ? '1' : '0'); } catch (e) { /* no storage */ }
   });
   $('help').innerHTML = window.RTS_LIVE
-    ? '<b>Goal:</b> destroy every enemy unit and building.<br>Hover over anything on the map for its name.<br><b>Play:</b> left-click or drag to select your units; right-click ground to move, a resource to gather, an enemy to attack, your unfinished building to help build. Shift queues. S stops. "." or the Idle button picks the next idle worker. Click again on a crowd for the next unit in it. Wheel or +/- zooms; arrow keys, the middle mouse button, the screen edges or the minimap move around; H goes home. Q W E R T: the Train or Build buttons (the letter is on each button). Ctrl+1-9 (or Alt+1-9) stores the selection as a group, Shift+number adds to it, the number selects it, twice looks at it. With a building selected, right-click sets its rally point. With a worker selected, pick a building on the right and click to place it. Select a building to train units.'
-    : 'Hover over anything on the map for its name.<br><b>Keys:</b> space plays or pauses. Click to select; shift-click adds. Fog shows what one player could see. Wheel or +/- zooms; arrow keys, the middle mouse button or the minimap move around.';
+    ? '<b>Goal:</b> destroy every enemy unit and building.<br>Hover over anything on the map for its name.<br><b>Play:</b> left-click or drag to select your units; right-click ground to move, a resource to gather, an enemy to attack, your unfinished building to help build. Shift queues. S stops. "." or the Idle button picks the next idle worker. Click again on a crowd for the next unit in it. Wheel or +/- zooms; arrow keys, the middle mouse button, the screen edges or the minimap move around; H goes home. Q W E R T: the Train or Build buttons (the letter is on each button). Ctrl+1-9 (or Alt+1-9) stores the selection as a group, Shift+number adds to it, the number selects it, twice looks at it. With a building selected, right-click sets its rally point. With a worker selected, pick a building on the right and click to place it. Select a building to train units. <b>View:</b> V tilts the board, [ and ] turn it; Alt+drag (or Shift+middle-drag) swings the camera around freely, Alt+wheel turns. P is photo mode.'
+    : 'Hover over anything on the map for its name.<br><b>Keys:</b> space plays or pauses. Click to select; shift-click adds. Fog shows what one player could see. Wheel or +/- zooms; arrow keys, the middle mouse button or the minimap move around. <b>View:</b> V tilts the board, [ and ] turn it; Alt+drag (or Shift+middle-drag) swings the camera around freely, Alt+wheel turns. P is photo mode.';
 
   // ---------------------------------------------------------- view tools
   // Top bar, right side: a speaker button (sound, off by default) and a

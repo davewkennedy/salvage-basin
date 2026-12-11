@@ -649,3 +649,4 @@ body.photo #director-chip { display: none; }
   animation: ec-in .5s ease-out; transition: transform .2s; }
 #title-daily:hover #title-postcard { transform: rotate(0deg) scale(2.2); z-index: 2; }
 @media (prefers-reduced-motion: reduce) { #title-postcard { animation: none; transition: none; } }
+canvas.orbiting { cursor: move; }
