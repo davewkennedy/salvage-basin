@@ -1,6 +1,7 @@
 // The tutorial and campaign missions (maps/tutorial_*.txt,
 // maps/campaign_*.txt) load, and a scripted player following the
 // objectives wins each one (SRS-TUT-001..004).
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <functional>
@@ -264,11 +265,25 @@ int playMission1(Bot& b, uint64_t seed, int limitSec, int* when = nullptr) {
             const Entity* h = b.w.find(hq[0]);
             if (h && h->trainQ.empty()) b.cmd(CmdType::Train, {}, 0, 0, hq[0], "worker");
         }
-        // Housing: a Lean-to near home when two from the cap.
+        // Housing: a Lean-to near home when two from the cap, on the
+        // first open spot (with a free tile around it) in rings around
+        // the HQ, the next ring each time.
         if (me.pop + 2 >= me.popCap && me.stock[1] >= 30 && sec - lastShelter > 30 && wk.size() > 4) {
-            static const int spots[][2] = {{2, 41}, {13, 40}, {2, 34}, {8, 44}, {14, 43}, {11, 30}};
-            const int k = n++ % 6;
-            b.cmd(CmdType::Build, {wk.back()}, spots[k][0], spots[k][1], 0, "shelter");
+            const uint16_t sk = t::kind("shelter");
+            bool placed = false;
+            for (int r = 3 + n % 4; r <= 10 && !placed; ++r)
+                for (int y = 37 - r; y <= 37 + r && !placed; ++y)
+                    for (int x = 5 - r; x <= 5 + r && !placed; ++x) {
+                        if (std::max(std::abs(x - 5), std::abs(y - 37)) != r) continue;
+                        bool ok = true;
+                        for (int yy = y - 1; yy <= y + 2 && ok; ++yy)
+                            for (int xx = x - 1; xx <= x + 2 && ok; ++xx)
+                                ok = b.w.grid().passable(xx, yy);
+                        if (!ok || !b.w.canPlace(1, sk, x, y)) continue;
+                        b.cmd(CmdType::Build, {wk.back()}, x, y, 0, "shelter");
+                        placed = true;
+                    }
+            ++n;
             lastShelter = sec;
         }
         if (!trainerOrdered && me.stock[1] >= 150 && wk.size() >= 6) {
