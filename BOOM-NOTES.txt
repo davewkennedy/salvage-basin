@@ -806,3 +806,8 @@ owner); native and wasm rebuilt.
   unit, then one with the right button lit sits by the flag ("Right-
   click the flag") until your first order. Not under the intro card
   or a pause. Hook: RtsViewer.coach().
+- Mobile page: mobile.html now has the title's sunset over the dunes
+  (art.js drawTitleScene, drawn in code, about 30 fps, one still frame
+  with reduced motion, stops in a hidden tab) behind a dark panel,
+  the title in the game's spaced capitals and the tagline. Text, link
+  and Copy link unchanged (local_smoke checks the text).
