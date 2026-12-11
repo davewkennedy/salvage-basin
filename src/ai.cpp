@@ -455,6 +455,31 @@ std::vector<Command> BasicAi::think(const World& w) {
             }
         }
     }
+    // A leashed army (scenario "leash") never leaves its rectangle: it
+    // fights what comes in, walks back when a chase took it out, and
+    // waits in the middle instead of marching on the enemy base.
+    if (const ScenarioDef::Leash* L = w.leash(player_)) {
+        auto inside = [&](Vec2 p, int m) {
+            const int tx = tileOf(p.x), ty = tileOf(p.y);
+            return tx >= L->x0 - m && tx <= L->x1 + m && ty >= L->y0 - m && ty <= L->y1 + m;
+        };
+        const int mx = (L->x0 + L->x1) / 2, my = (L->y0 + L->y1) / 2;
+        std::vector<EntityId> back;
+        for (auto* a : army) {
+            const Entity* t = a->order.type == OrderType::Attack ? w.find(a->order.target) : nullptr;
+            const bool chasing = t && !inside(t->pos, 2);
+            const bool away = !inside(a->pos, 2) && a->order.type == OrderType::Idle;
+            if (chasing || away) back.push_back(a->id);
+        }
+        if (!back.empty()) {
+            Command c = make(w, CmdType::Move);
+            c.units = back;
+            c.x = mx;
+            c.y = my;
+            out.push_back(c);
+        }
+        return out;
+    }
     if (go) attacked_ = true;
     if (go && prey) {
         Command c = make(w, CmdType::Attack);

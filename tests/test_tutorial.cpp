@@ -250,7 +250,10 @@ TEST(campaign_1_story_storm_and_raids) {
 // below 8. (Marching straight at the HQ past their army loses: our HQ
 // falls about two minutes after the army does.) Returns the winner;
 // *when gets the second it ended.
-int playMission1(Bot& b, uint64_t seed, int limitSec, int* when = nullptr) {
+// rash: the first march goes straight at their HQ, past their soldiers
+// (the newcomer's mistake); after it falls back, the plain plan.
+int playMission1(Bot& b, uint64_t seed, int limitSec, int* when = nullptr, bool rash = false,
+                 int* regroupAt = nullptr, const std::function<void()>& watch = nullptr) {
     b.rivals.emplace_back(2, seed, AiConfig{b.w.aiLevel(2)});  // easy
     bool trainerOrdered = false;
     bool attacking = false;
@@ -258,6 +261,7 @@ int playMission1(Bot& b, uint64_t seed, int limitSec, int* when = nullptr) {
     b.run(limitSec, [&] {
         const int sec = int(b.w.tick() / TICKS_PER_SEC);
         const Player& me = b.w.player(1);
+        if (watch) watch();
         auto wk = b.mine("worker");
         auto hq = b.mine("hq");
         if (sec == 0) b.cmd(CmdType::Move, wk, 30, 22);
@@ -302,7 +306,11 @@ int playMission1(Bot& b, uint64_t seed, int limitSec, int* when = nullptr) {
                     b.cmd(CmdType::Gather, {wk[i]}, 0, 0, b.nearestNode(i < 5 ? "node_a" : "node_b", wk[i]));
         auto army = b.mine("army");
         if (!attacking && b.objective("water") == 1 && army.size() >= 18) attacking = true;
-        if (attacking && army.size() < 8) attacking = false;  // regroup
+        if (attacking && army.size() < 8) {  // regroup
+            attacking = false;
+            if (rash && regroupAt) *regroupAt = sec;
+            rash = false;
+        }
         if (sec % 5 == 0 && !army.empty()) {
             // Fight what is near first: the nearest enemy soldier within
             // 8 tiles of the army's middle (or of our HQ, when raided),
@@ -326,7 +334,7 @@ int playMission1(Bot& b, uint64_t seed, int limitSec, int* when = nullptr) {
                     near = &e;
                 }
             }
-            if (near) b.cmd(CmdType::Attack, army, 0, 0, near->id);
+            if (near && !(rash && attacking)) b.cmd(CmdType::Attack, army, 0, 0, near->id);
             else if (sec % 15 == 0 && attacking && gate) b.cmd(CmdType::Attack, army, 0, 0, gate->id);
             else if (sec % 15 == 0 && !attacking) b.cmd(CmdType::Move, army, 30, 25);
         }
@@ -365,6 +373,41 @@ TEST(campaign_1_winnable) {
                  std::to_string(when % 60);
     }
     std::printf("    plan won mission 1 at%s\n", times.c_str());
+}
+
+TEST(campaign_1_forgives_a_lost_army) {
+    // Hank: the first mission forgives the obvious mistake. The rash
+    // plan marches its army straight at the Rust Gate's HQ past their
+    // soldiers and loses it. Their army is leashed (scenario "leash":
+    // the Hollow and their own side), so it does not chase home. Ten
+    // minutes later our HQ still stands and none of their soldiers has
+    // come within 12 tiles of it. Before the leash, our HQ fell about two
+    // minutes after the army, on all five seeds. The tip about the
+    // guards comes up during the march.
+    std::string times;
+    for (uint64_t seed = 1; seed <= 5; ++seed) {
+        Bot b("campaign_1.txt", {}, seed);
+        int when = 0, regroup = -1;
+        int64_t closest = INT64_MAX;
+        const Vec2 home = b.w.find(b.mine("hq")[0])->pos;
+        int win = playMission1(b, seed, 25 * 60, &when, true, &regroup, [&] {
+            for (auto& e : b.w.entities())
+                if (e.alive && e.owner == 2 && b.w.data().kinds[e.kind].isUnit())
+                    closest = std::min(closest, dist2(e.pos, home));
+        });
+        bool tip = false;
+        for (auto& m : b.said) tip |= m.find("Fight the army first") != std::string::npos;
+        const int near = int(isqrt32(closest) / TILE_SUB);
+        CHECK_MSG(regroup > 0, "seed " + std::to_string(seed) + ": the rash march never broke");
+        CHECK_MSG(win != 2 && !b.mine("hq").empty() && when >= regroup + 600,
+                  "seed " + std::to_string(seed) + ": winner " + std::to_string(win) + " at " +
+                      std::to_string(when) + " s (army broke at " + std::to_string(regroup) + " s)");
+        CHECK_MSG(near >= 12, "seed " + std::to_string(seed) + ": a Rust Gate soldier came within " +
+                                  std::to_string(near) + " tiles of our HQ");
+        CHECK_MSG(tip, "seed " + std::to_string(seed) + ": no tip about the guards");
+        times += " " + std::to_string(regroup / 60) + ":" + std::to_string(near);
+    }
+    std::printf("    army lost at minute : their closest approach in tiles:%s\n", times.c_str());
 }
 
 TEST(campaign_2_idle_player_loses) {
