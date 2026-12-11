@@ -350,6 +350,21 @@ bool parseScenarioLine(const std::vector<std::string>& w, const std::string& raw
                 return bad("expected 'do storm <warning seconds 0..600> <seconds 1..600>'");
             a.x0 = secs(v[0]);
             a.n = secs(v[1]);
+        } else if (t == "convert") {
+            a.type = ActType::Convert;
+            if ((w.size() != 8 && w.size() != 9) || !ints(2, 6))
+                return bad("expected 'do convert <from> <to> <x0> <y0> <x1> <y1> [<what>]'");
+            a.player = v[0];
+            a.n = v[1];
+            a.x0 = std::min(v[2], v[4]);
+            a.x1 = std::max(v[2], v[4]);
+            a.y0 = std::min(v[3], v[5]);
+            a.y1 = std::max(v[3], v[5]);
+            a.kind = w.size() == 9 ? w[8] : "any";
+        } else if (t == "flood" || t == "drain") {
+            a.type = t == "flood" ? ActType::Flood : ActType::Drain;
+            if (w.size() != 3) return bad("expected 'do " + t + " <ford id>'");
+            a.id = w[2];
         } else if (t == "win" || t == "lose") {
             a.type = t == "win" ? ActType::Win : ActType::Lose;
             if (w.size() != 3 || !toInt(w[2], v[0])) return bad("expected 'do " + t + " <player>'");
@@ -430,7 +445,7 @@ bool World::resolveScenario(std::string& err) {
             bool needsPlayer = a.type == ActType::Spawn || a.type == ActType::Reveal ||
                                a.type == ActType::Give || a.type == ActType::Send ||
                                a.type == ActType::Stop || a.type == ActType::Halt ||
-                               a.type == ActType::Go ||
+                               a.type == ActType::Go || a.type == ActType::Convert ||
                                a.type == ActType::Win || a.type == ActType::Lose;
             if (needsPlayer && (a.player < 1 || a.player > np))
                 return fail(t, "no player " + std::to_string(a.player));
@@ -440,8 +455,16 @@ bool World::resolveScenario(std::string& err) {
                 if (D.kinds[size_t(a.kindIndex)].isNode())
                     return fail(t, "cannot spawn a resource node");
             }
+            if (a.type == ActType::Convert && (a.n < 1 || a.n > np || a.n == a.player))
+                return fail(t, "convert: no player " + std::to_string(a.n) + " to change to");
+            if (a.type == ActType::Flood || a.type == ActType::Drain) {
+                a.res = -1;  // the ford's index
+                for (size_t i = 0; i < scen_.fords.size(); ++i)
+                    if (scen_.fords[i].id == a.id) a.res = int(i);
+                if (a.res < 0) return fail(t, "no ford '" + a.id + "'");
+            }
             if ((a.type == ActType::Send || a.type == ActType::Stop || a.type == ActType::Halt ||
-                 a.type == ActType::Go) &&
+                 a.type == ActType::Go || a.type == ActType::Convert) &&
                 !what(a.kind, a.kindIndex))
                 return fail(t, "unknown kind '" + a.kind + "'");
         }
@@ -643,6 +666,46 @@ void World::doAction(const TrigAct& a) {
         case ActType::Storm:
             startStorm(uint32_t(a.x0), uint32_t(a.n));
             break;
+        case ActType::Convert: {
+            // Units by their tile, buildings by their centre tile (as
+            // "area"); they keep their hp and start idle on the new side.
+            bool any = false;
+            for (auto& e : ents_) {
+                if (!e.alive || e.owner != a.player || !whatMatches(a.kindIndex, e)) continue;
+                const int x = tileOf(e.pos.x), y = tileOf(e.pos.y);
+                if (x < a.x0 || x > a.x1 || y < a.y0 || y > a.y1) continue;
+                e.owner = uint8_t(a.n);
+                e.queue.clear();
+                if (data_->kinds[e.kind].isUnit()) stopMoving(e);
+                e.order = Order{};
+                e.moveGroup = 0;
+                e.trainQ.clear();
+                any = true;
+            }
+            // Whoever was attacking them and is now on their side stops.
+            if (any)
+                for (auto& e : ents_) {
+                    if (!e.alive || e.order.type != OrderType::Attack) continue;
+                    const Entity* t = find(e.order.target);
+                    if (t && t->owner == e.owner) {
+                        stopMoving(e);
+                        e.order = Order{};
+                    }
+                }
+            break;
+        }
+        case ActType::Flood:
+        case ActType::Drain: {
+            const size_t i = size_t(a.res);
+            if ((fordUp_[i] != 0) == (a.type == ActType::Flood)) break;
+            setFord(i, a.type == ActType::Flood);
+            StoryLine s;
+            s.type = StoryType::Flood;
+            s.id = scen_.fords[i].id;
+            s.text = fordText(i);
+            story_.push_back(s);
+            break;
+        }
         case ActType::Halt: {
             // Once per halt: the units stop, and the player is told why
             // and when they press on. Repeats while halted do nothing, so

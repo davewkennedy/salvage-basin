@@ -70,6 +70,12 @@
 //   do win <player>  |  do lose <player>  (player 1 losing in a match of
 //                                    3+ ends it, no winner)
 //   do storm <warning seconds> <storm seconds>   a dust storm now
+//   do convert <from> <to> <x0> <y0> <x1> <y1> [<what>]   the units (and
+//                                    buildings) of <what> (default any)
+//                                    that player <from> has in the tiles
+//                                    change sides to <to>, orders cleared
+//   do flood <ford>  |  do drain <ford>   a ford floods or drains now
+//                                    (as the tide does; no warning)
 // <what>: a kind name, or any (units and buildings), army (units that
 // cannot gather), worker (units that can), building. <cmp>: >= <= == > <
 // !=. Coordinates are tiles. Text runs to the end of the line.
@@ -85,7 +91,7 @@ enum class CondType : uint8_t {
 };
 enum class ActType : uint8_t {
     Message, Objective, Complete, Fail, Spawn, Reveal, Give, Send, Mark, Unmark, Win, Lose,
-    Storm, Stop, Halt, Go
+    Storm, Stop, Halt, Go, Convert, Flood, Drain
 };
 enum class Cmp : uint8_t { Ge, Le, Eq, Gt, Lt, Ne };
 
