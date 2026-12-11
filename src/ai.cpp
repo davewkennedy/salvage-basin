@@ -256,6 +256,10 @@ std::vector<Command> BasicAi::think(const World& w) {
     // rival still in the match owns a building; false if not.
     auto hunt = [&](Vec2 from, const std::vector<EntityId>& ids) {
         if (ids.empty()) return false;
+        // Normal stays frozen in a two-player match (Peggy's review:
+        // real matches vs normal reached this and stopped verifying).
+        // It hunts in a free-for-all, or with mop-up on.
+        if (cfg_.level == 2 && w.numPlayers() < 3 && !cfg_.mopUp) return false;
         bool homes = false;
         const Entity* t = nullptr;
         int64_t bd = INT64_MAX;
@@ -276,8 +280,10 @@ std::vector<Command> BasicAi::think(const World& w) {
         out.push_back(c);
         return true;
     };
-    // Only soldiers left (Bill CHECK 2-2): normal hunts, and only once
-    // no rival has a building. Easy and hard go on below with the army
+    // Only soldiers left (Bill CHECK 2-2): normal hunts (in a free-for-all
+    // or with mop-up), and only once no rival has a building; in a
+    // two-player match it waits, as on main.
+    // Easy and hard go on below with the army
     // as "home": a last stand on any building they know of, or scouting.
     // Mop-up (opt-in): no hall (no more workers, ever) and no soldiers,
     // and no trainer it can pay a soldier at, or no workers at all: it
@@ -673,11 +679,12 @@ std::vector<Command> BasicAi::think(const World& w) {
         }
         return out;
     }
-    // Hunt (every level; Bill CHECK 2-2): when no rival still in the
-    // match owns a building, only stragglers are left. Their tracks give
-    // them away: every idle soldier goes for the nearest enemy unit, seen
-    // or not, so the match ends instead of idling on. (Two-player test
-    // matches never reach this: the loser has buildings to the end.)
+    // Hunt (Bill CHECK 2-2): when no rival still in the match owns a
+    // building, only stragglers are left. Their tracks give them away:
+    // every idle soldier goes for the nearest enemy unit, seen or not, so
+    // the match ends instead of idling on. Easy and hard always; normal
+    // only in a free-for-all or with mop-up (see hunt): real two-player
+    // matches do reach this, when a player loses every building.
     if (hunt(home, idle)) return out;
     // Hard: defend, in the first 12 minutes. Enemy soldiers in view within
     // 14 tiles of any of our buildings call every soldier that is idle,

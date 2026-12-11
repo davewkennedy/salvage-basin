@@ -76,6 +76,11 @@ TEST(determinism_same_seed_same_hash_every_tick) {  // SRS-SIM-003, SIM-005
     CHECK_MSG(firstDiff == a.hashes.size(), "first differing tick " + std::to_string(firstDiff));
     std::printf("    ticks=%u final_hash=%016llx entities=%zu\n", a.ticks,
                 (unsigned long long)a.finalHash, a.entities);
+    // Normal is frozen (old replays verify): this game's hash is fixed.
+    // A change to the sim or to normal's play moves it, on purpose or by
+    // mistake; either way, say so here (Peggy's review, 12-11). Saved
+    // real matches are checked too (tools/test_saved_matches.sh).
+    CHECK_MSG(a.finalHash == 0xa3477cae2c731791ull, "the normal hash moved");
 }
 
 TEST(determinism_different_input_differs) {  // SRS-SIM-006
