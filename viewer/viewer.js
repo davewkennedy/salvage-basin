@@ -4207,15 +4207,48 @@
       if (c === 'u' || c === 'b') out.push({ t: a.tick, x: e.x / S, y: e.y / S, owner: e.owner, b: c === 'b', kind: e.kind });
     });
   }
+  // The middle of the thickest bunch of points (within 8 tiles of the
+  // one with the most company). The plain average of an army split in
+  // two lies on the empty ground between them (Bill 4-12, the prints).
+  function bunchMiddle(pts) {
+    if (!pts.length) return { x: rep.w / 2, y: rep.h / 2 };
+    var best = -1, bi = 0, R2 = 64, i, j;
+    for (i = 0; i < pts.length; i++) {
+      var c = 0;
+      for (j = 0; j < pts.length; j++) {
+        var dx = pts[j][0] - pts[i][0], dy = pts[j][1] - pts[i][1];
+        if (dx * dx + dy * dy <= R2) c++;
+      }
+      if (c > best) { best = c; bi = i; }
+    }
+    var sx = 0, sy = 0, n = 0;
+    for (j = 0; j < pts.length; j++) {
+      var ex = pts[j][0] - pts[bi][0], ey = pts[j][1] - pts[bi][1];
+      if (ex * ex + ey * ey <= R2) { sx += pts[j][0]; sy += pts[j][1]; n++; }
+    }
+    return { x: sx / n, y: sy / n };
+  }
+  // One side's workers in one frame: count and middle.
+  function workersAt(f, p) {
+    var pts = [], S = sub();
+    f.ents.forEach(function (e) {
+      var k = rep.kinds[e.kind];
+      if (e.owner !== p || k.cat !== 'u' || !(k.carry > 0)) return;
+      pts.push([e.x / S, e.y / S]);
+    });
+    var m = bunchMiddle(pts);
+    return { n: pts.length, x: m.x, y: m.y };
+  }
   // One side's army (or base) in one frame: count and middle.
   function sideAt(f, p, wantB) {
-    var n = 0, sx = 0, sy = 0, S = sub();
+    var pts = [], S = sub();
     f.ents.forEach(function (e) {
       var k = rep.kinds[e.kind];
       if (e.owner !== p || (wantB ? k.cat !== 'b' : (k.cat !== 'u' || k.carry > 0))) return;
-      n++; sx += e.x / S; sy += e.y / S;
+      pts.push([e.x / S, e.y / S]);
     });
-    return { n: n, x: n ? sx / n : rep.w / 2, y: n ? sy / n : rep.h / 2 };
+    var m = bunchMiddle(pts);
+    return { n: pts.length, x: m.x, y: m.y };
   }
   // Timeline counts for every side in one frame.
   function countsAt(b, np) {
@@ -4714,10 +4747,13 @@
   // drawn by the same renderer at that moment, and marked with a grease
   // pencil on the best one. Click a frame for a big print you can save
   // (replays: or watch from there).
+  // The storm is logged at the newest frame's tick, not the play head:
+  // the engine's storm flag is the sim's now, and on a fast clock (or a
+  // tab catching up) the play head can be minutes behind it.
   var stormLog = [], stormWas = false;
   function logStorm() {
     var on = stormTarget() === 1;
-    if (live && rep && on && !stormWas) stormLog.push(Math.floor(headTick));
+    if (live && rep && on && !stormWas) stormLog.push(rep.frames[rep.frames.length - 1].tick);
     stormWas = on;
   }
   function highlights() {
@@ -4753,8 +4789,12 @@
       out.push({ t: clampT(fb.t - 2 * tps), x: fb.x, y: fb.y, label: 'First blood', note: (live && fb.owner === 1 ? 'your ' : pShort(fb.owner) + ' ') + kindName(fb.kind) });
     // A dust storm (live play logs them as they come).
     if (stormLog.length) {
-      var st = clampT(stormLog[0] + 8 * tps), base = sideAt(fr[R.frameAt(rep, st)], me, true);
-      out.push({ t: st, x: base.x, y: base.y, label: 'Dust storm', note: 'over ' + (isEscort() ? 'the caravan' : live ? 'your camp' : 'the camp'), storm: true });
+      // Over your camp; with no buildings (an escort, a camp lost), over
+      // your people; with no one left, not a moment.
+      var st = clampT(stormLog[0] + 4 * tps), sf = fr[R.frameAt(rep, st)], base = sideAt(sf, me, true);
+      if (!base.n) base = sideAt(sf, me, false);
+      if (!base.n) base = workersAt(sf, me);
+      if (base.n) out.push({ t: st, x: base.x, y: base.y, label: 'Dust storm', note: 'over ' + (isEscort() ? 'the caravan' : live ? 'your camp' : 'the camp'), storm: true });
     }
     // The army at its largest (sampled about every 5 s).
     var gap = fr[1] ? Math.max(1, fr[1].tick - fr[0].tick) : 1;
@@ -4789,6 +4829,19 @@
       order.forEach(function (lab) { if (drop < 0) out.forEach(function (m, i) { if (drop < 0 && m.label === lab) drop = i; }); });
       out.splice(drop < 0 ? 0 : drop, 1);
     }
+    // A moment that happened out of your sight (two rivals fighting in
+    // the fog of a free-for-all, a mission's far corner) would print as
+    // fogged, empty ground: the match is over, so those are drawn with
+    // the fog lifted.
+    if (fogView) out.forEach(function (m) {
+      var f = fr[R.frameAt(rep, m.t)], near = 0, seen = 0, S = sub();
+      f.ents.forEach(function (e) {
+        if (rep.kinds[e.kind].cat === 'n' || Math.hypot(e.x / S - m.x, e.y / S - m.y) > 6) return;
+        near++;
+        if (canSee(f, fogView, e)) seen++;
+      });
+      if (near && !seen) m.reveal = true;
+    });
     return out;
   }
   // Draw the match as it was at moment m, centred there, into a new
@@ -4799,12 +4852,13 @@
   var snap = null;
   function renderMoment(m, w, h, tiles) {
     var keep = { head: headTick, cx: cam.cx, cy: cam.cy, zoom: cam.zoom, photo: photo, mini: miniWait, dt: drawDt,
-                 st: window.RTS_STORM_TEST, kn: kills.n, lvl: storm.lvl, wind: storm.wind, sel: selected, inn: mouse.in, pl: placing };
+                 st: window.RTS_STORM_TEST, kn: kills.n, lvl: storm.lvl, wind: storm.wind, sel: selected, inn: mouse.in, pl: placing, fog: fogView };
     var out = document.createElement('canvas');
     out.width = w; out.height = h;
     snap = m;
     try {
       headTick = m.t; cam.cx = m.x; cam.cy = m.y;
+      if (m.reveal) fogView = 0;
       // The crop: about 2.2 thumbnails wide (or all of the canvas).
       var sw = Math.min(canvas.width, w * Math.max(1, canvas.width / w / 2.2)), sh = sw * h / w;
       if (sh > canvas.height) { sh = canvas.height; sw = sh * w / h; }
@@ -4824,6 +4878,7 @@
       out.getContext('2d').drawImage(canvas, (canvas.width - sw) / 2, (canvas.height - sh) / 2, sw, sh, 0, 0, w, h);
     } finally {
       snap = null;
+      fogView = keep.fog;
       kills.n = keep.kn;
       ruinsAt(null);
       headTick = keep.head; cam.cx = keep.cx; cam.cy = keep.cy; cam.zoom = keep.zoom; photo = keep.photo;
@@ -6551,6 +6606,21 @@
       return earnMedals(p || 1);
     },
     perf: function () { return perf.ms.slice(); },
+    // The end card's moments (test hook), each with what its picture
+    // holds: things in sight within 6 tiles of the middle, the frame
+    // drawn, and how far its tick is from the moment.
+    highlights: function () {
+      if (!rep) return [];
+      return highlights().map(function (m) {
+        var f = rep.frames[R.frameAt(rep, m.t)], near = 0, seen = 0, S = sub();
+        f.ents.forEach(function (e) {
+          if (rep.kinds[e.kind].cat === 'n' || Math.hypot(e.x / S - m.x, e.y / S - m.y) > 6) return;
+          near++;
+          if (canSee(f, fogView, e)) seen++;
+        });
+        return { label: m.label, t: m.t, x: +m.x.toFixed(1), y: +m.y.toFixed(1), frameT: f.tick, near: near, seen: seen, fog: fogView, reveal: !!m.reveal };
+      });
+    },
     laps: function () {
       if (!prof) return null;
       var o = { frames: prof.frames };
