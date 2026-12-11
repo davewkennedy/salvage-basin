@@ -469,7 +469,7 @@ TEST(campaign_2_winnable) {
 TEST(campaign_carry_over_flags) {  // SRS-CMP-003
     // Mission 2 sends veterans after mission 1; mission 3 pays out after
     // mission 2 (and sends veterans after mission 1); mission 4 gets
-    // guards after mission 3.
+    // guards after mission 3; mission 5 gets something from each.
     Bot plain("campaign_2.txt"), vet("campaign_2.txt", {"won_campaign_1"});
     plain.run(1, [] {});
     vet.run(1, [] {});
@@ -485,6 +485,15 @@ TEST(campaign_carry_over_flags) {  // SRS-CMP-003
     p4.run(1, [] {});
     v4.run(1, [] {});
     CHECK(v4.mine("ranged_a").size() == p4.mine("ranged_a").size() + 2);
+    // Mission 5: every earlier mission pays out once more.
+    Bot p5("campaign_5.txt"),
+        v5("campaign_5.txt", {"won_campaign_1", "won_campaign_2", "won_campaign_3", "won_campaign_4"});
+    p5.run(1, [] {});
+    v5.run(1, [] {});
+    CHECK(v5.mine("fast_a").size() == p5.mine("fast_a").size() + 3);
+    CHECK(v5.mine("melee_a").size() == p5.mine("melee_a").size() + 2);
+    CHECK(v5.w.player(1).stock[0] >= p5.w.player(1).stock[0] + 150 &&
+          v5.w.player(1).stock[1] >= p5.w.player(1).stock[1] + 150);
 }
 
 TEST(campaign_3_springs_hold) {
@@ -528,7 +537,8 @@ TEST(mission_marks_are_reachable) {
     // can walk to, or on a node or building that has such ground next to
     // it (Bill, CHECK 5: flags on the walled-in centre of a 3x3 heap).
     const char* files[] = {"tutorial_1.txt", "tutorial_2.txt", "tutorial_3.txt", "tutorial_4.txt",
-                           "campaign_1.txt", "campaign_2.txt", "campaign_3.txt", "campaign_4.txt"};
+                           "campaign_1.txt", "campaign_2.txt", "campaign_3.txt", "campaign_4.txt",
+                           "campaign_5.txt"};
     for (const char* f : files) {
         MapDef m;
         std::string err;
@@ -621,7 +631,8 @@ TEST(mission_endings_have_their_own_words) {
     // mission that can be lost (one with a rival) has a lose trigger.
     // (Hank: a quick loss showed the opening briefing.)
     const char* files[] = {"tutorial_1.txt", "tutorial_2.txt", "tutorial_3.txt", "tutorial_4.txt",
-                           "campaign_1.txt", "campaign_2.txt", "campaign_3.txt", "campaign_4.txt"};
+                           "campaign_1.txt", "campaign_2.txt", "campaign_3.txt", "campaign_4.txt",
+                           "campaign_5.txt"};
     for (const char* f : files) {
         MapDef m;
         std::string err;
@@ -782,4 +793,86 @@ TEST(campaign_4_ambushers_stay_by_the_road) {
     const Entity* e = b.w.find(r);
     REQUIRE(e);
     CHECK_MSG(tileOf(e->pos.x) >= 13, "raider at x " + std::to_string(tileOf(e->pos.x)));
+}
+
+namespace {
+
+// Mission 5 (the finale): the two clans are normal computer players
+// from the map's seats, as in a live match.
+void addRivals5(Bot& b, uint64_t seed) {
+    for (int p = 2; p <= 3; ++p) b.rivals.emplace_back(p, seed, AiConfig{b.w.aiLevel(p)});
+}
+
+}  // namespace
+
+TEST(campaign_5_winnable) {
+    // A hard computer player in our seat wins the three-way war (both
+    // halls down) on most seeds, with nothing carried over; and with all
+    // four earlier missions won, on every seed tried.
+    std::string out;
+    int fresh = 0;
+    for (int carry = 0; carry <= 1; ++carry)
+        for (uint64_t seed = 1; seed <= 5; ++seed) {
+            std::vector<std::string> flags;
+            if (carry) flags = {"won_campaign_1", "won_campaign_2", "won_campaign_3", "won_campaign_4"};
+            Bot b("campaign_5.txt", flags, seed);
+            addRivals5(b, seed);
+            AiConfig cfg;
+            cfg.level = 3;
+            BasicAi me(1, seed, cfg);
+            for (int i = 0; i < 50 * 60 * TICKS_PER_SEC && b.w.winner() < 0; ++i) {
+                for (auto& c : me.think(b.w)) b.w.submit(c);
+                for (auto& r : b.rivals)
+                    for (auto& c : r.think(b.w)) b.w.submit(c);
+                b.w.step();
+                for (auto& l : b.w.story())
+                    if (l.type == StoryType::Message) b.said.push_back(l.text);
+            }
+            const int sec = int(b.w.tick() / TICKS_PER_SEC);
+            const bool won = b.w.winner() == 1;
+            if (!carry) fresh += won;
+            if (carry)
+                CHECK_MSG(won && b.objective("ash") == 1 && b.objective("rust") == 1,
+                          "seed " + std::to_string(seed) + ": winner " +
+                              std::to_string(b.w.winner()) + " at " + std::to_string(sec) + " s");
+            if (won) CHECK(b.said.back().find("Long Well runs again") != std::string::npos);
+            out += std::string(carry ? " c" : " ") + (won ? "won " : "w" + std::to_string(b.w.winner()) + " ") +
+                   std::to_string(sec / 60);
+        }
+    CHECK_MSG(fresh >= 3, "fresh wins " + std::to_string(fresh) + " of 5");
+    std::printf("    hard seat in mission 5 (c = carry-over), minutes:%s\n", out.c_str());
+}
+
+TEST(campaign_5_rash_ends_cleanly) {
+    // The rash plan: workers gather and the hall trains workers, but no
+    // soldiers; the three we start with charge the Rust Gate's hall at
+    // once. It must end (a win, or a loss that says why) within an hour.
+    std::string ends;
+    for (uint64_t seed = 1; seed <= 5; ++seed) {
+        Bot b("campaign_5.txt", {}, seed);
+        addRivals5(b, seed);
+        int win = b.run(60 * 60, [&] {
+            const int sec = int(b.w.tick() / TICKS_PER_SEC);
+            auto hq = b.mine("hq");
+            if (sec == 5)
+                for (auto& e : b.w.entities())
+                    if (e.alive && e.owner == 3 && e.kind == t::kind("hq"))
+                        b.cmd(CmdType::Attack, b.mine("army"), 0, 0, e.id);
+            if (sec % 10 == 0 && !hq.empty() && b.mine("worker").size() < 12) {
+                const Entity* h = b.w.find(hq[0]);
+                if (h && h->trainQ.empty()) b.cmd(CmdType::Train, {}, 0, 0, hq[0], "worker");
+            }
+            if (sec % 5 == 0)
+                for (auto id : b.mine("worker"))
+                    if (b.idle(id)) b.cmd(CmdType::Gather, {id}, 0, 0, b.nearestNode("node_a", id));
+        });
+        const int sec = int(b.w.tick() / TICKS_PER_SEC);
+        std::string last = b.said.empty() ? "" : b.said.back();
+        CHECK_MSG(win == 1 || (win == 0 && (last.find("has fallen") != std::string::npos ||
+                                            last.find("No one is left") != std::string::npos)),
+                  "seed " + std::to_string(seed) + ": winner " + std::to_string(win) + " at " +
+                      std::to_string(sec) + " s, last: " + last);
+        ends += std::string(" ") + (win == 1 ? "won " : "lost ") + std::to_string(sec / 60);
+    }
+    std::printf("    rash plan in mission 5 (minutes):%s\n", ends.c_str());
 }

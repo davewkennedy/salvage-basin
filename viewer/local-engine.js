@@ -79,7 +79,8 @@
     { id: 'campaign_1', title: 'Mission 1: The Dry Season', blurb: 'Race the Rust Gate clan to the springs of the Green Hollow. Dust storms.' },
     { id: 'campaign_2', title: 'Mission 2: The Salt Road', blurb: 'Hold the canyon camp for eight minutes while raiders come up the Salt Road.' },
     { id: 'campaign_3', title: 'Mission 3: Three Springs', blurb: 'Take and hold all three springs of the basin. The Rust Gate comes with everything.' },
-    { id: 'campaign_4', title: 'Mission 4: The Night Caravan', blurb: 'Escort six water bearers to Lantern Rock by night. The Ash Wind waits along the road.' }
+    { id: 'campaign_4', title: 'Mission 4: The Night Caravan', blurb: 'Escort six water bearers to Lantern Rock by night. The Ash Wind waits along the road.' },
+    { id: 'campaign_5', title: 'Mission 5: The Long Well', blurb: 'The finale. The Ash Wind and the Rust Gate both march for the springs, and fight each other too.' }
   ];
   var MISSION_KEY = 'rts.mission';
   // Missions won in this browser: { id: 1 }.

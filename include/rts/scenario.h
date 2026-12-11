@@ -41,7 +41,8 @@
 //                                    tile is left alone
 //   do stop <player> [<what>]         its army (or <what>) stops
 //   do mark <id> <x> <y> <text>   |   do unmark <id>   (map marker)
-//   do win <player>  |  do lose <player>
+//   do win <player>  |  do lose <player>  (player 1 losing in a match of
+//                                    3+ ends it, no winner)
 //   do storm <warning seconds> <storm seconds>   a dust storm now
 // <what>: a kind name, or any (units and buildings), army (units that
 // cannot gather), worker (units that can), building. <cmp>: >= <= == > <

@@ -545,6 +545,10 @@ void World::doAction(const TrigAct& a) {
         case ActType::Lose:
             players_[size_t(a.player)].defeated = true;
             if (winner_ < 0 && numPlayers() == 1) winner_ = 0;
+            // Player 1 (the one the story speaks to) lost among two or
+            // more rivals: the mission is over with no winner, instead of
+            // running on between the computer players (mission 5).
+            if (winner_ < 0 && a.player == 1 && numPlayers() >= 3) winner_ = 0;
             break;
     }
 }

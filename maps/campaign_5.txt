@@ -1,0 +1,358 @@
+map 1
+// Campaign mission 5: The Long Well. The finale: the Ash Wind (player
+// 2, bottom right) and the Rust Gate (player 3, top right) both march
+// for the springs, and fight each other too. Raze both halls to win.
+// Terrain and resources: the generated free-for-all map
+// random:canyon:11:ffa3 (four-way symmetric; the bottom-left corner
+// stays open).
+size 88 72
+rows
+########################################..####..########################################
+##########..##########################............##########################..##########
+########......####################....................####################......########
+..####..............############........................############..............####..
+...........................##..............................##...........................
+...........................##..............................##...........................
+...........................##..............................##...........................
+...........................##..............................##...........................
+...........................##..............................##...........................
+............................##............................##............................
+............................##..#####..............#####..##............................
+............................##..#####..............#####..##............................
+.............................##.#####..............#####.##.............................
+.............................##..........................##.............................
+.............................##..........................##.............................
+........................................................................................
+........................................................................................
+........................................................................................
+........................................................................................
+.............................##..........................##.............................
+.............................##..........................##.............................
+..............................##........................##..............................
+..............................##........................##..............................
+..............................##........########........##..............................
+..............................##........########........##..............................
+..............................##........########........##..............................
+..............................##........########........##..............................
+.............................##..........................##.............................
+.............................##..........................##.............................
+.............................##..........................##.............................
+............................##............................##............................
+...............###..........##............................##..........###...............
+...............####.........##............................##.........####...............
+...............####........##..............................##........####...............
+...............####........##..............##..............##........####...............
+...........................##.............####.............##...........................
+...........................##.............####.............##...........................
+...............####........##..............##..............##........####...............
+...............####........##..............................##........####...............
+...............####.........##............................##.........####...............
+...............###..........##............................##..........###...............
+............................##............................##............................
+.............................##..........................##.............................
+.............................##..........................##.............................
+.............................##..........................##.............................
+..............................##........########........##..............................
+..............................##........########........##..............................
+..............................##........########........##..............................
+..............................##........########........##..............................
+..............................##........................##..............................
+..............................##........................##..............................
+.............................##..........................##.............................
+.............................##..........................##.............................
+........................................................................................
+........................................................................................
+........................................................................................
+........................................................................................
+.............................##..........................##.............................
+.............................##..........................##.............................
+.............................##.#####..............#####.##.............................
+............................##..#####..............#####..##............................
+............................##..#####..............#####..##............................
+............................##............................##............................
+...........................##..............................##...........................
+...........................##..............................##...........................
+...........................##..............................##...........................
+...........................##..............................##...........................
+...........................##..............................##...........................
+..####..............############........................############..............####..
+########......####################....................####################......########
+##########..##########################............##########################..##########
+########################################..####..########################################
+end
+weather storms
+springs refill
+player 1 stock 400 300 100 50
+player 2 stock 200 200 100 0 ai normal
+player 3 stock 200 200 100 0 ai easy
+entity hq 1 6 10
+entity hq 2 79 59
+entity hq 3 79 10
+entity worker 1 10 10
+entity worker 2 77 61
+entity worker 3 77 10
+entity worker 1 10 11
+entity worker 2 77 60
+entity worker 3 77 11
+entity worker 1 10 12
+entity worker 2 77 59
+entity worker 3 77 12
+entity node_a 0 13 12
+entity node_a 0 74 59
+entity node_a 0 74 12
+entity node_a 0 13 59
+entity node_a 0 14 12
+entity node_a 0 73 59
+entity node_a 0 73 12
+entity node_a 0 14 59
+entity node_a 0 13 13
+entity node_a 0 74 58
+entity node_a 0 74 13
+entity node_a 0 13 58
+entity node_a 0 14 13
+entity node_a 0 73 58
+entity node_a 0 73 13
+entity node_a 0 14 58
+entity node_b 0 3 17
+entity node_b 0 84 54
+entity node_b 0 84 17
+entity node_b 0 3 54
+entity node_b 0 4 17
+entity node_b 0 83 54
+entity node_b 0 83 17
+entity node_b 0 4 54
+entity node_b 0 5 17
+entity node_b 0 82 54
+entity node_b 0 82 17
+entity node_b 0 5 54
+entity node_b 0 3 18
+entity node_b 0 84 53
+entity node_b 0 84 18
+entity node_b 0 3 53
+entity node_b 0 4 18
+entity node_b 0 83 53
+entity node_b 0 83 18
+entity node_b 0 4 53
+entity node_b 0 5 18
+entity node_b 0 82 53
+entity node_b 0 82 18
+entity node_b 0 5 53
+entity node_b 0 3 19
+entity node_b 0 84 52
+entity node_b 0 84 19
+entity node_b 0 3 52
+entity node_b 0 4 19
+entity node_b 0 83 52
+entity node_b 0 83 19
+entity node_b 0 4 52
+entity node_b 0 5 19
+entity node_b 0 82 52
+entity node_b 0 82 19
+entity node_b 0 5 52
+entity node_d 0 13 4
+entity node_d 0 74 67
+entity node_d 0 74 4
+entity node_d 0 13 67
+entity node_d 0 14 4
+entity node_d 0 73 67
+entity node_d 0 73 4
+entity node_d 0 14 67
+entity node_c 0 14 8
+entity node_c 0 73 63
+entity node_c 0 73 8
+entity node_c 0 14 63
+entity node_c 0 14 9
+entity node_c 0 73 62
+entity node_c 0 73 9
+entity node_c 0 14 62
+entity node_b 0 17 17
+entity node_b 0 70 54
+entity node_b 0 70 17
+entity node_b 0 17 54
+entity node_b 0 18 17
+entity node_b 0 69 54
+entity node_b 0 69 17
+entity node_b 0 18 54
+entity node_b 0 19 17
+entity node_b 0 68 54
+entity node_b 0 68 17
+entity node_b 0 19 54
+entity node_b 0 17 18
+entity node_b 0 70 53
+entity node_b 0 70 18
+entity node_b 0 17 53
+entity node_b 0 18 18
+entity node_b 0 69 53
+entity node_b 0 69 18
+entity node_b 0 18 53
+entity node_b 0 19 18
+entity node_b 0 68 53
+entity node_b 0 68 18
+entity node_b 0 19 53
+entity node_a 0 37 31
+entity node_a 0 50 40
+entity node_a 0 50 31
+entity node_a 0 37 40
+entity node_a 0 38 31
+entity node_a 0 49 40
+entity node_a 0 49 31
+entity node_a 0 38 40
+entity node_a 0 39 31
+entity node_a 0 48 40
+entity node_a 0 48 31
+entity node_a 0 39 40
+entity node_a 0 37 32
+entity node_a 0 50 39
+entity node_a 0 50 32
+entity node_a 0 37 39
+entity node_a 0 38 32
+entity node_a 0 49 39
+entity node_a 0 49 32
+entity node_a 0 38 39
+entity node_a 0 39 32
+entity node_a 0 48 39
+entity node_a 0 48 32
+entity node_a 0 39 39
+entity node_d 0 34 30
+entity node_d 0 53 41
+entity node_d 0 53 30
+entity node_d 0 34 41
+entity node_d 0 35 30
+entity node_d 0 52 41
+entity node_d 0 52 30
+entity node_d 0 35 41
+entity node_d 0 34 31
+entity node_d 0 53 40
+entity node_d 0 53 31
+entity node_d 0 34 40
+entity node_d 0 35 31
+entity node_d 0 52 40
+entity node_d 0 52 31
+entity node_d 0 35 40
+entity node_c 0 41 27
+entity node_c 0 46 44
+entity node_c 0 46 27
+entity node_c 0 41 44
+entity node_c 0 42 27
+entity node_c 0 45 44
+entity node_c 0 45 27
+entity node_c 0 42 44
+entity node_c 0 41 28
+entity node_c 0 46 43
+entity node_c 0 46 28
+entity node_c 0 41 43
+entity node_c 0 42 28
+entity node_c 0 45 43
+entity node_c 0 45 28
+entity node_c 0 42 43
+entity node_b 0 36 20
+entity node_b 0 51 51
+entity node_b 0 51 20
+entity node_b 0 36 51
+entity node_b 0 37 20
+entity node_b 0 50 51
+entity node_b 0 50 20
+entity node_b 0 37 51
+entity node_b 0 38 20
+entity node_b 0 49 51
+entity node_b 0 49 20
+entity node_b 0 38 51
+entity node_b 0 36 21
+entity node_b 0 51 50
+entity node_b 0 51 21
+entity node_b 0 36 50
+entity node_b 0 37 21
+entity node_b 0 50 50
+entity node_b 0 50 21
+entity node_b 0 37 50
+entity node_b 0 38 21
+entity node_b 0 49 50
+entity node_b 0 49 21
+entity node_b 0 38 50
+entity node_b 0 36 22
+entity node_b 0 51 49
+entity node_b 0 51 22
+entity node_b 0 36 49
+entity node_b 0 37 22
+entity node_b 0 50 49
+entity node_b 0 50 22
+entity node_b 0 37 49
+entity node_b 0 38 22
+entity node_b 0 49 49
+entity node_b 0 49 22
+entity node_b 0 38 49
+entity melee_a 1 13 9
+entity melee_a 1 13 11
+entity ranged_a 1 12 10
+entity worker 1 10 13
+entity worker 1 10 14
+
+title Mission 5: The Long Well
+victory none
+
+trigger intro
+do message The night caravan made the Ash Wind angry. They have come down from the dunes with every rider they have.
+do message And the young chiefs of the Rust Gate have broken the peace: they want the springs back. Three camps, and they fight each other as well as us.
+do objective ash Destroy the {hq} of the Ash Wind
+do objective rust Destroy the {hq} of the Rust Gate
+do mark ash 79 59 Ash Wind
+do mark rust 79 10 Rust Gate
+
+trigger hollow
+when flag won_campaign_1
+do message The Green Hollow sends its veterans one last time.
+do spawn melee_a 1 13 13 2
+
+trigger salt
+when flag won_campaign_2
+do message The salt traders pay their debt: scrap for walls and trainers.
+do give 1 res_b 150
+
+trigger springs
+when flag won_campaign_3
+do message The Three Springs fill the war chest with water.
+do give 1 res_a 150
+
+trigger lantern
+when flag won_campaign_4
+do message Lantern Rock remembers the night caravan. Their riders join us.
+do spawn fast_a 1 13 7 3
+
+trigger tip
+when time >= 90
+do message Tip: let the two clans bleed each other. Hold the springs by home, build up, and strike the weaker one first.
+
+trigger squall
+when time >= 420
+do message The old ones say this is the last great storm of the dry season.
+do storm 25 50
+
+trigger ashfell
+when buildings 2 hq == 0
+do complete ash
+do unmark ash
+do message The hall of the Ash Wind burns. Their riders scatter back into the dunes.
+
+trigger rustfell
+when buildings 3 hq == 0
+do complete rust
+do unmark rust
+do message The hall of the Rust Gate falls. Their young chiefs lay down their arms.
+
+trigger won
+when fired ashfell
+when fired rustfell
+do message The raiding is over. At the first rain the clans of the basin meet at the Long Well, and the diggers find water deep under the old stones. The Long Well runs again, and the dry season is over.
+do win 1
+
+// Nobody left and too little {res_a} for a {worker}: a clean loss.
+trigger stranded hold 30
+when units 1 any == 0
+when stock 1 res_a < 50
+do message No one is left, and the {hq} holds too little {res_a} for even one {worker}. The basin belongs to the clans now.
+do lose 1
+
+trigger fallen
+when buildings 1 hq == 0
+do message Our {hq} has fallen. The springs belong to the clans now, and the Long Well stays dry.
+do lose 1
