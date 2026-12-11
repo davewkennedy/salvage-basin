@@ -217,3 +217,26 @@ TEST(campaign_1_winnable) {
     win = b.w.winner();
     CHECK_MSG(win == 1, "winner " + std::to_string(win) + " at tick " + std::to_string(b.w.tick()));
 }
+
+TEST(campaign_2_idle_player_loses) {
+    // Doing nothing is not enough: the raiders burn the camp.
+    Bot b("campaign_2.txt");
+    CHECK(b.w.title() == "Mission 2: The Salt Road");
+    b.run(9 * 60, [] {});
+    CHECK_MSG(b.w.winner() == 2, "winner " + std::to_string(b.w.winner()) + " at tick " +
+                                     std::to_string(b.w.tick()));
+}
+
+TEST(campaign_2_winnable) {
+    // A hard computer player in our seat builds up and holds.
+    Bot b("campaign_2.txt");
+    AiConfig cfg;
+    cfg.level = 3;
+    BasicAi me(1, 7, cfg);
+    for (int i = 0; i < 9 * 60 * TICKS_PER_SEC && b.w.winner() < 0; ++i) {
+        for (auto& c : me.think(b.w)) b.w.submit(c);
+        b.w.step();
+    }
+    CHECK_MSG(b.w.winner() == 1 && b.objective("hold") == 1,
+              "winner " + std::to_string(b.w.winner()) + " at tick " + std::to_string(b.w.tick()));
+}
