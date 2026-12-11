@@ -96,6 +96,9 @@ struct Entity {
 
 struct Player {
     int32_t stock[NUM_RES] = {0, 0, 0, 0};
+    // Delivered to a drop-off since the start (scenario "when gathered";
+    // hashed only on maps whose triggers ask for it).
+    int32_t gathered[NUM_RES] = {0, 0, 0, 0};
     int32_t pop = 0;
     int32_t popCap = 0;
     bool defeated = false;
@@ -199,6 +202,13 @@ public:
     bool hasConvoy() const { return scen_.convoyPlayer > 0; }
     std::string convoyIdsText() const;
     std::string convoyStateText() const;
+    // Scenario "ford"/"tide" (mission 6): fords and their state, as the
+    // Flood story line says it ("<id> <0|1> x0 y0 x1 y1 next=T name").
+    size_t fordCount() const { return scen_.fords.size(); }
+    std::string fordText(size_t i) const;
+    bool fordFlooded(size_t i) const { return i < fordUp_.size() && fordUp_[i] != 0; }
+    // A tile inside any ford's rectangle (no building may stand there).
+    bool inFord(int x, int y) const;
     int32_t speedOf(const KindDef& kd) const;
     static constexpr int32_t STORM_SPEED_PCT = 70;  // of normal speed
     // Storm timing in ticks: the first warning 5-7 minutes in; a warning
@@ -284,6 +294,8 @@ private:
     bool resolveScenario(std::string& err);
     void runTriggers();
     void holdLeashes();  // "leash" for an "ai none" player
+    void runTide();      // "ford"/"tide"
+    void setFord(size_t i, bool flood);
     bool condHolds(const TrigCond& c) const;
     void doAction(const TrigAct& a);
     bool whatMatches(int what, const Entity& e) const;
@@ -338,7 +350,13 @@ private:
     bool convoyHalted_ = false;
     uint32_t convoySince_ = 0, convoyPress_ = 0;
     std::string convoyReason_;
-    std::vector<int> ai_;                     // [player] MapPlayer::ai
+    // Scenario fords (mission 6): flooded or not, their open tiles, and
+    // the tick of the next tide change (hashed only on maps with fords).
+    std::vector<uint8_t> fordUp_;
+    std::vector<std::vector<int>> fordTiles_;
+    uint32_t tideNext_ = 0;
+    bool usesGathered_ = false;  // a trigger asks "when gathered"
+    std::vector<int> ai_;                    // [player] MapPlayer::ai
     std::vector<std::string> pnames_;         // [player] MapPlayer::name
 
     // Weather (hashed when on, so maps without it hash as before).

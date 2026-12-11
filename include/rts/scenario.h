@@ -17,6 +17,13 @@
 //   leash <p> <x0> <y0> <x1> <y1>    computer player p's army stays in it
 //                                    (for an "ai none" player the sim
 //                                    holds its soldiers there itself)
+//   ford <id> <x0> <y0> <x1> <y1> <name>   a low crossing that floods at
+//                                    high water: its open tiles turn to
+//                                    water, and units standing in it are
+//                                    swept away; no building on it
+//   tide <first s> <high s> <low s>  the fords flood at <first> seconds,
+//                                    stay up <high> s, drain for <low> s,
+//                                    and so on; warned 20 s ahead
 //   trigger <id> [every <s>] [hold <s>]  starts a trigger (hold: its
 //                                    conditions must hold that long
 //                                    without a break); then its lines:
@@ -30,10 +37,13 @@
 //                                    as area, counting only units that
 //                                    player 1 can see now
 //   when stock <player> <res> <cmp> <n>       res: name or 0..3
+//   when gathered <player> <res> <cmp> <n>    delivered since the start
+//                                    (spending does not take it back)
 //   when fired <trigger id> [<seconds>]       fired (that long ago)
 //   when fired !<trigger id> [<seconds>]      not fired in the last
 //                                    <seconds> (or never)
 //   when lost <player> <what> <cmp> <n>       units/buildings it lost
+//   when flooded [!]<ford id>        that ford is under water (! = dry)
 //   when flag [!]<name>              a match flag is set (! = is not);
 //                                    flags come with the match setup,
 //                                    e.g. won_campaign_1 (carry-over)
@@ -70,7 +80,9 @@
 
 namespace rts {
 
-enum class CondType : uint8_t { Time, Units, Buildings, Area, Stock, Fired, Lost, Flag };
+enum class CondType : uint8_t {
+    Time, Units, Buildings, Area, Stock, Fired, Lost, Flag, Flooded, Gathered
+};
 enum class ActType : uint8_t {
     Message, Objective, Complete, Fail, Spawn, Reveal, Give, Send, Mark, Unmark, Win, Lose,
     Storm, Stop, Halt, Go
@@ -135,6 +147,13 @@ struct ScenarioDef {
         int player = 0, x0 = 0, y0 = 0, x1 = 0, y1 = 0;
     };
     std::vector<Leash> leashes;
+    // "ford" and "tide" (mission 6): crossings that flood on a cycle.
+    struct Ford {
+        std::string id, name;
+        int x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+    };
+    std::vector<Ford> fords;
+    int32_t tideFirst = 0, tideHigh = 0, tideLow = 0;  // ticks; 0 = no tide
     // Match flags, set by the caller before World::create (not from the
     // map file): what earlier missions left behind. Recorded in replays.
     std::vector<std::string> flags;
@@ -155,8 +174,11 @@ bool parseScenarioLine(const std::vector<std::string>& w, const std::string& raw
 // Night: text "dawn=<tick>" (said at tick 0 on a "night" map).
 // Convoy: text "ids <id,id,...>" (at tick 0 and when one dies),
 // "halted since=<tick> press=<tick> <reason>" or "moving".
+// Flood: text "<id> <0|1> <x0> <y0> <x1> <y1> next=<tick> <name>" (each
+// ford at tick 0 and whenever it floods or drains; 1 = under water;
+// next = the tick of the next tide change, 0 none).
 enum class StoryType : uint8_t {
-    Message, Objective, Mark, Unmark, Title, Weather, Spawn, Night, Convoy
+    Message, Objective, Mark, Unmark, Title, Weather, Spawn, Night, Convoy, Flood
 };
 struct StoryLine {
     StoryType type = StoryType::Message;

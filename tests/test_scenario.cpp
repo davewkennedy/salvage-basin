@@ -532,3 +532,79 @@ TEST(scenario_night) {
     bool known = false;
     CHECK(!parseScenarioLine({"night", "on"}, "night on", 1, sc, err, known));
 }
+
+// "ford" and "tide" (mission 6): a warning 20 s ahead, then high water:
+// the ford's open tiles turn to water, a unit standing in it is swept
+// away (and player 1 told), nobody may build there; at low water the
+// tiles open again. "when flooded" follows it; "when gathered" counts
+// deliveries.
+TEST(scenario_ford_tide_gathered) {
+    World w = load(
+        "ford f1 14 0 17 31 the Ford\n"
+        "tide 30 30 30\n"
+        "trigger up\nwhen flooded f1\ndo message up\n"
+        "trigger down\nwhen fired up\nwhen flooded !f1\ndo message down\n"
+        "trigger got\nwhen gathered 1 res_a >= 10\ndo message got\n",
+        "entity node_a 0 8 2\n");
+    REQUIRE(w.fordCount() == 1 && !w.fordFlooded(0));
+    StoryLine first;
+    w.step();
+    bool said0 = false;
+    for (auto& l : w.story())
+        if (l.type == StoryType::Flood) {
+            said0 = true;
+            first = l;
+        }
+    CHECK_MSG(said0 && first.text == "f1 0 14 0 17 31 next=600 the Ford", first.text);
+    const Entity* wk = firstOf(w, 1, "worker");
+    REQUIRE(wk);
+    const EntityId id = wk->id;
+    move(w, id, 15, 10);
+    int warn = stepUntil(w, StoryType::Message, "The river is rising: high water at the fords in 20 s. Get off them!", 600);
+    CHECK_MSG(warn == 200, std::to_string(warn));
+    const Entity* there = w.find(id);
+    REQUIRE(there);
+    CHECK_MSG(w.inFord(tileOf(there->pos.x), tileOf(there->pos.y)),
+              std::to_string(tileOf(there->pos.x)) + "," + std::to_string(tileOf(there->pos.y)));
+    CHECK(w.canPlace(1, t::kind("shelter"), 11, 10) && !w.canPlace(1, t::kind("shelter"), 13, 10));
+    StoryLine fl;
+    int up = stepUntil(w, StoryType::Flood, "", 600, &fl);
+    CHECK_MSG(up == 600 && fl.text == "f1 1 14 0 17 31 next=1200 the Ford", fl.text);
+    bool took = false, saidUp = false;
+    std::string all;
+    for (auto& l : w.story()) {
+        took |= l.text == "The flood takes 1 of ours at the Ford.";
+        saidUp |= l.text == "up";
+        all += l.text + " | ";
+    }
+    const Entity* gone = w.find(id);
+    CHECK_MSG(took && (!gone || !gone->alive) && w.fordFlooded(0), all);
+    CHECK(saidUp || stepUntil(w, StoryType::Message, "up", 2) >= 0);
+    CHECK(!w.grid().passable(15, 10) && w.grid().passable(13, 10));
+    int down = stepUntil(w, StoryType::Message, "down", 700);
+    CHECK_MSG(down >= 1200 && down <= 1202 && w.grid().passable(15, 10) && !w.fordFlooded(0),
+              std::to_string(down));
+    // A worker gathers 10 water: "when gathered" fires; spending keeps it.
+    World g = load("trigger got\nwhen gathered 1 res_a >= 10\ndo message got\n", "entity node_a 0 8 2\n");
+    const Entity* gw = firstOf(g, 1, "worker");
+    REQUIRE(gw);
+    Command c;
+    c.tick = 0;
+    c.player = 1;
+    c.type = CmdType::Gather;
+    c.units = {gw->id};
+    c.target = firstOf(g, 0, "node_a")->id;
+    g.submit(c);
+    CHECK(stepUntil(g, StoryType::Message, "got", 2000) > 0);
+    ScenarioDef sc;
+    std::string err;
+    bool known = false;
+    CHECK(!parseScenarioLine({"tide", "10", "30", "30"}, "tide 10 30 30", 1, sc, err, known));
+    CHECK(!parseScenarioLine({"ford", "a", "1", "2", "3"}, "ford a 1 2 3", 1, sc, err, known));
+    MapDef m;
+    CHECK(MapDef::parse(mapText("tide 30 30 30\n"), "t.txt", m, err));
+    World bad;
+    CHECK(!World::create(t::data(), m, 1, bad, err) && err.find("ford") != std::string::npos);
+    CHECK(MapDef::parse(mapText("ford x 30 0 40 3 off\n"), "t.txt", m, err));
+    CHECK(!World::create(t::data(), m, 1, bad, err) && err.find("off the map") != std::string::npos);
+}
