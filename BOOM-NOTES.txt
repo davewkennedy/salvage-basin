@@ -1325,3 +1325,6 @@ Merged next 800be11 (already in boom-next but for Dale's last few).
   in the last frame: "The other side gave up the basin." (never the
   "every unit and building" line). Same for replays ("P1 wins").
   Checked on a faked end: the three wordings.
+- Album lightbox: "2 of 9 - <- -> to leaf through" by the buttons;
+  the arrow keys move along the strip as it lies (newest on the left,
+  so Right is older); Esc gives focus back to that card's print.

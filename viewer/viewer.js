@@ -5168,10 +5168,20 @@
     if (!D) return;
     var lb = el('div', { id: 'jr-card', role: 'dialog', 'aria-label': 'Postcard: ' + D.where },
       '<div class="pc-inner"><div class="pc-img"></div>' +
-      '<div class="pr-btns"><button id="pc-save" class="primary">Save picture</button><button id="pc-back">Back</button></div></div>');
+      '<div class="pr-btns"><span class="pc-n">' + (cardsLoad().length - k) + ' of ' + cardsLoad().length + ' &middot; &larr; &rarr; to leaf through</span><button id="pc-save" class="primary">Save picture</button><button id="pc-back">Back</button></div></div>');
     ($('journal') || document.body).appendChild(lb);
     var close = function () { lb.remove(); window.removeEventListener('keydown', esc1, true); var b = document.querySelector('.jr-pc[data-k="' + k + '"]'); if (b) b.focus(); };
-    var esc1 = function (ev) { if (ev.key === 'Escape') { ev.stopPropagation(); ev.preventDefault(); close(); } };
+    // Esc closes; the arrow keys leaf through the album as the strip
+    // lies (newest on the left, so Right is older).
+    var esc1 = function (ev) {
+      if (ev.key === 'Escape') { ev.stopPropagation(); ev.preventDefault(); close(); return; }
+      var to = ev.key === 'ArrowLeft' ? k + 1 : ev.key === 'ArrowRight' ? k - 1 : -1;
+      if (to >= 0 && to < cardsLoad().length) {
+        ev.stopPropagation(); ev.preventDefault();
+        lb.remove(); window.removeEventListener('keydown', esc1, true);
+        showPostcard(to);
+      }
+    };
     window.addEventListener('keydown', esc1, true);
     $('pc-back').onclick = close;
     lb.onclick = function (ev) { if (ev.target === lb) close(); };
