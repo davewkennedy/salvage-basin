@@ -176,7 +176,7 @@
       if (fsel.querySelector('option[value="' + p + '"]')) continue;
       var o = document.createElement('option');
       o.value = String(p);
-      o.textContent = 'Player ' + p + ' view';
+      o.textContent = pName(p) + ' view';
       fsel.appendChild(o);
     }
     syncFogMenu();
@@ -202,6 +202,20 @@
   function iconURL(kindIndex) {
     return Art.resourceIcon(rep.kinds[kindIndex].resource, 44);
   }
+  // Side names can arrive after the legend and the Fog menu were built
+  // (the mission's first story block): rename them when they change.
+  var namesKey = '';
+  function namesCheck() {
+    var np = rep.meta.players || 2, k = '';
+    for (var p = 2; p <= np; p++) k += pName(p) + '|';
+    if (k === namesKey) return;
+    namesKey = k;
+    buildLegend();
+    for (var q = 2; q <= np; q++) {
+      var o = $('fog').querySelector('option[value="' + q + '"]');
+      if (o) o.textContent = pName(q) + ' view';
+    }
+  }
   function buildLegend() {
     var html = '', seen = {};
     rep.kinds.forEach(function (k, i) {
@@ -212,7 +226,7 @@
     });
     var np = rep.meta.players || 2, pl = [];
     for (var p = 1; p <= np; p++)
-      pl.push('<span class="sw" style="background:' + COLORS.p[p] + '"></span>Player ' + p + (live && p === 1 ? ' (you)' : ''));
+      pl.push('<span class="sw" style="background:' + COLORS.p[p] + '"></span>' + esc(pName(p)) + (live && p === 1 ? ' (you)' : ''));
     html += '<div class="row kv">' + pl.join(' ') + '</div>';
     $('legend-body').innerHTML = html;
   }
@@ -222,7 +236,7 @@
   function tipText(e) {
     var k = rep.kinds[e.kind], t = esc(kindName(e.kind));
     if (k.cat === 'n') return t + ' <span class="kv">' + esc(resName(k.resource)) + ', ' + e.amount + ' left</span>';
-    var who = e.owner === 1 && live ? 'yours' : 'Player ' + e.owner;
+    var who = e.owner === 1 && live ? 'yours' : pName(e.owner);
     var extra = [who];
     if (k.cat === 'u') {
       extra.push(R.ORDER_NAMES[e.order] || '');
@@ -552,37 +566,50 @@
       objs: [objs.filter(function (o) { return o.state === 1; }).length, objs.length]
     };
   }
+  // A side's name (Bill 3-7): a mission can name its clans (Dale's
+  // RTS_LOCAL.playerNames live, "pname <n> <name>" in replays); else
+  // "Player N". pShort: the name, or "P3" for an unnamed side.
+  function pName(p) {
+    var L = window.RTS_LOCAL;
+    var n = (live && L && L.playerNames && L.playerNames[p]) || (rep && rep.pnames && rep.pnames[p]);
+    return n ? String(n) : 'Player ' + p;
+  }
+  function pShort(p) { var n = pName(p); return /^Player \d+$/.test(n) ? 'P' + p : n; }
   function result(w) {
     var mi = missionInfo();
     if (mi) {
       if (w === 1) return { title: mi.tut ? 'Lesson complete' : 'Mission complete', detail: mi.text || (mi.tut ? 'You finished this lesson.' : 'The mission is won.'), color: '#8fe08f' };
       if (w > 1 && conceded(1)) return { title: mi.tut ? 'Lesson failed' : 'Mission failed', detail: 'You conceded.', color: '#ff7a6a' };
       if (w > 1) return { title: mi.tut ? 'Lesson failed' : 'Mission failed', detail: mi.text || (mi.tut ? 'Try the lesson again.' : 'The mission is lost.'), color: '#ff7a6a' };
+      // A finale lost while two AIs fight on ends with no winner (Bill
+      // 3-6): the mission's own end says whether it was lost.
+      var me = window.RTS_LOCAL && RTS_LOCAL.missionEnd;
+      if (me && me.won === false) return { title: mi.tut ? 'Lesson failed' : 'Mission failed', detail: mi.text || 'The mission is lost.', color: '#ff7a6a' };
       return { title: 'Mission over', detail: mi.text || 'No winner.', color: '#ffe9a8' };
     }
     var ffa = rep && (rep.meta.players || 2) > 2;
     // Dale's stalemate rule (World::endStalemate): a free-for-all that
     // went quiet ends with the richest side the winner, a tie none.
     if (ffa && stalemateEnd()) {
-      var who = live && w === 1 ? 'Your camp' : 'Player ' + w + "'s camp";
-      if (w > 0) return { title: live ? (w === 1 ? 'Victory!' : 'Defeat') : 'Player ' + w + ' wins',
+      var who = live && w === 1 ? 'Your camp' : pName(w) + "'s camp";
+      if (w > 0) return { title: live ? (w === 1 ? 'Victory!' : 'Defeat') : pName(w) + ' wins',
         detail: 'The basin went quiet: the richest camp takes it. ' + who + ' had the most standing.',
         color: live ? (w === 1 ? '#8fe08f' : '#ff7a6a') : COLORS.p[w] || '#ffe9a8' };
       return { title: 'Match over', detail: 'The basin went quiet, and the richest camps were level: no winner.', color: '#ffe9a8' };
     }
     if (live && ffa) {
       if (w === 1) return { title: 'Victory!', detail: 'Every other side is gone. You are the last one standing.', color: '#8fe08f' };
-      if (w > 1) return { title: 'Defeat', detail: 'Player ' + w + ' is the last side standing.', color: '#ff7a6a' };
+      if (w > 1) return { title: 'Defeat', detail: pName(w) + ' is the last side standing.', color: '#ff7a6a' };
       return { title: 'Match over', detail: 'No winner.', color: '#ffe9a8' };
     }
-    if (!live && ffa && w > 0) return { title: 'Player ' + w + ' wins', detail: 'Every other side is gone.', color: COLORS.p[w] || '#ffe9a8' };
+    if (!live && ffa && w > 0) return { title: pName(w) + ' wins', detail: 'Every other side is gone.', color: COLORS.p[w] || '#ffe9a8' };
     if (live) {
       if (w === 1) return { title: 'Victory!', detail: 'You destroyed every enemy unit and building.', color: '#8fe08f' };
       if (w > 1 && conceded(1)) return { title: 'Defeat', detail: 'You conceded.', color: '#ff7a6a' };
-      if (w > 1) return { title: 'Defeat', detail: 'Player ' + w + ' destroyed all your units and buildings.', color: '#ff7a6a' };
+      if (w > 1) return { title: 'Defeat', detail: pName(w) + ' destroyed all your units and buildings.', color: '#ff7a6a' };
       return { title: 'Match over', detail: 'No winner.', color: '#ffe9a8' };
     }
-    if (w > 0) return { title: 'Player ' + w + ' wins', detail: 'Every unit and building of the other side is gone.', color: COLORS.p[w] || '#ffe9a8' };
+    if (w > 0) return { title: pName(w) + ' wins', detail: 'Every unit and building of the other side is gone.', color: COLORS.p[w] || '#ffe9a8' };
     return { title: 'No winner', detail: 'The match hit its time limit with both sides standing.', color: '#ffe9a8' };
   }
   // The end record says " stalemate=1" (replays and live alike).
@@ -990,7 +1017,7 @@
     });
     var big = null;
     Object.keys(armies).forEach(function (o) { var a = armies[o]; if (a.n >= 3 && (!big || a.n > big.n)) big = { n: a.n, x: a.x / a.n, y: a.y / a.n, o: +o }; });
-    if (big) return { x: big.x, y: big.y, label: (live && big.o === 1 ? 'your' : 'Player ' + big.o + "'s") + ' army' };
+    if (big) return { x: big.x, y: big.y, label: (live && big.o === 1 ? 'your' : pName(big.o) + "'s") + ' army' };
     return null;
   }
   function updateDirector(dt) {
@@ -2791,6 +2818,7 @@
   var convoyChip = null;
   function drawConvoyMarks(byId) {
     var c = convoyNow(), on = !!(c && c.halted && !(rep.end && headTick >= rep.end.tick));
+    if (c) rep.lastConvoy = c;  // the end card's escort medals (the hook may clear at the end)
     if (on) {
       var d = view.dpr;
       ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -2978,6 +3006,7 @@
     var fr = rep.frames[frameIndex()];
     var html = '';
     var np = rep.meta.players || 0;
+    namesCheck();
     if (sideSeen.rep !== rep) sideSeen = { rep: rep };
     var quietSides = live && !!(window.RTS_LOCAL && RTS_LOCAL.mission);
     for (var p = 1; p <= np; p++) {
@@ -2993,7 +3022,7 @@
       });
       if (wk + army + bld > 0) sideSeen[p] = true;
       if (quietSides && p !== 1 && !sideSeen[p]) continue;
-      html += '<div class="pl' + (fogView && p !== fogView ? ' slim' : '') + ' p' + p + '"><div class="name">Player ' + p +
+      html += '<div class="pl' + (fogView && p !== fogView ? ' slim' : '') + ' p' + p + '"><div class="name">' + esc(pName(p)) +
         (live && p === 1 ? ' (you)' : '') + (P.defeated ? ' <span class="defeated">defeated</span>' : '') + '</div>';
       if (fogView && p !== fogView) {
         // Under one player's fog the others' economy is hidden, live and
@@ -3058,7 +3087,7 @@
       else {
         var k = rep.kinds[e.kind];
         var rows = [['Name', esc(name(k.key)) + ' <span class="kv">(' + esc(k.key) + ')</span>']];
-        if (k.cat !== 'n') rows.push(['Owner', 'Player ' + e.owner, 'minor']);
+        if (k.cat !== 'n') rows.push(['Owner', pName(e.owner), 'minor']);
         if (k.cat !== 'n') rows.push(['HP', e.hp + ' / ' + k.hp]);
         if (k.cat === 'u') {
           var o = R.ORDER_NAMES[e.order] || ('order ' + e.order);
@@ -3826,11 +3855,16 @@
     ironwall: { name: 'Iron Wall', mark: 'wall', metal: 'steel', rib: ['#7d7a73', '#3e3a35'] },
     warlord: { name: 'Warlord', mark: 'blades', metal: 'brass', rib: ['#8f4a26', '#e0a458'] },
     comeback: { name: 'Comeback', mark: 'arrow', metal: 'gold', rib: ['#7d9a3b', '#f0d6a6'] },
+    everydrop: { name: 'Every Drop', mark: 'drop', metal: 'gold', rib: ['#e0a458', '#1f2a4a'] },
     giantkiller: { name: 'Giant Killer', mark: 'star', metal: 'gold', rib: ['#9b3324', '#1b140e'] },
     veteran: { name: 'Veteran', mark: 'chevrons', metal: 'steel', rib: ['#c9a032', '#5a4630'] },
     // Not earned in a match: the title's plaque for the whole campaign.
     campaign: { name: 'The Long Well', mark: 'drop', metal: 'gold', rib: ['#4aa3d8', '#c8553d'] }
   };
+  function isEscort() {
+    var L = window.RTS_LOCAL;
+    return !!rep.lastConvoy || (live ? !!(L && L.convoy) : !!(rep.convoy && rep.convoy.length));
+  }
   function earnMedals(p) {
     if (!rep || !rep.end || !rep.frames.length) return [];
     var S = matchStats(), np = rep.meta.players || 2, out = [], won = rep.end.winner === p;
@@ -3839,6 +3873,18 @@
     for (var q = 1; q <= np; q++) if (q !== p && S[q]) others.push(q);
     var cols = [p].concat(others), T = timelineData(cols);
     if (won && mins < 12) out.push(['swift', 'Won in ' + fmtTime(rep.end.tick)]);
+    // An escort (mission 4, Bill 3-13): no buildings and a shrinking
+    // guard by design, so no building or army medals; Every Drop when
+    // every bearer came through.
+    if (isEscort()) {
+      var b0 = 0, c = convoyNow() || rep.lastConvoy;
+      rep.frames[0].ents.forEach(function (e) { if (e.owner === p && rep.kinds[e.kind].carry > 0) b0++; });
+      if (won && c && c.ids && b0 > 0 && c.ids.length >= b0) out.push(['everydrop', 'Every bearer came through: ' + b0 + ' of ' + b0]);
+      var K0 = allKills(), best0 = 0;
+      K0.log.forEach(function (l) { if (l.owner === p && l.n >= 9 && l.n > best0) best0 = l.n; });
+      if (best0) out.push(['veteran', 'A fighter with ' + best0 + ' kills']);
+      return out;
+    }
     if (won && S[p].bLost === 0) out.push(['untouched', 'Won without losing a building']);
     if (S[p].gathered >= 3000 && others.every(function (q) { return S[p].gathered > S[q].gathered; }))
       out.push(['prospector', 'Gathered the most: ' + S[p].gathered]);
@@ -3912,7 +3958,7 @@
     var list;
     try { list = earnMedals(p); } catch (e) { list = []; }
     if (!list.length) return '';
-    return '<div class="ec-medals" role="list" aria-label="Medals">' + (live ? '' : '<span class="ec-medals-who">Player ' + p + '</span>') + list.map(function (m, i) {
+    return '<div class="ec-medals" role="list" aria-label="Medals">' + (live ? '' : '<span class="ec-medals-who">' + esc(pName(p)) + '</span>') + list.map(function (m, i) {
       var M = MEDALS[m[0]];
       return '<div class="ec-medal" role="listitem" style="animation-delay:' + (0.4 + i * 0.18).toFixed(2) + 's" title="' + esc(m[1]) + '">' +
         '<img alt="" src="' + medalIcon(m[0]) + '"><b>' + M.name + '</b><small>' + esc(m[1]) + '</small></div>';
@@ -4069,7 +4115,7 @@
   }
   function buildTimeline(box, cols) {
     var D = timelineData(cols), cur = 'army', hover = -1;
-    var who = function (p) { return live && p === 1 ? 'You' : 'Player ' + p; };
+    var who = function (p) { return live && p === 1 ? 'You' : pName(p); };
     box.innerHTML = '<div class="tl-seg" role="radiogroup" aria-label="Measure">' + TL_MEASURES.map(function (m) {
       return '<button class="seg" role="radio" data-k="' + m.key + '" title="' + m.tip + '">' + m.label + '</button>';
     }).join('') + '</div><div class="tl-plot"><canvas></canvas><div class="tl-tip" hidden></div></div>' +
@@ -4190,7 +4236,7 @@
     var clampT = function (t) { return Math.max(fr[0].tick, Math.min(endT, Math.round(t))); };
     // First light: the home base, a few seconds in.
     var f0 = fr[R.frameAt(rep, fr[0].tick + 5 * tps)], home = sideAt(f0, me, true);
-    if (home.n) out.push({ t: f0.tick, x: home.x, y: home.y, label: 'First light', note: live ? 'your camp' : 'Player ' + me + "'s camp" });
+    if (home.n) out.push({ t: f0.tick, x: home.x, y: home.y, label: 'First light', note: isEscort() ? 'the caravan sets out' : live ? 'your camp' : pName(me) + "'s camp" });
     // The biggest battle: most falls within 30 s and 12 tiles.
     var W = 30 * tps, best = null;
     deaths.forEach(function (d, k) {
@@ -4210,11 +4256,11 @@
     // First blood (unless it opened the biggest battle).
     var fb = deaths.filter(function (d) { return !d.b; })[0];
     if (fb && !(battle && fb.t >= battle.t0 - 10 * tps && fb.t <= battle.t1))
-      out.push({ t: clampT(fb.t - 2 * tps), x: fb.x, y: fb.y, label: 'First blood', note: (live && fb.owner === 1 ? 'your ' : 'P' + fb.owner + ' ') + kindName(fb.kind) });
+      out.push({ t: clampT(fb.t - 2 * tps), x: fb.x, y: fb.y, label: 'First blood', note: (live && fb.owner === 1 ? 'your ' : pShort(fb.owner) + ' ') + kindName(fb.kind) });
     // A dust storm (live play logs them as they come).
     if (stormLog.length) {
       var st = clampT(stormLog[0] + 8 * tps), base = sideAt(fr[R.frameAt(rep, st)], me, true);
-      out.push({ t: st, x: base.x, y: base.y, label: 'Dust storm', note: 'over ' + (live ? 'your camp' : 'the camp'), storm: true });
+      out.push({ t: st, x: base.x, y: base.y, label: 'Dust storm', note: 'over ' + (isEscort() ? 'the caravan' : live ? 'your camp' : 'the camp'), storm: true });
     }
     // The army at its largest (sampled about every 5 s).
     var gap = fr[1] ? Math.max(1, fr[1].tick - fr[0].tick) : 1;
@@ -4237,7 +4283,7 @@
     K.log.forEach(function (l) { if (!top || l.n > top.n) top = l; });
     if (top && top.n >= 4)
       out.push({ t: clampT(top.t - tps), x: top.x, y: top.y, label: 'Top fighter',
-                 note: (live && top.owner === 1 ? 'your ' : 'P' + top.owner + ' ') + kindName(top.kind) + ', ' + top.n + ' kills' });
+                 note: (live && top.owner === 1 ? 'your ' : pShort(top.owner) + ' ') + kindName(top.kind) + ', ' + top.n + ' kills' });
     out.sort(function (a, b) { return a.t - b.t; });
     if (!battle && out.length) out[out.length - 1].keeper = true;
     // At most six frames: drop the plainest ones first.
@@ -4401,7 +4447,7 @@
     var head = '<tr><th></th>';
     cols.forEach(function (p) {
       head += '<th><span class="sw" style="background:' + COLORS.p[p] + '"></span>' +
-        (live && p === 1 ? 'You' : 'Player ' + p) + '</th>';
+        (live && p === 1 ? 'You' : esc(pName(p))) + '</th>';
     });
     var body = rows.map(function (row) {
       var best = 0;
@@ -5239,9 +5285,9 @@
           '<option value="3">3-way free-for-all</option><option value="4">4-way free-for-all</option></select>' : '') +
         '</div>' : '') +
       (daily ? '<button id="title-daily" class="big daily">Today\'s map' +
-        (placeName(daily.spec) ? ': ' + esc(placeName(daily.spec).name) : '') +
+        (placeName(daily.spec) ? ':<span class="td-place">' + esc(placeName(daily.spec).name) + '</span>' : '') +
         '<small>A new basin each day, the same for everyone' +
-        (daily.date ? ' &middot; ' + esc(String(daily.date)) : '') + '</small></button>' : '') +
+        (daily.date ? ' <span class="nowrap">&middot; ' + esc(String(daily.date)) + '</span>' : '') + '</small></button>' : '') +
       (tuts.length ? '<div class="row"><button id="title-tutorial" class="big">Tutorial<small id="title-tut-blurb"></small></button>' +
         '<select id="title-mission" title="Lesson">' + tuts.map(function (m, i) {
           return '<option value="' + i + '">' + (m.done ? '✓ ' : '') + esc(m.title || m.id) + '</option>';
@@ -5608,8 +5654,8 @@
     var p = el('div', { id: 'camp-end', role: 'dialog', 'aria-label': 'Campaign complete' },
       '<div class="ce-inner"><canvas id="ce-bg"></canvas>' +
       '<p class="ce-kicker">Campaign complete</p><h2>The Long Well runs again</h2>' +
-      '<p class="ce-story">The raiding is over. At the first rain the clans of the basin met at the old stones, ' +
-      'and the diggers found water deep below. The dry season is over.</p>' +
+      '<p class="ce-story">The first rain came a month later. The Green Hollow keeps its springs, the Salt Road is open, ' +
+      'the Three Springs run clear, and Lantern Rock lights its lamps for every caravan. Nobody in the basin goes thirsty this year.</p>' +
       '<ol class="ce-list">' + camp.map(function (m) {
         return '<li><span class="ce-tick">&#10003;</span>' + esc(String(m.title || m.id).replace(/^[^:]*:\s*/, '')) + '</li>';
       }).join('') + '</ol>' +

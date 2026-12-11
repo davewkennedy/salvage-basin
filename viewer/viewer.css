@@ -784,3 +784,7 @@ canvas.orbiting { cursor: move; }
 #stage:has(#endcard) #story-log, #stage:has(#endcard) #story-objectives,
 #stage:has(#endcard) #goal, #stage:has(#endcard) #story-banner,
 #stage:has(#endcard) #convoy-chip { visibility: hidden !important; }
+/* Bill 3-15: today's map on the title: the place on its own line, the
+   date never split. */
+#title-daily .td-place { display: block; }
+.nowrap { white-space: nowrap; }
