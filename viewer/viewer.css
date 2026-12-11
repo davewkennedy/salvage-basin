@@ -489,3 +489,5 @@ button.short { opacity: .75; }
 html.big-ui #side, html.big-ui header, html.big-ui footer, html.big-ui #toasts, html.big-ui #goal,
 html.big-ui #endcard .ec-inner, html.big-ui #intro .in-inner, html.big-ui #watching, html.big-ui #tip { zoom: 1.18; }
 #view-menu .mi kbd:empty { display: none; }
+#view-menu .preset button { font-size: 12px; padding: 2px 8px; }
+#view-menu .preset { border-top: 1px solid rgba(255,235,205,.08); }

@@ -695,6 +695,12 @@
   // Tilt mode (2.5D): the board turned by cam.angle and tipped back by
   // cam.pitch. Rotation eases toward cam.angleTo.
   cam.angle = 0; cam.angleTo = 0; cam.pitch = 0.82;
+  // Presets (View menu): how far the board tips back when tilted.
+  var PITCH = { tilted: 0.82, low: 1.05 };
+  cam.pitchTo = PITCH.tilted;
+  try { if (localStorage.getItem('rts.pitch') === 'low') cam.pitchTo = PITCH.low; } catch (e) { /* */ }
+  cam.pitch = cam.pitchTo;
+  var leavingTilt = false;  // easing back to top-down
   function applyCam() {
     var fit = Math.max(1e-3, Math.min(canvas.width / rep.w, canvas.height / rep.h));
     cam.zoom = Math.max(1, Math.min(ZOOM_MAX, cam.zoom));
@@ -765,12 +771,35 @@
     applyCam();
   }
   // Camera mode: top-down (default) or tilted. Turning eases.
-  function setTilt(on) {
-    opts.tilt = !!on;
-    try { localStorage.setItem('rts.tilt', opts.tilt ? '1' : '0'); } catch (e) { /* */ }
-    if (!opts.tilt) { cam.angle = cam.angleTo = 0; }
-    if ($('tilt-btn')) $('tilt-btn').classList.toggle('on', opts.tilt);
+  // The board tips back (and flattens again) over about half a second;
+  // instant for tests and with prefers-reduced-motion.
+  function setTilt(on, instant) {
+    on = !!on;
+    try { localStorage.setItem('rts.tilt', on ? '1' : '0'); } catch (e) { /* */ }
+    var calm = instant || !rep || (typeof reduceMotion !== 'undefined' && reduceMotion);
+    if (on) {
+      if (!opts.tilt && !calm) cam.pitch = 0.02;
+      opts.tilt = true;
+      leavingTilt = false;
+      if (calm) cam.pitch = cam.pitchTo;
+    } else if (opts.tilt) {
+      if (calm) {
+        opts.tilt = false; leavingTilt = false;
+        cam.angle = cam.angleTo = 0; cam.pitch = cam.pitchTo;
+      } else {
+        leavingTilt = true;
+        cam.angleTo = Math.round(cam.angle / (2 * Math.PI)) * 2 * Math.PI;
+      }
+    }
+    if ($('tilt-btn')) $('tilt-btn').classList.toggle('on', opts.tilt && !leavingTilt);
     if (rep) applyCam();
+  }
+  // A camera preset: 'top', 'tilted' or 'low'.
+  function cameraPreset(p) {
+    if (p === 'top') { setTilt(false); return; }
+    cam.pitchTo = PITCH[p] || PITCH.tilted;
+    try { localStorage.setItem('rts.pitch', p); } catch (e) { /* */ }
+    setTilt(true);
   }
   function turnBy(steps) {
     if (!opts.tilt) setTilt(true);
@@ -778,6 +807,18 @@
   }
   function updateTurn(dt) {
     if (!rep) return;
+    if (opts.tilt) {
+      var goal = leavingTilt ? 0 : cam.pitchTo, dp = goal - cam.pitch;
+      if (Math.abs(dp) > 1e-3) { cam.pitch += dp * Math.min(1, dt * 7); applyCam(); }
+      else if (dp) { cam.pitch = goal; applyCam(); }
+      if (leavingTilt && Math.abs(cam.pitch) < 0.01 && Math.abs(cam.angleTo - cam.angle) < 1e-3) {
+        opts.tilt = false; leavingTilt = false;
+        cam.angle = cam.angleTo = 0; cam.pitch = cam.pitchTo;
+        applyCam();
+        viewMenuState();
+        return;
+      }
+    }
     var d = cam.angleTo - cam.angle;
     if (Math.abs(d) < 1e-4) { if (d) { cam.angle = cam.angleTo; applyCam(); } return; }
     cam.angle += d * Math.min(1, dt * 7);
@@ -2984,7 +3025,11 @@
   function viewMenuState() {
     if ($('life-btn')) $('life-btn').setAttribute('aria-checked', opts.life ? 'true' : 'false');
     if ($('day-btn')) $('day-btn').setAttribute('aria-checked', opts.day ? 'true' : 'false');
-    if ($('tilt-btn')) $('tilt-btn').setAttribute('aria-checked', opts.tilt ? 'true' : 'false');
+    if ($('tilt-btn')) $('tilt-btn').setAttribute('aria-checked', opts.tilt && !leavingTilt ? 'true' : 'false');
+    var preset = !opts.tilt || leavingTilt ? 'top' : cam.pitchTo === PITCH.low ? 'low' : 'tilted';
+    Array.prototype.forEach.call(document.querySelectorAll('#view-menu .preset button'), function (b) {
+      b.classList.toggle('on', b.dataset.p === preset);
+    });
     if ($('fx-btn')) $('fx-btn').setAttribute('aria-checked', lowFx() ? 'true' : 'false');
     if ($('cb-btn')) $('cb-btn').setAttribute('aria-checked', opts.cb ? 'true' : 'false');
     if ($('big-btn')) $('big-btn').setAttribute('aria-checked', opts.big ? 'true' : 'false');
@@ -3024,6 +3069,13 @@
       applyTeamColours();
       resize();
     });
+    var pre = el('div', { 'class': 'turn preset' }, '<span>Camera</span>');
+    [['top', 'Overhead'], ['tilted', 'Tilted'], ['low', 'Low']].forEach(function (p) {
+      var b = el('button', { 'data-p': p[0], title: p[1] + ' view' }, p[1]);
+      b.onclick = function (ev) { ev.stopPropagation(); cameraPreset(p[0]); viewMenuState(); };
+      pre.appendChild(b);
+    });
+    menu.appendChild(pre);
     var turn = el('div', { 'class': 'turn' }, '<span>Turn the board</span>');
     [['turn-l', '&#x27F2;', -1, '['], ['turn-r', '&#x27F3;', 1, ']']].forEach(function (t) {
       var b = el('button', { id: t[0], title: 'Turn ' + (t[2] < 0 ? 'left' : 'right') + ' (' + t[3] + ')' }, t[1]);
@@ -3353,7 +3405,7 @@
     // tilt, angle } in tiles / radians), the last draw times in ms, and
     // the effect counts.
     camera: function (o) {
-      if (o.tilt !== undefined) setTilt(o.tilt);
+      if (o.tilt !== undefined) setTilt(o.tilt, true);
       if (o.angle !== undefined) { cam.angle = cam.angleTo = o.angle; }
       if (o.zoom !== undefined) cam.zoom = o.zoom;
       if (o.day !== undefined) opts.day = !!o.day;
