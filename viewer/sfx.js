@@ -81,6 +81,57 @@
     src.stop(t0 + dur + 0.05);
     voice(dur);
   }
+  // A horn: two detuned saws through a lowpass that opens as the
+  // breath swells and closes as it dies, with a slow waver and a small
+  // pitch scoop up at the start. Used for the raiders' war horn.
+  function horn(f, t0, dur, peak, o) {
+    var g = out(1, o.pan), flt = ac.createBiquadFilter();
+    flt.type = 'lowpass'; flt.Q.value = 2.5;
+    flt.frequency.setValueAtTime(180, t0);
+    flt.frequency.linearRampToValueAtTime(f * 5, t0 + dur * 0.35);
+    flt.frequency.linearRampToValueAtTime(f * 1.5, t0 + dur);
+    flt.connect(g);
+    var vib = ac.createOscillator(), vg = ac.createGain();
+    vib.frequency.value = 4.5; vg.gain.value = f * 0.012;
+    vib.connect(vg);
+    [1, 1.006].forEach(function (k) {
+      var osc = ac.createOscillator();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(f * k * 0.94, t0);
+      osc.frequency.exponentialRampToValueAtTime(f * k, t0 + 0.18);
+      vg.connect(osc.frequency);
+      osc.connect(flt);
+      osc.start(t0); osc.stop(t0 + dur + 0.05);
+    });
+    vib.start(t0); vib.stop(t0 + dur + 0.05);
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(peak * o.gain, t0 + dur * 0.3);
+    g.gain.setValueAtTime(peak * o.gain, t0 + dur * 0.7);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    voice(dur);
+  }
+  // A bird at first light: a quick falling-then-rising whistle.
+  function bird(t, pan) {
+    var f = 2600 + Math.random() * 1400;
+    tone('sine', f, f * 0.7, t, 0.07, 0.05, { pan: pan, gain: 1 });
+    tone('sine', f * 0.75, f * 1.15, t + 0.09, 0.09, 0.05, { pan: pan, gain: 1 });
+  }
+  function mumble(f, t0, o) {
+    var n = 3, steps = [1, 1.18 + Math.random() * 0.15, 0.9 + Math.random() * 0.2];
+    for (var i = 0; i < n; i++) {
+      var osc = ac.createOscillator(), flt = ac.createBiquadFilter(), g = out(1, o.pan);
+      var t = t0 + i * 0.075, fv = f * steps[i];
+      osc.type = 'square';
+      osc.frequency.setValueAtTime(fv, t);
+      osc.frequency.exponentialRampToValueAtTime(fv * (i === n - 1 ? 0.85 : 1.05), t + 0.07);
+      flt.type = 'bandpass'; flt.Q.value = 3;
+      flt.frequency.setValueAtTime(700 + Math.random() * 900, t);
+      osc.connect(flt); flt.connect(g);
+      env(g, t, 0.13 * o.gain, 0.008, 0.07);
+      osc.start(t); osc.stop(t + 0.12);
+    }
+    voice(0.3);
+  }
   function voice(dur) {
     live++;
     setTimeout(function () { live--; }, (dur + 0.1) * 1000);
@@ -111,6 +162,24 @@
     alert:    [3.0,  function (t, o) { for (var i = 0; i < 2; i++) { tone('sawtooth', 220, 210, t + i * 0.36, 0.3, 0.16, o); tone('sawtooth', 277, 265, t + i * 0.36, 0.3, 0.12, o); } }],
     victory:  [2.0,  function (t, o) { [392, 523, 659, 784, 1046].forEach(function (f, i) { tone('triangle', f, f, t + i * 0.13, 0.35, 0.22, o); }); }],
     defeat:   [2.0,  function (t, o) { [392, 330, 262, 196].forEach(function (f, i) { tone('triangle', f, f * 0.98, t + i * 0.22, 0.45, 0.2, o); }); }],
+    // Story cues (pass 16): the raiders' horn (blown twice, the second
+    // answered from further off), the caravan halting (two drum thumps
+    // and a falling whistle) and pressing on (a rising whistle), first
+    // light (a soft chord swelling in, and birds), a new story line (a
+    // quiet wooden knock), and an objective done or failed.
+    hornCall: [6.0,  function (t, o) { horn(98, t, 1.5, 0.3, o); horn(98, t + 1.75, 2.2, 0.26, o); horn(73.4, t + 4.1, 1.8, 0.12, { gain: o.gain, pan: -o.pan * 0.5 - 0.3 }); }],
+    halt:     [1.5,  function (t, o) { [0, 0.2].forEach(function (d) { tone('sine', 120, 55, t + d, 0.22, 0.45, o); noise('lowpass', 500, 120, 1, t + d, 0.12, 0.25, o); }); tone('sine', 1500, 900, t + 0.5, 0.35, 0.1, o); }],
+    pressOn:  [1.5,  function (t, o) { tone('sine', 900, 1200, t, 0.16, 0.1, o); tone('sine', 1200, 1600, t + 0.2, 0.22, 0.1, o); }],
+    dawn:     [10.0, function (t, o) { [262, 330, 392, 523].forEach(function (f, i) { tone('sine', f, f, t + i * 0.35, 3.2 - i * 0.3, 0.09, o); }); for (var i = 0; i < 6; i++) bird(t + 1.2 + i * 0.45 + Math.random() * 0.3, Math.random() * 1.4 - 0.7); }],
+    storyMsg: [0.4,  function (t, o) { tone('triangle', 330, 300, t, 0.08, 0.14, o); tone('triangle', 495, 470, t + 0.07, 0.1, 0.1, o); }],
+    objDone:  [0.8,  function (t, o) { [587, 740, 880].forEach(function (f, i) { tone('triangle', f, f, t + i * 0.09, 0.22, 0.18, o); }); tone('sine', 1760, 1760, t + 0.27, 0.4, 0.06, o); }],
+    objFail:  [0.8,  function (t, o) { tone('triangle', 330, 320, t, 0.3, 0.18, o); tone('triangle', 233, 225, t + 0.22, 0.5, 0.18, o); }],
+    // A unit answering an order (barks): a little three-syllable
+    // mumble, square waves through a vowel-ish bandpass, at the
+    // speaker's pitch.
+    barkLow:  [0.5,  function (t, o) { mumble(150, t, o); }],
+    barkMid:  [0.5,  function (t, o) { mumble(230, t, o); }],
+    barkHigh: [0.5,  function (t, o) { mumble(340, t, o); }],
     ui:       [0.03, function (t, o) { tone('sine', 1200, 1000, t, 0.03, 0.12, o); }]
   };
 
