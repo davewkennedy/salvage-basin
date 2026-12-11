@@ -343,6 +343,41 @@ WHAT'S NEW
    0/20 hard with carry-overs (no hall: they stand still). Judge it by
    the scripts.
 
+27. Campaign mission 9: "Turncoats" (maps/campaign_9.txt). See THE
+   SECOND ARC, item 9. Three camps: ours (west: a hall, a yard, four
+   lean-tos, ten soldiers and workers to be), the Iron Ferry ashore
+   (east: a hall and yard guarded by ten Slingers; no computer
+   player) and the Rust Gate on its terrace (north, leashed there).
+   Iron Ferry waves (a Breaker and an Outrider a minute, one more
+   from 5:00) walk to the Market Stones in the middle. Watches at
+   6:00 and 7:30 say who holds the Stones alone (ours: a cart of 100
+   water); the third, at 9:00, decides. Ours: the Rust Gate's whole
+   camp joins us ("do convert" over the map), and the Iron Ferry
+   sends two Breakers a minute at the Stones. Theirs: the Rust Gate
+   joins them, and every 45 s their whole army, with fresh troops,
+   marches on our hall. Nobody alone at 9:00: the Rust Gate waits for
+   the first who is. Win: burn the Iron Ferry's hall (an objective
+   from the start). Lose: our hall falls, or 30:00. Won mission 8: two
+   Breakers and an Outrider from the Pump House band.
+   Engine: "when held <p> <x0> <y0> <x1> <y1>" (SDD 12): player p has
+   a soldier there and no other player has any unit there; 0 means
+   nobody. A worker alone holds nothing. Test scenario_held_by.
+   Rates (RTS_PLAN_SEEDS=20): the plain plan (train, hold the Stones
+   from 3:00, attack the hall once the Rust Gate is ours and the army
+   is 14+) wins 20/20 fresh (11:55-25:31) and 20/20 with mission 8
+   won. The rash plan (straight at the hall, never the Stones) loses
+   20/20: 18 at 10:25-11:26 after the Rust Gate joins the Iron Ferry,
+   2 at 30:00 (its stragglers took the Stones). Bots in our seat:
+   0/20 hard, normal and hard with carry-overs (they never go to the
+   Stones).
+   Arc ends (Hank): RTS_LOCAL.arcEnd is now explicit, "arcEnd: true"
+   on a MISSIONS entry (mission 5 only, 10 when built), not "the last
+   built mission of its arc". The last built mission of an unfinished
+   arc gets RTS_LOCAL.moreToCome = "More of the Wet Season is
+   coming." for its win card (Boomhauer: show it; it is '' elsewhere).
+   I kept it in MISSIONS rather than a map line: the arcs, titles and
+   play order already live there, and the engine has no use for it.
+
 THE SECOND ARC: "THE WET SEASON" (missions 6-10)
 ------------------------------------------------------------------------------
 Missions 1-5 close the Long Well story: the dry season ends and the well
@@ -387,7 +422,7 @@ Each mission has its own mechanic:
    as stealth ("area" + "hold" per post; item 26). Lose: the band
    falls below three, or first light.
    Engine: nothing new (night, leash, area, hold, do flood).
-9  TURNCOATS. Three camps. The Rust Gate cannot decide between us and
+9  TURNCOATS (built). Three camps. The Rust Gate cannot decide between us and
    the Iron Ferry. Whoever holds the Market Stones at the third of
    three watches wins the Rust Gate over: their units and buildings
    join that side. A free-for-all where the prize is an army, not a
@@ -424,7 +459,8 @@ HOW TO TRY IT
 
 TESTS
 ------------------------------------------------------------------------------
-121 unit tests, --skip-perf (mission 8 added 2, a plain and a
+124 unit tests, --skip-perf (mission 9 added 3: plain, rash and
+"held"; mission 8 added 2, a plain and a
 rash plan; playtest 4 added 2, the halt flicker and civil folk;
 missions 6 and 7 added 6: the fords and tide,
 convert/flood/drain, and a plain plan and a rash plan for each;
@@ -616,7 +652,7 @@ KNOWN GAPS / NEXT
   now fight on with soldiers when the hall and workers are gone, but
   frozen normal still has no mop-up (23 draws in 160 normal mirrors).
 - The unit counter proposal (JUDGEMENT CALLS) waits on David.
-- Missions 9-10 (THE SECOND ARC has the plan). 6, 7 and 8 are built.
+- Mission 10 (THE SECOND ARC has the plan). 6 to 9 are built.
 - Mission 8 wants a hand-played try: whether a person can find the
   quiet way in the dark, and whether 5 s is fair for a watcher.
 - Missions 6 and 7 want a hand-played try (Bill). Mission 6: the

@@ -728,8 +728,16 @@ Bill's playtest 4 (2026-12-11):
   World::step); orders and other sides are unchanged. Constant, not
   hashed. Header line "pcivil <p>" (replay and @H);
   RTS_LOCAL.civilSides. Mission 7's field folk.
+Mission 9 added (2026-12-11): "when held <p> <x0> <y0> <x1> <y1>":
+who holds the tiles is the one player (1+) with a soldier there while
+no other player has any unit there; 0 is nobody (empty, contested, or
+only workers). It reads the World and keeps no state, so nothing new
+is hashed. Mission 9's watches use it three ways each (ours, theirs,
+nobody) with "fired !" to fire exactly one, and its decision converts
+a whole player with "do convert" over the map. Arc ends are set in
+viewer/local-engine.js MISSIONS ("arcEnd: true"), not in the map.
  (tests/test_tutorial.cpp scripts a
-player through each one) and maps/campaign_1..7.txt.
+player through each one) and maps/campaign_1..9.txt.
 
 
 13. WEATHER AND WATER  (SRS-WTH-001..006; src/weather.cpp)

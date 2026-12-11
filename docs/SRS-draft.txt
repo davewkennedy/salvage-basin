@@ -21,8 +21,9 @@ Rev   Date        Author  Description
                           (AI levels that really differ).
 0.4   2026-12-11  Dale    Missions 4-6; the second story arc begins
                           (SRS-CMP-005, TRG-011..013).
-0.5   2026-12-11  Dale    Mission 8; TRG-014 (townsfolk), TRG-015
-                          (convoy halts do not flicker).
+0.5   2026-12-11  Dale    Missions 8 and 9; TRG-014 (townsfolk),
+                          TRG-015 (convoy halts do not flicker),
+                          TRG-016 (who holds an area).
 
 
 APPROVAL (unsigned)
@@ -746,6 +747,14 @@ fixed band of nine (no hall, no training). Burn three rafts at the Iron
 Ferry's island camp and get home before first light; a watcher that
 has the band in its post for 5 s sounds the horn and the camp comes
 out (campaign_8_winnable, campaign_8_rash_ends_cleanly).
+SRS-TRG-016  A trigger shall be able to test which side alone holds an
+             area: one side has a soldier there and no other side has
+             anyone there, or nobody does.
+Priority: P2. Verify: T (scenario_held_by).
+Mission 9, maps/campaign_9.txt, "Turncoats": the Rust Gate joins
+whoever holds the Market Stones alone at the third watch; then burn
+the Iron Ferry's hall (campaign_9_winnable,
+campaign_9_rash_ends_cleanly).
 SRS-CMP-004  Every campaign mission shall end in a win or a loss with a
              closing line, and none shall run on with no way to end
              (a rash plan in the tests ends cleanly in each one).

@@ -80,11 +80,15 @@
     { id: 'campaign_2', arc: 1, title: 'Mission 2: The Salt Road', blurb: 'Hold the canyon camp for eight minutes while raiders come up the Salt Road.' },
     { id: 'campaign_3', arc: 1, title: 'Mission 3: Three Springs', blurb: 'Take and hold all three springs of the basin. The Rust Gate comes with everything.' },
     { id: 'campaign_4', arc: 1, title: 'Mission 4: The Night Caravan', blurb: 'Escort six water bearers to Lantern Rock by night. The Ash Wind waits along the road.' },
-    { id: 'campaign_5', arc: 1, title: 'Mission 5: The Long Well', blurb: 'The finale. The Ash Wind and the Rust Gate both march for the springs, and fight each other too.' },
+    { id: 'campaign_5', arc: 1, arcEnd: true, title: 'Mission 5: The Long Well', blurb: 'The finale. The Ash Wind and the Rust Gate both march for the springs, and fight each other too.' },
     { id: 'campaign_6', arc: 2, title: 'Mission 6: High Water', blurb: 'The rains came. Fetch scrap from the Drowned Market across the Old Channel, whose fords flood with the tide.' },
     { id: 'campaign_7', arc: 2, title: 'Mission 7: The Drowned Fields', blurb: 'Twenty field folk are stranded on knolls in the flood. Fetch them home before the water and the Iron Ferry take them.' },
-    { id: 'campaign_8', arc: 2, title: 'Mission 8: The Pump House', blurb: "A night raid with nine. Burn the Iron Ferry's three rafts at their island camp and get home before first light. Do not wake the watchers." }
+    { id: 'campaign_8', arc: 2, title: 'Mission 8: The Pump House', blurb: "A night raid with nine. Burn the Iron Ferry's three rafts at their island camp and get home before first light. Do not wake the watchers." },
+    { id: 'campaign_9', arc: 2, title: 'Mission 9: Turncoats', blurb: 'The Rust Gate will side with whoever holds the Market Stones alone at the third watch. Hold them, then burn the Iron Ferry\'s hall.' }
   ];
+  // Story arcs by number (MISSIONS arc). arcEnd marks the mission that
+  // closes one.
+  var ARC_NAMES = { 1: 'Long Well', 2: 'Wet Season' };
   var MISSION_KEY = 'rts.mission';
   // Missions won in this browser: { id: 1 }.
   var DONE_KEY = 'rts.done';
@@ -225,9 +229,13 @@
     //   campaignDone() true once every mission of the first arc (the
     //                Long Well, missions 1-5) has been won in this
     //                browser (rts.done); arcDone(n) the same for arc n
-    //   arcEnd       true in the last mission of a story arc (mission
-    //                5): its win card closes the arc, and nextMission
-    //                (if any) begins the next story
+    //   arcEnd       true in the mission that closes a story arc (set
+    //                in MISSIONS: mission 5, and 10 when built), not just
+    //                the last one built: its win card closes the arc,
+    //                and nextMission (if any) begins the next story
+    //   moreToCome   '', or in the last built mission of an arc that is
+    //                not finished yet a line for the win card: "More of
+    //                the Wet Season is coming."
     //   night        null on a day map, else { dawnTick } (sim ticks,
     //                20 a second; 0 = no dawn given). Mission 4: 14400.
     //   playerNames  a mission's clan names by player number, from the
@@ -254,9 +262,10 @@
     endHow: '',
     campaignDone: function () { return arcDone(1); },
     arcDone: arcDone,
-    arcEnd: !!(mission && mission.arc && !MISSIONS.some(function (m, i) {
+    arcEnd: !!(mission && mission.arcEnd),
+    moreToCome: mission && mission.arc && !mission.arcEnd && !MISSIONS.some(function (m, i) {
       return i > MISSIONS.indexOf(mission) && m.arc === mission.arc;
-    })),
+    }) ? 'More of the ' + ARC_NAMES[mission.arc] + ' is coming.' : '',
     nextMission: mission && MISSIONS.indexOf(mission) + 1 < MISSIONS.length ? MISSIONS[MISSIONS.indexOf(mission) + 1].id : '',
     missionEnd: null,
     spawned: [],
