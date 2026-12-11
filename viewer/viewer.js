@@ -867,10 +867,18 @@
     try { return L && typeof L.dailyChallenge === 'function' ? L.dailyChallenge() : null; } catch (e) { return null; }
   }
   // Today's challenge, if that is the match on screen (live or a shared
-  // link with the same spec), else null.
+  // link with the same spec), else null. Settled once per match, when it
+  // starts (Peggy: a challenge begun before midnight and won after it
+  // was no longer today's, so the win was not counted and the streak
+  // broke); the day it is recorded under is the challenge's own date.
+  var chMemo = { rep: null, c: null };
   function challengeMatch() {
+    if (!rep) return null;
+    if (chMemo.rep === rep) return chMemo.c;
     var c = todayChallenge();
-    return c && rep && (rep.meta.map === c.spec || (live && window.RTS_LOCAL.map === c.spec)) ? c : null;
+    c = c && (rep.meta.map === c.spec || (live && window.RTS_LOCAL.map === c.spec)) ? c : null;
+    chMemo = { rep: rep, c: c };
+    return c;
   }
   // Your challenge days (localStorage rts.challenge): { 'YYYY-MM-DD':
   // { tries, won, best (seconds of the fastest win), ai, mod } }, the
@@ -1047,6 +1055,7 @@
   function modChip() {
     if (modChipFor === rep) return;
     modChipFor = rep;
+    challengeMatch();  // settle it now, at the start
     if ($('mod-chip')) $('mod-chip').remove();
     var m = mapMod();
     if (!m) return;
@@ -1325,8 +1334,48 @@
     var g = glide;
     cam.cx = g.x0 + (g.x1 - g.x0) * e;
     cam.cy = g.y0 + (g.y1 - g.y0) * e;
+    if (g.z1 !== undefined) cam.zoom = g.z0 + (g.z1 - g.z0) * e;
     applyCam();
     if (glide === g && g.t >= g.dur) glide = null;
+  }
+  // A new mission flag, framed with your people (Peggy: tutorial 1's
+  // camera went to the next flag and left the Salvagers off screen or
+  // under the objectives box, as the lesson said to box them). Frames
+  // the flag and your units (the selected ones when you have many),
+  // zooming out only, in the part of the map the objectives box and
+  // the chips leave free. Dale's mark glide calls it when it is there.
+  // Returns false when it cannot (no map yet, tilted view).
+  function frameFlag(fx_, fy_) {
+    if (!rep || !rep.frames.length || !canvas.width || !proj.isTop()) return false;
+    var fr = rep.frames[rep.frames.length - 1], S = sub(), pts = [[fx_ + 0.5, fy_ + 0.5]], mine = [];
+    fr.ents.forEach(function (e) {
+      var k = rep.kinds[e.kind];
+      if (e.owner === 1 && k && k.cat === 'u') mine.push(e);
+    });
+    if (mine.length > 16) {
+      var picked = mine.filter(function (e) { return selected.indexOf(e.id) >= 0; });
+      mine = picked.length && picked.length <= 16 ? picked : [];
+    }
+    mine.forEach(function (e) { pts.push([e.x / S, e.y / S]); });
+    var x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    pts.forEach(function (p) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); });
+    var d = view.dpr || 1, cr = canvas.getBoundingClientRect();
+    // Room taken: the objectives box on the left, the chips at the top,
+    // the story lines at the bottom.
+    var left = 0, top = 34, bot = 0, ob = $('story-objectives'), sl = $('story-log');
+    if (sl && !sl.hidden && sl.offsetParent && sl.offsetHeight) bot = Math.min(cr.height / 3, sl.offsetHeight + 14);
+    if (ob && !ob.hidden && ob.offsetParent) {
+      var r = ob.getBoundingClientRect();
+      if (r.width > 0 && r.right - cr.left < cr.width / 2) left = r.right - cr.left + 8;
+    }
+    var aw = canvas.width - left * d, ah = canvas.height - (top + bot) * d;
+    var fit = Math.max(1e-3, Math.min(canvas.width / rep.w, canvas.height / rep.h));
+    var pad = 2.5, t = Math.min(aw / (x1 - x0 + 2 * pad), ah / (y1 - y0 + 2 * pad));
+    var z = Math.max(1, Math.min(cam.zoom, t / fit)), tile = fit * z;
+    var cx = (x0 + x1) / 2 - (left * d / 2) / tile, cy = (y0 + y1) / 2 - ((top - bot) * d / 2) / tile;
+    directorOff();
+    glide = { x0: cam.cx, y0: cam.cy, x1: cx, y1: cy, z0: cam.zoom, z1: z, t: 0, dur: 0.9 };
+    return true;
   }
   // The last alert's place; J or a click on its toast goes there.
   var lastAlert = null;
@@ -5087,13 +5136,17 @@
       '<div class="jr-btns">' + (j.length ? '<button id="jr-clear" class="link">Tear out the pages</button>' : '') +
       '<button id="jr-close">Close</button></div></div>');
     ($('title') || document.body).appendChild(p);
-    $('jr-close').onclick = function () { p.remove(); };
+    // Closing gives focus back to what opened it (Peggy: Esc left it on
+    // the page).
+    var opener = document.activeElement && document.activeElement !== document.body ? document.activeElement : null;
+    var shut = function () { p.remove(); var b = opener && opener.isConnected ? opener : $('title-journal'); if (b) b.focus(); };
+    $('jr-close').onclick = shut;
     if ($('jr-clear')) $('jr-clear').onclick = function () {
       if (!confirm('Clear the journal? This cannot be undone.')) return;
       try { localStorage.removeItem(JOURNAL_KEY); localStorage.removeItem(CH_KEY); } catch (e) { /* */ }
       p.remove(); showJournal();
     };
-    p.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') { ev.stopPropagation(); p.remove(); } });
+    p.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') { ev.stopPropagation(); shut(); } });
     $('jr-close').focus();
   }
   // ------------------------------------------------------------ timeline
@@ -5642,7 +5695,10 @@
       arcLine = mb.arcLine;
     } else {
       btns = (live ? '<button id="ec-again" class="primary">Play again</button>' : '') +
-        (live && canStart ? '<button id="ec-random">New random map</button>' : '');
+        (live && canStart ? '<button id="ec-random">New random map</button>' : '') +
+        // Back to the title, its Journal, challenge card and campaign (Peggy:
+        // only a mission's card had it).
+        (live ? '<button id="ec-title">Back to title</button>' : '');
     }
     var place = !mi && placeName(rep.meta.map);
     var mod = !mi && mapMod(), chNow = !mi && live ? challengeMatch() : null, modLine = '';
@@ -6649,6 +6705,9 @@
     var hasAi = !!(L && L.ai !== undefined && canStart);
     var hasPlayers = !!(L && L.players !== undefined && canStart);
     var aiNow = hasAi ? (+L.ai || 2) : 2, aiPick = aiNow;
+    // After a match has ended (an end card's Back to title), the same
+    // choice starts it again instead of going back to the finished one.
+    var over = !!(rep && rep.end);
     var t = el('div', { id: 'title', role: 'dialog', 'aria-label': 'Salvage Basin' });
     t.innerHTML =
       '<canvas id="title-bg"></canvas>' +
@@ -6720,12 +6779,12 @@
     aiSegs.forEach(function (b) { b.onclick = function () { aiPick = +b.dataset.ai; aiShow(); Sfx.play('ui'); }; });
     aiShow();
     if ($('title-daily')) $('title-daily').onclick = function () {
-      if (curMap === daily.spec && (!hasAi || aiPick === aiNow)) { leaveTitle(true); return; }
+      if (!over && curMap === daily.spec && (!hasAi || aiPick === aiNow)) { leaveTitle(true); return; }
       leaveTitle();
       if (L.startMatch(Object.assign({ kind: 'daily' }, aiOpt())) === false) leaveTitle(true);
     };
     if ($('title-challenge')) $('title-challenge').onclick = function () {
-      if (curMap === chal.spec && (!hasAi || aiPick === aiNow)) { leaveTitle(true); return; }
+      if (!over && curMap === chal.spec && (!hasAi || aiPick === aiNow)) { leaveTitle(true); return; }
       leaveTitle();
       if (L.startMatch(Object.assign({ kind: 'challenge' }, aiOpt())) === false) leaveTitle(true);
     };
@@ -6735,7 +6794,7 @@
         if (L.startMatch(Object.assign({ kind: 'skirmish' }, aiOpt())) === false) leaveTitle(true);
         return;
       }
-      if (curMap && canStart) { leaveTitle(); if (L.startMatch({ kind: 'skirmish' }) === false) leaveTitle(true); return; }
+      if ((curMap || over) && canStart) { leaveTitle(); if (L.startMatch({ kind: 'skirmish' }) === false) leaveTitle(true); return; }
       if (curMap && $('map-button')) {
         leaveTitle(true);
         $('map-button').click();
@@ -6771,7 +6830,7 @@
       tutBlurb();
       $('title-tutorial').onclick = function () {
         var m = tuts[+$('title-mission').value];
-        if (L.mission === m.id) { leaveTitle(true); return; }
+        if (!over && L.mission === m.id) { leaveTitle(true); return; }
         leaveTitle();
         L.startMatch({ kind: 'tutorial', mission: m.id });
       };
@@ -6784,7 +6843,7 @@
       campBlurb();
       $('title-campaign').onclick = function () {
         var m = camp[+$('title-cmission').value];
-        if (L.mission === m.id) { leaveTitle(true); return; }
+        if (!over && L.mission === m.id) { leaveTitle(true); return; }
         leaveTitle();
         L.startMatch({ kind: 'tutorial', mission: m.id });
       };
@@ -7015,8 +7074,18 @@
       setTimeout(function () { card.remove(); }, 400);
       if (go) { post('go'); setLivePaused(false); Sfx.play('ui'); }
     };
+    // Enter or Space presses the focused button (Peggy: on "Back to
+    // title" it started the mission); with focus elsewhere it begins.
+    // Esc means Back to title.
     var onKey = function (ev) {
-      if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); ev.stopPropagation(); close(true); }
+      if (ev.key === 'Enter' || ev.key === ' ') {
+        ev.preventDefault(); ev.stopPropagation();
+        var f = document.activeElement;
+        if (f && f.tagName === 'BUTTON' && card.contains(f)) f.click(); else close(true);
+      } else if (ev.key === 'Escape') {
+        ev.preventDefault(); ev.stopPropagation();
+        $('intro-title').click();
+      }
     };
     document.addEventListener('keydown', onKey, true);
     $('intro-go').onclick = function () { close(true); };
@@ -7204,6 +7273,7 @@
     // Look-and-feel hooks (Boomhauer): move the camera ({ x, y, zoom,
     // tilt, angle } in tiles / radians), the last draw times in ms, and
     // the effect counts.
+    frameFlag: function (x, y) { return frameFlag(x, y); },
     camera: function (o) {
       if (o.tilt !== undefined) setTilt(o.tilt, true);
       if (o.angle !== undefined) { cam.angle = cam.angleTo = o.angle; }
