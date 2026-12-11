@@ -5,6 +5,9 @@
 // it returns is byte for byte what rts_live prints for the same seed and
 // the same input lines at the same ticks.
 //
+//   int rts_start_map(unsigned seed, const char* map)
+//                                      new match on a map file or a
+//                                      random map spec (rts/mapgen.h)
 //   int rts_start(unsigned seed)       new match (default map, data and
 //                                      names; player 1 human, the rest
 //                                      basic AI), paused; 0 = ok
@@ -48,11 +51,15 @@ void endMatch() {
 
 extern "C" {
 
-EMSCRIPTEN_KEEPALIVE int rts_start(unsigned seed) {
+// A new match on a map: a file under maps/ ("maps/tutorial_1.txt") or a
+// random map spec ("random:canyon:42", rts/mapgen.h). Empty or null =
+// the default map. Otherwise as rts_start. 3 = the map did not load.
+EMSCRIPTEN_KEEPALIVE int rts_start_map(unsigned seed, const char* map) {
     endMatch();
     g_out.clear();
     LiveSetup s;
     s.seed = seed;
+    if (map && *map) s.mapPath = map;
     g_rf = std::fopen(kReplayPath, "wb");
     if (!g_rf) return 2;
     auto m = std::make_unique<LiveMatch>();
@@ -61,11 +68,13 @@ EMSCRIPTEN_KEEPALIVE int rts_start(unsigned seed) {
         std::fprintf(stderr, "rts_start: %s\n", err.c_str());
         g_out.clear();
         endMatch();
-        return 1;
+        return map && *map ? 3 : 1;
     }
     g_match = std::move(m);
     return 0;
 }
+
+EMSCRIPTEN_KEEPALIVE int rts_start(unsigned seed) { return rts_start_map(seed, nullptr); }
 
 EMSCRIPTEN_KEEPALIVE void rts_input(const char* line) {
     if (!g_match || !line) return;

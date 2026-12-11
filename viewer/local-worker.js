@@ -1,7 +1,10 @@
 // Web Worker for local play (see local-engine.js): loads the engine
 // (rts.js + rts.wasm, an Emscripten module made by tools/build_wasm.sh;
 // in a stand-in build, rts.js is local-standin.js) and keeps its clock.
-//   in:  { type: 'start', seed, gen }  rts_start(seed); a new match
+//   in:  { type: 'start', seed, gen, map }  a new match: rts_start(seed),
+//                                      or rts_start_map(seed, map) when
+//                                      map is set (a maps/ file or a
+//                                      random map spec)
 //        { type: 'input', line, gen }  rts_input(line): cmd/full/go/pause
 //        { type: 'replay', id }        rts_replay()
 //   out: { type: 'engine', name }      'wasm' or 'standin'
@@ -52,6 +55,7 @@ function wrap(M) {
   if (typeof M.cwrap === 'function') {
     return {
       start: M.cwrap('rts_start', 'number', ['number']),
+      startMap: M._rts_start_map ? M.cwrap('rts_start_map', 'number', ['number', 'string']) : null,
       input: M.cwrap('rts_input', null, ['string']),
       tick: M.cwrap('rts_tick', 'string', []),
       replay: M.cwrap('rts_replay', 'string', [])
@@ -90,8 +94,9 @@ function handle(m) {
   try {
     if (m.type === 'start') {
       gen = m.gen;
-      var rc = api.start(m.seed >>> 0);
-      if (rc !== 0) throw new Error('rts_start(' + m.seed + ') returned ' + rc);
+      var rc = m.map && api.startMap ? api.startMap(m.seed >>> 0, String(m.map))
+        : api.start(m.seed >>> 0);
+      if (rc !== 0) throw new Error('rts_start(' + m.seed + (m.map ? ', ' + m.map : '') + ') returned ' + rc);
       ended = false;
       nextAt = performance.now();
       if (!running) { running = true; loop(); }

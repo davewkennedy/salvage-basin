@@ -36,6 +36,8 @@ for i in $(seq 1 50); do
 done
 timeout 180 node tests/viewer/local_smoke.js $port "$shots"
 rc=$?
+# Game modes: random maps (the Map menu, ?map= links).
+timeout 180 node tests/viewer/modes_smoke.js $port "$shots" || rc=1
 kill $srv
 wait $srv 2> /dev/null
 exit $rc

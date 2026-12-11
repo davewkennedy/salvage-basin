@@ -25,6 +25,50 @@
   } catch (e) { /* no storage */ }
   if (!(seed >= 0 && seed < 4294967296)) seed = Date.now() % 100000;
 
+  // ------------------------------------------------------ map choice
+  // The player's choice (the Map menu) is remembered in localStorage:
+  //   { kind: 'skirmish' | 'random', style: 'any' | 'basin' | 'canyon' |
+  //     'lakes', sym: 'any' | 'rot' | 'mirror' }
+  // A random map's seed is the match seed, so "New match" (seed + 1) is
+  // a new map too, and the map seed the player types is the match seed.
+  // ?map=random:canyon:42[:rot|mirror] (a shared link) plays exactly that
+  // map once; ?map=skirmish plays the hand-made map. The engine gets a
+  // map spec (rts/mapgen.h) or a file under maps/.
+  var MAP_KEY = 'rts.map', STYLES = ['basin', 'canyon', 'lakes'];
+  var STYLE_NAME = { basin: 'open basin', canyon: 'canyon', lakes: 'dry lakes' };
+  var choice = { kind: 'skirmish', style: 'any', sym: 'any' };
+  try {
+    var saved = JSON.parse(localStorage.getItem(MAP_KEY) || 'null');
+    if (saved && (saved.kind === 'random' || saved.kind === 'skirmish')) {
+      choice.kind = saved.kind;
+      if (saved.style === 'any' || STYLES.indexOf(saved.style) >= 0) choice.style = saved.style;
+      if (saved.sym === 'any' || saved.sym === 'rot' || saved.sym === 'mirror') choice.sym = saved.sym;
+    }
+  } catch (e) { /* no storage */ }
+  function specFor(c, s) {
+    if (c.kind !== 'random') return '';
+    var style = c.style === 'any' ? STYLES[s % 3] : c.style;
+    var sym = c.sym === 'any' ? (Math.floor(s / 3) % 2 ? 'mirror' : 'rot') : c.sym;
+    return 'random:' + style + ':' + s + ':' + sym;
+  }
+  var mapSpec = specFor(choice, seed);
+  var urlMap = (/[?&]map=([^&#]*)/.exec(location.search) || [])[1];
+  if (urlMap !== undefined) {
+    urlMap = decodeURIComponent(urlMap);
+    var um = /^random:(basin|canyon|lakes):(\d{1,10})(?::(rot|mirror))?$/.exec(urlMap);
+    if (um && +um[2] < 4294967296) {
+      seed = +um[2];
+      mapSpec = 'random:' + um[1] + ':' + seed + ':' + (um[3] || 'rot');
+    } else if (urlMap === 'skirmish') {
+      mapSpec = '';
+    }
+  }
+  function mapLabel(spec) {
+    var m = /^random:(\w+):(\d+):(\w+)$/.exec(spec || '');
+    if (!m) return 'Skirmish (hand-made map)';
+    return 'Random ' + STYLE_NAME[m[1]] + ' #' + m[2] + (m[3] === 'mirror' ? ', mirrored' : '');
+  }
+
   var worker = null;
   var gen = 0;       // match number in this page; stale output is dropped
   var game = null;   // { header, ended, endLine, paused, started }
@@ -36,6 +80,7 @@
   var api = {
     engine: '',      // 'wasm' or 'standin', once the worker says
     seed: seed,
+    map: mapSpec,    // the map being played ('' = the hand-made map)
     sent: [],        // lines sent to the engine (test hook; last 200)
     events: events,
     post: post,
@@ -48,7 +93,7 @@
     game = { header: null, ended: false, endLine: null, paused: false, started: false };
     buf = '';
     cur = null;
-    worker.postMessage({ type: 'start', seed: seed, gen: gen });
+    worker.postMessage({ type: 'start', seed: seed, gen: gen, map: mapSpec });
   }
 
   function fail(msg) {
@@ -216,6 +261,11 @@
         newMatchReload = true;  // viewer.js reloads next: no leave warning
         seed += 1;
         api.seed = seed;
+        // A shared ?map= link was for one match: New match follows the
+        // player's own choice again.
+        mapSpec = specFor(choice, seed);
+        api.map = mapSpec;
+        dropUrlMap();
         try { sessionStorage.setItem(SEED_KEY, String(seed)); } catch (e) { /* no storage */ }
         clients.forEach(function (c) { c.closed = true; });
         clients = [];
@@ -243,7 +293,7 @@
       var blob = new Blob([text], { type: 'application/octet-stream' });
       var a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
-      a.download = 'salvage-basin-seed-' + seed + '.rtsr';
+      a.download = 'salvage-basin-' + (mapSpec ? mapSpec.replace(/:/g, '-') : 'seed-' + seed) + '.rtsr';
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -279,5 +329,97 @@
     a.textContent = 'Replays';
     a.title = 'Watch sample matches, or open a downloaded replay';
     top.appendChild(a);
+    var mb = document.createElement('button');
+    mb.id = 'map-button';
+    mb.textContent = 'Map: ' + mapLabel(mapSpec);
+    mb.title = 'Choose the map: the hand-made skirmish or a new random map';
+    mb.onclick = openMapMenu;
+    top.appendChild(mb);
   });
+
+  function dropUrlMap() {
+    if (!/[?&]map=/.test(location.search)) return;
+    try {
+      var q = location.search.replace(/([?&])map=[^&#]*&?/, '$1').replace(/[?&]$/, '');
+      history.replaceState(null, '', location.pathname + q + location.hash);
+    } catch (e) { /* old browser: the link keeps its map */ }
+  }
+
+  // The Map menu: a small panel of its own (inline styles, so the
+  // viewer's stylesheet is not touched). Start = a new match on the
+  // chosen map, by the same reload New match does.
+  function openMapMenu() {
+    var old = document.getElementById('map-menu');
+    if (old) { old.remove(); return; }
+    var p = document.createElement('div');
+    p.id = 'map-menu';
+    p.setAttribute('role', 'dialog');
+    p.style.cssText = 'position:fixed;top:48px;right:12px;z-index:50;background:#2a2620;' +
+      'color:#eee;border:1px solid #8a7a5a;border-radius:6px;padding:12px 14px;' +
+      'font:14px sans-serif;width:300px;box-shadow:0 4px 18px rgba(0,0,0,.5)';
+    var opt = function (v, t, cur) {
+      return '<option value="' + v + '"' + (v === cur ? ' selected' : '') + '>' + t + '</option>';
+    };
+    var cur = /^random:(\w+):(\d+):(\w+)$/.exec(mapSpec || '');
+    p.innerHTML =
+      '<div style="font-weight:bold;margin-bottom:8px">Choose a map</div>' +
+      '<label style="display:block;margin:4px 0"><input type="radio" name="mm-kind" value="random"' +
+      (mapSpec || choice.kind === 'random' ? ' checked' : '') + '> Random map: a new one every match</label>' +
+      '<div style="margin:2px 0 8px 22px">' +
+      '<label>Style <select id="mm-style">' + opt('any', 'Any', choice.style) +
+      opt('basin', 'Open basin', choice.style) + opt('canyon', 'Canyon', choice.style) +
+      opt('lakes', 'Dry lakes', choice.style) + '</select></label><br>' +
+      '<label>Layout <select id="mm-sym">' + opt('any', 'Any', choice.sym) +
+      opt('rot', 'Corners (rotated)', choice.sym) + opt('mirror', 'Sides (mirrored)', choice.sym) +
+      '</select></label><br>' +
+      '<label>Map seed <input id="mm-seed" type="text" inputmode="numeric" size="10" value="' +
+      (cur ? cur[2] : seed + 1) + '"></label> <button id="mm-roll" title="A new random seed">Roll</button>' +
+      '<div style="font-size:12px;opacity:.75;margin-top:2px">The same seed and style always make ' +
+      'the same map: share it with a friend.</div></div>' +
+      '<label style="display:block;margin:4px 0"><input type="radio" name="mm-kind" value="skirmish"' +
+      (!mapSpec && choice.kind !== 'random' ? ' checked' : '') + '> Skirmish: the hand-made map</label>' +
+      '<div id="mm-link" style="font-size:12px;margin:8px 0;word-break:break-all;opacity:.85"></div>' +
+      '<div style="text-align:right;margin-top:8px"><button id="mm-cancel">Cancel</button> ' +
+      '<button id="mm-start" style="font-weight:bold">Start match</button></div>';
+    document.body.appendChild(p);
+    var q = function (id) { return document.getElementById(id); };
+    var read = function () {
+      var kind = (p.querySelector('input[name=mm-kind]:checked') || {}).value || 'skirmish';
+      var s = parseInt(q('mm-seed').value, 10);
+      return { kind: kind, style: q('mm-style').value, sym: q('mm-sym').value,
+        seed: s >= 0 && s < 4294967296 ? s : -1 };
+    };
+    var showLink = function () {
+      var c = read();
+      var spec = c.kind === 'random' && c.seed >= 0 ? specFor(c, c.seed) : '';
+      q('mm-link').textContent = c.kind !== 'random' ? '' : spec ?
+        'Map: ' + mapLabel(spec) + '. Link: ' + location.origin + location.pathname + '?map=' + spec :
+        'The map seed is a whole number, 0 to 4294967295.';
+    };
+    p.onchange = showLink;
+    q('mm-seed').oninput = function () {
+      p.querySelector('input[value=random]').checked = true;
+      showLink();
+    };
+    q('mm-roll').onclick = function () {
+      q('mm-seed').value = String(Math.floor(Math.random() * 1000000));
+      p.querySelector('input[value=random]').checked = true;
+      showLink();
+    };
+    q('mm-cancel').onclick = function () { p.remove(); };
+    q('mm-start').onclick = function () {
+      var c = read();
+      if (c.kind === 'random' && c.seed < 0) { showLink(); return; }
+      if (game && game.started && !game.ended && !confirm('Start a new match? This one ends.')) return;
+      choice = { kind: c.kind, style: c.style, sym: c.sym };
+      try {
+        localStorage.setItem(MAP_KEY, JSON.stringify(choice));
+        sessionStorage.setItem(SEED_KEY, String(c.kind === 'random' ? c.seed : seed + 1));
+      } catch (e) { /* no storage: the default map */ }
+      dropUrlMap();
+      newMatchReload = true;
+      location.reload();
+    };
+    showLink();
+  }
 })();

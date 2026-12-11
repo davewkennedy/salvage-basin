@@ -1,0 +1,110 @@
+// Smoke test of the game modes in the static web build: random maps
+// (the Map menu and ?map= links). Run by tools/test_web_smoke.sh after
+// local_smoke.js, on the same server. Needs the real engine (wasm); with
+// the stand-in it only checks that the menu is there.
+//   node tests/viewer/modes_smoke.js [port] [shot dir]
+'use strict';
+const os = require('os');
+const path = require('path');
+const { launch, sleep, checker } = require('./cdp');
+
+const port = +(process.argv[2] || process.env.RTS_WEB_PORT || 8370);
+const shots = process.argv[3] || os.tmpdir();
+const DEVTOOLS = +(process.env.RTS_WEB_DEVTOOLS || 8371);
+const base = 'http://localhost:' + port + '/rts/';
+const check = checker();
+let B;
+const evalJs = (e) => B.eval(e);
+const shot = (name) => B.shot(path.join(shots, name));
+const STATE = `(() => { const s = window.RtsViewer && RtsViewer.state(), r = s && s.rep;
+  if (!r || !r.frames.length) return null;
+  return { map: r.meta.map, w: r.w, h: r.h, tick: r.frames[r.frames.length - 1].tick,
+    spec: RTS_LOCAL.map, seed: RTS_LOCAL.seed, engine: RTS_LOCAL.engine,
+    button: (document.getElementById('map-button') || {}).textContent }; })()`;
+
+async function waitState(fn) {
+  let st = null;
+  for (let i = 0; i < 100; i++) {
+    await sleep(200);
+    st = await evalJs(STATE).catch(() => null);
+    if (st && (!fn || fn(st))) break;
+  }
+  return st;
+}
+
+// Navigate, accepting the leave dialog if a match is running.
+async function go(url) {
+  const nav = B.cdp('Page.navigate', { url });
+  for (let i = 0; i < 6; i++) {
+    await sleep(100);
+    await B.cdp('Page.handleJavaScriptDialog', { accept: true }).catch(() => null);
+  }
+  await nav;
+}
+
+(async () => {
+  try {
+    B = await launch(DEVTOOLS);
+    await go(base + '?map=random:canyon:42');
+    let st = await waitState();
+    const real = st && st.engine === 'wasm';
+    check(!!st, 'the page plays with ?map=random:canyon:42');
+    if (real) {
+      check(st.map === 'random:canyon:42:rot' && st.spec === 'random:canyon:42:rot' && st.seed === 42,
+        'a ?map= link plays that random map (' + st.map + ', seed ' + st.seed + ')');
+      check(st.w === 72 && st.h === 56, 'the random map is 72 x 56 (' + st.w + ' x ' + st.h + ')');
+      check(/Random canyon #42/.test(st.button), 'the Map button names it (' + st.button + ')');
+    }
+    await shot('modes-1-random-link.png');
+
+    // The Map menu: random, dry lakes, mirrored, seed 77.
+    await evalJs(`document.getElementById('map-button').click(); 1`);
+    await sleep(200);
+    const menu = await evalJs(`!!document.getElementById('map-menu')`);
+    check(menu, 'the Map button opens the map menu');
+    await shot('modes-2-map-menu.png');
+    await evalJs(`(() => { window.confirm = () => true;
+      document.querySelector('#map-menu input[value=random]').checked = true;
+      document.getElementById('mm-style').value = 'lakes';
+      document.getElementById('mm-sym').value = 'mirror';
+      const s = document.getElementById('mm-seed'); s.value = '77'; s.dispatchEvent(new Event('input'));
+      return 1; })()`);
+    const link = await evalJs(`document.getElementById('mm-link').textContent`);
+    check(/\?map=random:lakes:77:mirror/.test(link), 'the menu shows a link to the map (' + link + ')');
+    await evalJs(`document.getElementById('mm-start').click(); 1`);
+    await sleep(800);
+    st = await waitState((s) => s.spec !== 'random:canyon:42:rot');
+    if (real) {
+      check(st && st.map === 'random:lakes:77:mirror' && st.seed === 77,
+        'Start match plays the chosen map (' + (st && st.map) + ')');
+      const url = await evalJs('location.search');
+      check(!/map=/.test(url), 'the one-off ?map= is gone from the address (' + url + ')');
+      // New match: the next seed, the same choice.
+      await evalJs(`(() => { window.confirm = () => true;
+        [...document.querySelectorAll('#top button')].find((x) => x.textContent === 'New match').click(); return 1; })()`);
+      await sleep(800);
+      st = await waitState((s) => s.seed === 78);
+      check(st && st.map === 'random:lakes:78:mirror', 'New match: the next random map (' + (st && st.map) + ')');
+      await shot('modes-3-new-random.png');
+      // Back to the hand-made map; the choice is remembered.
+      await evalJs(`document.getElementById('map-button').click(); 1`);
+      await sleep(200);
+      await evalJs(`(() => { window.confirm = () => true;
+        document.querySelector('#map-menu input[value=skirmish]').checked = true;
+        document.getElementById('mm-start').click(); return 1; })()`);
+      await sleep(800);
+      st = await waitState((s) => s.spec === '');
+      check(st && st.map === 'skirmish_01.txt' && st.w === 64, 'Skirmish: the hand-made map again (' + (st && st.map) + ')');
+    }
+  } catch (e) {
+    check(false, e.message);
+  } finally {
+    if (B) {
+      check(B.errors.length === 0, 'no uncaught page errors' + (B.errors.length ? ': ' + B.errors[0] : ''));
+      check(B.consoleErrors.length === 0, 'no console errors' + (B.consoleErrors.length ? ': ' + B.consoleErrors.join(' | ') : ''));
+      await B.close();
+    }
+    console.log(check.fails() ? 'modes smoke: FAIL (' + check.fails() + ')' : 'modes smoke: all passed');
+    process.exit(check.fails() ? 1 : 0);
+  }
+})();
