@@ -9,6 +9,11 @@
 //            [--flags a,b]  match flags for the scenario ("when flag")
 //   rts_live --verify F     re-run a saved live replay from its commands
 //                           and check the final hash (determinism).
+//                           F may be a full replay or commands-only.
+//   rts_live --compact F OUT  write F as a commands-only replay (RTSC 1:
+//                           commands and hash checkpoints, a few KB)
+//   rts_live --expand F OUT re-run F (either kind), check it as --verify
+//                           does, and write the full replay to OUT
 //   rts_live --lockstep ... no clock: stdin is read in order, and each
 //                           line "tick" is one pass of the live loop (a
 //                           sim step unless paused). The output is what
@@ -78,13 +83,19 @@ void writeOut(const std::string& s) {
     std::fflush(stdout);
 }
 
-int verify(const std::string& path, const LiveSetup& s) {
+int verify(const std::string& path, const LiveSetup& s, const std::string& expandTo = "") {
     std::string text, result, warnings;
     if (!readTextFile(path, text)) {
         std::fprintf(stderr, "cannot read %s\n", path.c_str());
         return 1;
     }
-    bool ok = verifyLiveReplay(text, path, s, result, warnings);
+    std::FILE* out = nullptr;
+    if (!expandTo.empty() && !(out = std::fopen(expandTo.c_str(), "wb"))) {
+        std::fprintf(stderr, "cannot write %s\n", expandTo.c_str());
+        return 1;
+    }
+    bool ok = verifyLiveReplay(text, path, s, result, warnings, out);
+    if (out) std::fclose(out);
     std::fputs(warnings.c_str(), stderr);
     if (result.rfind("error: ", 0) == 0) {
         std::fprintf(stderr, "%s\n", result.c_str());
@@ -98,7 +109,8 @@ int verify(const std::string& path, const LiveSetup& s) {
 
 int main(int argc, char** argv) {
     LiveSetup s;
-    std::string outPath = "build/live-last.rtsr", verifyPath;
+    std::string outPath = "build/live-last.rtsr", verifyPath, convertTo;
+    bool compact = false;
     int rate = TICKS_PER_SEC;
     bool lockstep = false;
     for (int i = 1; i < argc; ++i) {
@@ -119,13 +131,33 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(argv[i], "--out")) outPath = next();
         else if (!std::strcmp(argv[i], "--rate")) rate = std::atoi(next());
         else if (!std::strcmp(argv[i], "--verify")) verifyPath = next();
+        else if (!std::strcmp(argv[i], "--compact") || !std::strcmp(argv[i], "--expand")) {
+            compact = !std::strcmp(argv[i], "--compact");
+            verifyPath = next();
+            convertTo = next();
+        }
         else if (!std::strcmp(argv[i], "--lockstep")) lockstep = true;
         else {
             std::fprintf(stderr, "usage: see the comment at the top of tools/rts_live.cpp\n");
             return 2;
         }
     }
-    if (!verifyPath.empty()) return verify(verifyPath, s);
+    if (compact) {
+        std::string text;
+        std::FILE* out = nullptr;
+        if (!readTextFile(verifyPath, text) || !(out = std::fopen(convertTo.c_str(), "wb"))) {
+            std::fprintf(stderr, "cannot read %s or write %s\n", verifyPath.c_str(),
+                         convertTo.c_str());
+            return 1;
+        }
+        std::string c = compactLiveReplay(text);
+        std::fwrite(c.data(), 1, c.size(), out);
+        std::fclose(out);
+        std::printf("%s: %zu bytes -> %s: %zu bytes\n", verifyPath.c_str(), text.size(),
+                    convertTo.c_str(), c.size());
+        return 0;
+    }
+    if (!verifyPath.empty()) return verify(verifyPath, s, convertTo);
     if (s.every < 1) s.every = 1;
     if (rate < 1) rate = 1;
 

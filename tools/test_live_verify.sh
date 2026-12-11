@@ -3,7 +3,8 @@
 # from scripted stdin commands, player 2 the AI), then re-simulates the
 # saved replay from its recorded commands (rts_live --verify) and needs
 # every frame hash to match. Also checks a match cut off by SIGTERM
-# still saves a replay that verifies.
+# still saves a replay that verifies, and that a commands-only copy
+# (--compact) verifies and expands back to the same file.
 #   bash tools/test_live_verify.sh <source dir> <build dir>
 set -o pipefail
 src="$1"
@@ -54,6 +55,21 @@ res=$("$bin/rts_live" --verify "$out3" 2>&1)
 echo "$res" | grep -q 'unknown command type 9' || { echo "no warning for an unknown command type"; fail=1; }
 echo "$res" | grep -q 'skipped=1 ' || { echo "skipped count missing: $res"; fail=1; }
 
-rm -f "$out1" "$out2" "$out3"
+# 4. Commands-only replay (RTSC 1): compact, verify, expand back. The
+# expanded replay is the original byte for byte; a changed command in
+# the compact file is a MISMATCH.
+c1="$bin/test-live-1.rtsc"
+x1="$bin/test-live-1x.rtsr"
+"$bin/rts_live" --compact "$out1" "$c1" > /dev/null || fail=1
+head -1 "$c1" | grep -q '^RTSC 1$' || { echo "compact file has no RTSC header"; fail=1; }
+[ "$(grep -c '^C ' "$c1")" = "$(grep -c '^C ' "$out1")" ] || { echo "compact lost commands"; fail=1; }
+"$bin/rts_live" --verify "$c1" > /dev/null || { echo "compact replay does not verify"; fail=1; }
+"$bin/rts_live" --expand "$c1" "$x1" > /dev/null || { echo "expand failed"; fail=1; }
+cmp -s "$out1" "$x1" || { echo "expanded replay differs from the original"; fail=1; }
+sed -i '0,/^C .* 30 20 /s/ 30 20 / 31 20 /' "$c1"   # the first move, one tile off
+grep -q ' 31 20 ' "$c1" || { echo "test did not edit the compact replay"; fail=1; }
+"$bin/rts_live" --verify "$c1" > /dev/null 2>&1 && { echo "an edited compact replay still verifies"; fail=1; }
+
+rm -f "$out1" "$out2" "$out3" "$c1" "$x1"
 [ $fail = 0 ] && echo "live replay verify: OK" || echo "live replay verify: FAILED"
 exit $fail

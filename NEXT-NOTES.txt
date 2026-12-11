@@ -21,7 +21,7 @@ WHAT'S NEW
    (1) First steps, (2) Water and scrap, (3) Build a camp, (4) Hold the
    line. The web build shows a title banner, an objectives box, the
    last three messages and flags on the map.
-4. Campaign missions 1 and 2.
+4. Campaign missions 1, 2 and 3.
    "The Dry Season": race the Rust Gate clan to the springs of the
    Green Hollow. A scripted dust storm at 1:40, store 600 water while
    raids come every 3 minutes, then raze their HQ. You lose if your HQ
@@ -56,7 +56,11 @@ WHAT'S NEW
    ?map=random:basin:42:rot. The title-screen hooks are
    RTS_LOCAL.startMatch({kind, style, sym, seed, mission, ai}) and
    RTS_LOCAL.tutorials().
-8. Today's map: ?map=daily (or the Map menu radio) is one random map
+8. Commands-only replays: rts_live --compact F OUT writes "RTSC 1":
+   just the commands and hash checkpoints (11.5 MB -> 9.7 KB for a
+   16-minute match). --verify reads it; --expand F OUT re-runs it and
+   writes the full replay back, byte for byte. Live matches only.
+9. Today's map: ?map=daily (or the Map menu radio) is one random map
    for everyone on a UTC day. The seed is the date (20261210), and the
    style and layout turn with the days. RTS_LOCAL.dailyMap() and
    startMatch({kind: 'daily'}) let a title screen offer it.
