@@ -20,6 +20,9 @@ Rev   Date        Author  Description
 0.3   2026-12-10  Dale    Random maps (4a), AI levels (11), scenarios
                           (12) and weather (13); old 12-14 are now
                           14-16.
+0.4   2026-12-11  Dale    Scenario lines for missions 4-6 (12): night,
+                          convoy, leash for "ai none", ford and tide,
+                          "when gathered".
 
 
 APPROVAL (unsigned)
@@ -673,8 +676,34 @@ players ends it with no winner (winner 0), so a lost finale does not
 run on between the computer players. The map is the generated
 random:canyon:11:ffa3 with seats, a head start and the story.
 
+Mission 6 added (2026-12-11), the first of the second arc:
+- "ford <id> <x0> <y0> <x1> <y1> <name>": a tile rectangle whose open
+  tiles (T_OPEN when the World is made) flood. World keeps them per
+  ford (fordTiles_). No building may stand in a ford rectangle, flooded
+  or not (placeProblem says blocked), so a flood never meets a
+  building.
+- "tide <first s> <high s> <low s>": every ford floods at <first>
+  seconds, stays up <high> seconds, drains for <low> seconds, and so
+  on (World::runTide, before the triggers each tick). 20 s before high
+  water player 1 is told. At high water the tiles turn to T_WATER, the
+  grid version goes up (paths and flow fields re-plan), and every unit
+  whose tile is one of them is killed. If any of them were player 1's,
+  a message says how many and where. At low water the tiles are T_OPEN
+  again.
+- "when flooded [!]<ford>": the ford is under water (or dry).
+- "when gathered <p> <res> <cmp> <n>": Player::gathered, what was
+  delivered to a drop-off since the start. Spending does not lower it.
+  It is hashed only when a trigger asks for it (usesGathered_).
+- Hash: fordUp_ and tideNext_, on maps with fords only.
+- Flood story line: "<id> <0|1> <x0> <y0> <x1> <y1> next=<tick>
+  <name>", for every ford at tick 0 and at each change (next = the
+  next tide change, 0 with no tide). It is "flood ..." in the @T block
+  (and in keyframes after tick 0), and "T <tick> flood ..." in the
+  replay file. The web build keeps RTS_LOCAL.fords and fordsVersion;
+  the canvas draws a flooded ford as water.
+
 Missions: maps/tutorial_1..4.txt (tests/test_tutorial.cpp scripts a
-player through each one) and maps/campaign_1..5.txt.
+player through each one) and maps/campaign_1..6.txt.
 
 
 13. WEATHER AND WATER  (SRS-WTH-001..006; src/weather.cpp)

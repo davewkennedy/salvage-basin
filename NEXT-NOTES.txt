@@ -246,6 +246,91 @@ WHAT'S NEW
      whose building is on the flag) for clan-coloured flags.
    - 3-12 Concede says: "Mission failed. Try again, or go back to the
      title for another mission."
+23. The second arc begins: campaign mission 6, "High Water"
+   (maps/campaign_6.txt). The arc plan is below (THE SECOND ARC). The
+   rains came, and the Old Channel is a river again. Two fords cross
+   it, and they flood with a tide: high water first at 4:00 for 75 s,
+   then low water for 150 s, and so on, warned 20 s ahead. Anyone
+   standing in a ford at high water is swept away, and a message says
+   how many. Bring 800 scrap home ("gathered", so spending does not
+   count against it) from the Drowned Market on the far bank before
+   20:00. The Iron Ferry, a new clan of raft folk, guards the market.
+   At high water it lands raiders at the market steps whenever we
+   have anything on its bank. Burning its raft landing (optional)
+   stops the raids. Lose: the season turns at 20:00, or we have no
+   workers and too little water for one. Won mission 5: two Rust Gate
+   Breakers join.
+   Engine: "ford", "tide", "when flooded", "when gathered" (SDD 12).
+   They are hashed only on maps that use them.
+   Hooks: "flood <id> <0|1> x0 y0 x1 y1 next=<tick> <name>" in @T,
+   in keyframes and as "T <tick> flood ..." in the replay file.
+   RTS_LOCAL.fords and fordsVersion. Boomhauer's canvas draws the
+   water (boom-next e8a329a).
+   Arcs: RTS_LOCAL.arcEnd (true in mission 5) and arcDone(n).
+   campaignDone() now means arc 1, missions 1-5. nextMission goes
+   from 5 to 6, and M5's win card closes the Long Well story with a
+   "Begin the next story" button (see JUDGEMENT CALLS).
+   Rates on 20 seeds: the plain plan wins 10/10 in 9:22-9:32 (tests).
+   Bots: hard seat 1/20 (also 1/20 with all carry-overs), normal seat
+   0/20. The bots lose the season: they carry scrap over the fords at
+   any tide and walk into the guards. Judge M6 by the scripts, as with
+   M1 and M4.
+
+THE SECOND ARC: "THE WET SEASON" (missions 6-10)
+------------------------------------------------------------------------------
+Missions 1-5 close the Long Well story: the dry season ends and the well
+runs again. The second arc starts fresh with the opposite problem. The
+rains came and kept coming. The Old Channel, dry for three generations,
+is a river again, and it rises and falls like a tide. The flood has
+opened ruins that were buried for a hundred years, and it has brought
+new people down the river: the Iron Ferry, raft folk who say that
+whatever the water touches is theirs. The arc ends at the Drowned
+Works, an old sluice house upstream. Whoever holds its gates decides
+where the water goes.
+Every mission can be won fresh. Carry-over is a bonus, as in arc 1.
+Each mission has its own mechanic:
+
+6  HIGH WATER (built). The tide. Two fords cross the Old Channel. Every
+   225 s the water rises over them for 75 s, with a warning 20 s
+   ahead, and anyone standing in a ford is swept away. Bring 800 scrap
+   home from the Drowned Market on the far bank before 20:00. The Iron
+   Ferry guards the market and lands raiders by raft at high water
+   whenever we have anything on their bank. The choice is between
+   carrying scrap over the ford (slow, and tied to the tide) and a
+   forward Salvage Yard (quick, but alone at high water). Burning the
+   raft landing (optional) stops the raids.
+   Engine: "ford", "tide", "when flooded", "when gathered".
+7  THE DROWNED FIELDS (next). A rescue. Farm families are stranded on
+   knolls across the flooded lowlands. They are a neutral player, and
+   each group joins us when one of our soldiers reaches it. Then we
+   walk them home. The water rises once over each low field, on a
+   schedule the map shows, so the order of the rescues matters. The
+   Iron Ferry's rafts take a group if they get there first. Win: bring
+   home 12 of 20 people. Lose: fewer than 12 are left to save.
+   Engine: "do convert <from> <to> <x0> <y0> <x1> <y1> [<what>]" (a
+   group changes sides) and "do flood <ford>" / "do drain <ford>"
+   (scripted water with no tide).
+8  THE PUMP HOUSE. A night raid with a fixed band: no hall and no
+   training. Burn the three rafts tied up at the Iron Ferry's island
+   camp and get out. The guards are leashed to their posts. If a guard
+   sees us, a horn calls the camp out, so it plays as stealth by
+   "seen" triggers. Lose: the band falls below three.
+   Engine: nothing new (night, leash, seen, hold).
+9  TURNCOATS. Three camps. The Rust Gate cannot decide between us and
+   the Iron Ferry. Whoever holds the Market Stones at the third of
+   three watches wins the Rust Gate over: their units and buildings
+   join that side. A free-for-all where the prize is an army, not a
+   kill.
+   Engine: "do convert" for a whole player (built for 7), plus a
+   "held by" condition (whose units stand alone in an area).
+10 THE DROWNED WORKS (finale). Push up the Old Channel to the sluice
+   house. The fords follow the tide. Each sluice gate we take and hold
+   drains its stretch of river for good ("do drain"), so the player
+   shapes the river as they go. The Works' old keepers join us once
+   the first gate is ours ("do convert"). Then raze the Iron Ferry's
+   hall. The ending: the basin keeps its water, and the river keeps to
+   its bed.
+   Engine: nothing new beyond 6, 7 and 9.
 
 HOW TO TRY IT
 ------------------------------------------------------------------------------
@@ -268,8 +353,9 @@ HOW TO TRY IT
 
 TESTS
 ------------------------------------------------------------------------------
-113 unit tests (missions 4 and 5 added 7: a scripted win and a rash plan
-for each, the ai-none leash, the new scenario lines, night; the FFA
+116 unit tests (mission 6 added 3: the fords and tide, its plain
+plan and its rash plan; missions 4 and 5 added 7: a scripted win and a
+rash plan for each, the ai-none leash, the new scenario lines, night; the FFA
 fix added 2; playtest 3 added the convoy lines, clan names and the
 mission 5 plain plan), plus
 CTest 8/8 (mapgen_check is new; live verify now
@@ -424,6 +510,25 @@ JUDGEMENT CALLS (David: change any of these)
 - Server-mode play (live_server.js) ignores @T story lines. Only the
   wasm build shows them.
 
+- Mission 5's end card closes the first arc: "the Long Well story is
+  complete", then "Begin the next story" (mission 6). The arcs share
+  one play order, so nextMission still chains 5 to 6, and arcEnd tells
+  the card to read as an ending. The alternative was a separate
+  "second campaign" menu entry, but one list is simpler and a player
+  can start mission 6 fresh.
+- Mission 6 counts scrap gathered, not scrap in store. With "store
+  600" a player who spent scrap on soldiers or a forward yard went
+  backwards, and the forward yard is the point of the mission.
+- Mission 6: the flood kills the units in a ford. It is the harshest
+  rule in the game, so it is warned 20 s ahead in a message, the
+  view's chip counts down, and the tide is fixed (not random), so a
+  player can learn it. The Iron Ferry is held to its bank by a leash,
+  so our hall is never attacked. The pressure is the tide, the raids
+  on our far-bank yard and the 20-minute season.
+- Mission 6 is easy for the scripted plan (9:30 of 20:00), but the
+  script sees everything and never mistimes a crossing. A person
+  should take 12-16 minutes. The lever, if it is too easy: the goal
+  (800) or the raids.
 KNOWN GAPS / NEXT
 ------------------------------------------------------------------------------
 - Won missions are remembered per browser only (localStorage).
@@ -431,9 +536,9 @@ KNOWN GAPS / NEXT
   now fight on with soldiers when the hall and workers are gone, but
   frozen normal still has no mop-up (23 draws in 160 normal mirrors).
 - The unit counter proposal (JUDGEMENT CALLS) waits on David.
-- Missions 6-10 (the SRS asks for ten in the end). Missions 1-5 make a
-  complete arc (the Long Well runs dry, then runs again), so a second
-  arc could start fresh.
+- Missions 7-10 (THE SECOND ARC has the plan). Mission 6 is built.
+- Mission 6 wants a hand-played try (Bill): the tide's timing, the
+  20 s warning and whether 800 scrap by 20:00 is fair for a person.
 - Intro and outro cards for missions 4 and 5: Hank holds the story
   beats for Boomhauer.
 - Bill has played mission 4 and mission 5 (playtest 3). The mission 5

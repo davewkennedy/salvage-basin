@@ -499,6 +499,16 @@ TEST(campaign_carry_over_flags) {  // SRS-CMP-003
     CHECK(v5.mine("melee_a").size() == p5.mine("melee_a").size() + 2);
     CHECK(v5.w.player(1).stock[0] >= p5.w.player(1).stock[0] + 150 &&
           v5.w.player(1).stock[1] >= p5.w.player(1).stock[1] + 150);
+    // The second arc: mission 6 gets two Rust Gate Breakers for winning
+    // 5, mission 7 two riders for winning 6.
+    Bot p6("campaign_6.txt"), v6("campaign_6.txt", {"won_campaign_5"});
+    p6.run(1, [] {});
+    v6.run(1, [] {});
+    CHECK(v6.mine("melee_a").size() == p6.mine("melee_a").size() + 2);
+    Bot p7("campaign_7.txt"), v7("campaign_7.txt", {"won_campaign_6"});
+    p7.run(1, [] {});
+    v7.run(1, [] {});
+    CHECK(v7.mine("fast_a").size() == p7.mine("fast_a").size() + 2);
 }
 
 TEST(campaign_3_springs_hold) {
@@ -543,7 +553,7 @@ TEST(mission_marks_are_reachable) {
     // it (Bill, CHECK 5: flags on the walled-in centre of a 3x3 heap).
     const char* files[] = {"tutorial_1.txt", "tutorial_2.txt", "tutorial_3.txt", "tutorial_4.txt",
                            "campaign_1.txt", "campaign_2.txt", "campaign_3.txt", "campaign_4.txt",
-                           "campaign_5.txt", "campaign_6.txt"};
+                           "campaign_5.txt", "campaign_6.txt", "campaign_7.txt"};
     for (const char* f : files) {
         MapDef m;
         std::string err;
@@ -637,7 +647,7 @@ TEST(mission_endings_have_their_own_words) {
     // (Hank: a quick loss showed the opening briefing.)
     const char* files[] = {"tutorial_1.txt", "tutorial_2.txt", "tutorial_3.txt", "tutorial_4.txt",
                            "campaign_1.txt", "campaign_2.txt", "campaign_3.txt", "campaign_4.txt",
-                           "campaign_5.txt", "campaign_6.txt"};
+                           "campaign_5.txt", "campaign_6.txt", "campaign_7.txt"};
     for (const char* f : files) {
         MapDef m;
         std::string err;
@@ -1283,4 +1293,104 @@ TEST(campaign_6_rash_ends_cleanly) {
         ends += std::string(" ") + (win == 1 ? "won " : "lost ") + mmss(when);
     }
     std::printf("    rash plan in mission 6:%s\n", ends.c_str());
+}
+
+namespace {
+
+// Mission 7 (The Drowned Fields) as a person plays it. The foot
+// soldiers clear the Willow Bottom, the Long Acre and the Mill Meadow in
+// turn; the riders fetch the Reed Field folk, then the Old Mill's, then
+// hold the dyke. Each group fights what comes within 7 tiles. `rash`:
+// everyone rides for the Old Mill first and stays there.
+int playMission7(Bot& b, bool rash, int limitSec, int* when) {
+    struct Stop {
+        int x, y;
+        const char* obj;
+    };
+    // Knolls (the folk stand at the far end of each field).
+    const Stop willow{30, 6, "willow"}, acre{42, 44, "acre"}, meadow{18, 44, "meadow"},
+        reed{52, 6, "reed"}, mill{6, 24, "mill"}, dyke{48, 24, nullptr}, home{66, 22, nullptr};
+    std::vector<Stop> footPlan = {willow, acre, meadow, home};
+    std::vector<Stop> ridePlan = {reed, mill, dyke};
+    if (rash) footPlan = ridePlan = {mill};
+    size_t foot = 0, ride = 0;
+    auto step = [&](std::vector<EntityId> g, const std::vector<Stop>& plan, size_t& at, int sec) {
+        if (g.empty()) return;
+        // An objective settled (saved, lost or failed): on to the next.
+        while (at + 1 < plan.size() && plan[at].obj && b.objective(plan[at].obj) > 0) ++at;
+        Vec2 mid{0, 0};
+        for (auto id : g) {
+            mid.x += b.w.find(id)->pos.x / int32_t(g.size());
+            mid.y += b.w.find(id)->pos.y / int32_t(g.size());
+        }
+        const Entity* near = nullptr;
+        int64_t bd = int64_t(7 * TILE_SUB) * (7 * TILE_SUB);
+        for (auto& e : b.w.entities()) {
+            if (!e.alive || e.owner != 2 || !b.w.data().kinds[e.kind].isUnit()) continue;
+            int64_t d = dist2(e.pos, mid);
+            if (d < bd) bd = d, near = &e;
+        }
+        if (near) b.cmd(CmdType::Attack, g, 0, 0, near->id);
+        else if (sec % 4 == 0) b.cmd(CmdType::Move, g, plan[at].x, plan[at].y);
+    };
+    b.run(limitSec, [&] {
+        const int sec = int(b.w.tick() / TICKS_PER_SEC);
+        std::vector<EntityId> footG, rideG;
+        for (auto id : b.mine("army"))
+            (b.w.find(id)->kind == t::kind("fast_a") && !rash ? rideG : footG).push_back(id);
+        if (std::getenv("RTS_M7_DEBUG") && sec % 30 == 0)
+            std::printf("      %2d:%02d foot %zu@%zu ride %zu@%zu folk ours %zu\n", sec / 60, sec % 60,
+                        footG.size(), foot, rideG.size(), ride, b.mine("worker").size());
+        if (sec % 2) return;
+        step(footG, footPlan, foot, sec);
+        step(rideG, ridePlan, ride, sec);
+    });
+    if (when) *when = int(b.w.tick() / TICKS_PER_SEC);
+    return b.w.winner();
+}
+
+}  // namespace
+
+TEST(campaign_7_winnable) {
+    // The plain plan brings 12 or more home on five seeds, fresh and
+    // with mission 6 won (two more riders).
+    std::string out;
+    for (int carry = 0; carry <= 1; ++carry)
+        for (uint64_t seed = 1; seed <= 5; ++seed) {
+            std::vector<std::string> flags;
+            if (carry) flags = {"won_campaign_6"};
+            Bot b("campaign_7.txt", flags, seed);
+            int when = 0;
+            int win = playMission7(b, false, 15 * 60, &when);
+            std::string last = b.said.empty() ? "" : b.said.back();
+            CHECK_MSG(win == 1 && b.objective("home") == 1,
+                      "carry " + std::to_string(carry) + " seed " + std::to_string(seed) + ": winner " +
+                          std::to_string(win) + " at " + mmss(when) + ", last: " + last);
+            if (std::getenv("RTS_M7_DEBUG") && seed == 1 && !carry)
+                for (auto& m : b.said) std::printf("      | %s\n", m.c_str());
+            int saved = 0;
+            for (const char* o : {"reed", "acre", "willow", "meadow", "mill"}) saved += b.objective(o) == 1;
+            out += std::string(carry ? " c" : " ") + (win == 1 ? "won " : "lost ") + mmss(when) + "/" +
+                   std::to_string(saved);
+        }
+    std::printf("    plain plan in mission 7 (c = mission 6 won; time/groups saved):%s\n", out.c_str());
+}
+
+TEST(campaign_7_rash_ends_cleanly) {
+    // Everyone rides for the farthest group first and waits there. It
+    // must end in a win or a loss that says why, by the last dyke.
+    std::string ends;
+    for (uint64_t seed = 1; seed <= 5; ++seed) {
+        Bot b("campaign_7.txt", {}, seed);
+        int when = 0;
+        int win = playMission7(b, true, 16 * 60, &when);
+        std::string last = b.said.empty() ? "" : b.said.back();
+        CHECK_MSG(win == 1 || (win <= 2 && win != 1 && (last.find("Too few of the field folk") != std::string::npos ||
+                                            last.find("last dyke") != std::string::npos ||
+                                            last.find("No one is left") != std::string::npos)),
+                  "seed " + std::to_string(seed) + ": winner " + std::to_string(win) + " at " + mmss(when) +
+                      ", last: " + last);
+        ends += std::string(" ") + (win == 1 ? "won " : "lost ") + mmss(when);
+    }
+    std::printf("    rash plan in mission 7:%s\n", ends.c_str());
 }

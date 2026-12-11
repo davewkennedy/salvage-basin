@@ -1,0 +1,376 @@
+map 1
+// Campaign mission 7: The Drowned Fields. Families are stranded on
+// knolls across the flooded lowlands (player 3, no computer player);
+// each group joins us when a soldier reaches it, and walks home to
+// the Ridge. The low fields drain and flood again, each in its turn.
+// Made by a one-off script;
+// the file is the source now.
+size 80 50
+rows
+################################################################################
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+#~~~~~~~~~~~~~~~~~~~~~~~~~~........~~~~~~~~~~~~~~........~~~~~~~~~~~~~~~~~~~~~~#
+#~~~~~~~~~~~~~~~~~~~~~~~~~~........~~~~~~~~~~~~~~........~~~~~~~~~~~~~~~~~~~~~~#
+#~~~~~~~~~~~~~~~~~~~~~~~~~~........~~~~~~~~~~~~~~........~~~~~~~~~~~~~~~~~~~~~~#
+#~~~~~~~~~~~~~~~~~~~~~~~~~~........~~~~~~~~~~~~~~........~~~~~~~~~~~~~~~~~~~~~~#
+#~~~~~~~~~~~~~~~~~~~~~~~~~~........~~~~~~~~~~~~~~........~~~~~~~~~~~~~~~~~~~~~~#
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~......~~~~~~~~~~~~~~~~......~~~~~~~~~~~~~~~~~~~~~~~#
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~......~~~~~~~~~~~~~~~~......~~~~~~~~~~~~~~~~~~~~~~~#
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~......~~~~~~~~~~~~~~~~......~~~~~~~~~~~~~~~~~~~~~~~#
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~......~~~~~~~~~~~~~~~~......~~~~..................~#
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~......~~~~~~~~~~~~~~~~......~~~~..................~#
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~......~~~~~~~~~~~~~~~~......~~~~..........####....~#
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~......~~~~~~~~~~~~~~~~......~~~~..........####....~#
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~......~~~~~~~~~~~~~~~~......~~~~..........####....~#
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~......~~~~~~~~~~~~~~~~......~~~~..................~#
+#~##.......~~~~~~~~~~~~~~~~~......~~~~~~~~~~~~~~~~......~~~~..................~#
+#~##.......~~~~~~~~~~~~~~~~~......~~~~~~~~~~~~~~~~......~~~~..................~#
+#~##.......~~~~~~~~~~~~~~~~~......~~~~~~~~~~~~~~~~......~~~~..................~#
+#~.........~~~~~~~~~~~~~~~~~......~~~~~~~~~~~~~~~~......~~~~..................~#
+#~.........~~~~~~~~~~~~~~~~~......~~~~~~~~~~~~~~~~......~~~~...............###~#
+#~.........................................................................###~#
+#~.........................................................................###~#
+#~.........................................................................###~#
+#~.........................................................................###~#
+#~.........~~~~~......~~~~~~~~~~~~~~~~~~......~~~~~~~~~~~~~~...............###~#
+#~.........~~~~~......~~~~~~~~~~~~~~~~~~......~~~~~~~~~~~~~~..................~#
+#~##.......~~~~~......~~~~~~~~~~~~~~~~~~......~~~~~~~~~~~~~~..................~#
+#~##.......~~~~~......~~~~~~~~~~~~~~~~~~......~~~~~~~~~~~~~~..................~#
+#~##.......~~~~~......~~~~~~~~~~~~~~~~~~......~~~~~~~~~~~~~~......####........~#
+#~~~~~~~~~~~~~~~......~~~~~~~~~~~~~~~~~~......~~~~~~~~~~~~~~......####........~#
+#~~~~~~~~~~~~~~~......~~~~~~~~~~~~~~~~~~......~~~~~~~~~~~~~~......####........~#
+#~~~~~~~~~~~~~~~......~~~~~~~~~~~~~~~~~~......~~~~~~~~~~~~~~......####........~#
+#~~~~~~~~~~~~~~~......~~~~~~~~~~~~~~~~~~......~~~~~~~~~~~~~~..................~#
+#~~~~~~~~~~~~~~~......~~~~~~~~~~~~~~~~~~......~~~~~~~~~~~~~~..................~#
+#~~~~~~~~~~~~~~~......~~~~~~~~~~~~~~~~~~......~~~~~~~~~~~~~~..................~#
+#~~~~~~~~~~~~~~~......~~~~~~~~~~~~~~~~~~......~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+#~~~~~~~~~~~~~~~......~~~~~~~~~~~~~~~~~~......~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+#~~~~~~~~~~~~~~~......~~~~~~~~~~~~~~~~~~......~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+#~~~~~~~~~~~~~~........~~~~~~~~~~~~~~~~........~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+#~~~~~~~~~~~~~~........~~~~~~~~~~~~~~~~........~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+#~~~~~~~~~~~~~~........~~~~~~~~~~~~~~~~........~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+#~~~~~~~~~~~~~~........~~~~~~~~~~~~~~~~........~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+#~~~~~~~~~~~~~~........~~~~~~~~~~~~~~~~........~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+#~~~~~~~~~~~~~~........~~~~~~~~~~~~~~~~........~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+################################################################################
+end
+entity melee_a 1 64 22
+entity melee_a 1 64 24
+entity melee_a 1 64 26
+entity melee_a 1 65 23
+entity ranged_a 1 66 22
+entity ranged_a 1 66 24
+entity ranged_a 1 66 26
+entity ranged_a 1 67 25
+entity fast_a 1 62 23
+entity fast_a 1 62 25
+entity fast_a 1 61 24
+entity worker 3 52 5
+entity worker 3 53 5
+entity worker 3 52 6
+entity worker 3 53 6
+entity worker 3 42 43
+entity worker 3 43 43
+entity worker 3 42 44
+entity worker 3 43 44
+entity worker 3 30 5
+entity worker 3 31 5
+entity worker 3 30 6
+entity worker 3 31 6
+entity worker 3 18 43
+entity worker 3 19 43
+entity worker 3 18 44
+entity worker 3 19 44
+entity worker 3 5 24
+entity worker 3 6 24
+entity worker 3 5 25
+entity worker 3 6 25
+entity melee_a 2 44 24
+entity melee_a 2 44 25
+entity melee_a 2 24 24
+entity melee_a 2 24 25
+entity melee_a 2 25 24
+entity ranged_a 2 26 25
+player 1 stock 0 0 0 0
+player 2 stock 0 0 0 0 ai none
+player 3 stock 0 0 0 0 ai none
+player 2 name Iron Ferry
+player 3 name Field folk
+
+title Mission 7: The Drowned Fields
+victory none
+// The low fields: under water at the start except the Reed Field; each
+// drains for a while, then floods again (triggers below).
+ford reed 50 9 55 22 the Reed Field
+ford acre 40 27 45 40 the Long Acre
+ford willow 28 9 33 22 the Willow Bottom
+ford meadow 16 27 21 40 the Mill Meadow
+
+trigger intro
+do message The weir held, but the rain did not stop. In the night the Old Channel broke its banks and ran over the lowland farms.
+do message Twenty of the field folk are stranded on knolls above the water, and the water is still rising. The Iron Ferry's rafts are out too, taking whoever they find.
+do message We have no boats, only the dyke road and the fields that are still above water. Send riders and soldiers. When a soldier reaches a group, they follow us home.
+do objective home Bring 14 of the 20 field folk home to the Ridge before the last dyke goes under {until 780}
+do objective reed The Reed Field folk (the field floods {until 270})
+do objective willow The Willow Bottom folk (the field drains at 3:00, floods again {until 420})
+do objective acre The Long Acre folk (the field drains at 4:30, floods again {until 510})
+do objective meadow The Mill Meadow folk (the field drains at 6:30, floods again {until 630})
+do objective mill The Old Mill folk, at the end of the dyke
+do mark ridge 64 18 The Ridge
+do mark reed 52 5 Reed Field folk
+do mark acre 42 43 Long Acre folk
+do mark willow 30 5 Willow Bottom folk
+do mark meadow 18 43 Mill Meadow folk
+do mark mill 5 24 Old Mill folk
+
+trigger underwater
+do flood willow
+do flood acre
+do flood meadow
+
+trigger drainwillow
+when time >= 180
+do drain willow
+do message The water falls off the Willow Bottom: the way to its knoll is open until 7:00.
+
+trigger drainacre
+when time >= 270
+do drain acre
+do message The water falls off the Long Acre: the way to its knoll is open until 8:30.
+
+trigger drainmeadow
+when time >= 390
+do drain meadow
+do message The water falls off the Mill Meadow: the way to its knoll is open until 10:30.
+
+trigger weircrew
+when flag won_campaign_6
+do message The weir crews from the High Water lend us two {fast_a}s.
+do spawn fast_a 1 61 22 2
+
+trigger tip
+when time >= 15
+do message Tip: a flooded field drains for a few minutes, then floods again, and anyone standing in it is swept away. The objectives say when. Split the riders, and keep a guard on the dyke for the walk home.
+
+// Rescues: a soldier of ours on a knoll, and its folk join us and walk
+// home to the Ridge.
+trigger savereed
+when area 1 army 49 4 56 8 >= 1
+when area 3 worker 49 4 56 8 >= 1
+do convert 3 1 49 4 56 8 worker
+do complete reed
+do unmark reed
+do message The Reed Field folk are with us. They walk home to the Ridge: keep them safe on the way.
+do send 1 66 20 worker
+
+trigger saveacre
+when area 1 army 39 41 46 46 >= 1
+when area 3 worker 39 41 46 46 >= 1
+do convert 3 1 39 41 46 46 worker
+do complete acre
+do unmark acre
+do message The Long Acre folk are with us. They walk home to the Ridge: keep them safe on the way.
+do send 1 66 20 worker
+
+trigger savewillow
+when area 1 army 27 4 34 8 >= 1
+when area 3 worker 27 4 34 8 >= 1
+do convert 3 1 27 4 34 8 worker
+do complete willow
+do unmark willow
+do message The Willow Bottom folk are with us. They walk home to the Ridge: keep them safe on the way.
+do send 1 66 20 worker
+
+trigger savemeadow
+when area 1 army 15 41 22 46 >= 1
+when area 3 worker 15 41 22 46 >= 1
+do convert 3 1 15 41 22 46 worker
+do complete meadow
+do unmark meadow
+do message The Mill Meadow folk are with us. They walk home to the Ridge: keep them safe on the way.
+do send 1 66 20 worker
+
+trigger savemill
+when area 1 army 2 18 10 31 >= 1
+when area 3 worker 2 18 10 31 >= 1
+do convert 3 1 2 18 10 31 worker
+do complete mill
+do unmark mill
+do message The Old Mill folk are with us. It is a long walk home along the dyke: keep them safe.
+do send 1 66 20 worker
+
+// The water rises: a warning 30 s ahead, then the field floods. Folk
+// still on its knoll are cut off, and the Iron Ferry's rafts take them.
+trigger warnreed
+when time >= 240
+do message The water is rising over the Reed Field: 30 s until it floods. Get off it!
+
+trigger floodreed
+when time >= 270
+do flood reed
+do message The Reed Field is under water.
+
+trigger lostreed
+when fired floodreed
+when area 3 worker 49 4 56 8 >= 1
+do convert 3 2 49 4 56 8 worker
+do fail reed
+do unmark reed
+do message The Reed Field folk are cut off. Iron Ferry rafts take them away.
+
+trigger warnacre
+when time >= 480
+do message The water is rising over the Long Acre: 30 s until it floods. Get off it!
+
+trigger floodacre
+when time >= 510
+do flood acre
+do message The Long Acre is under water.
+
+trigger lostacre
+when fired floodacre
+when area 3 worker 39 41 46 46 >= 1
+do convert 3 2 39 41 46 46 worker
+do fail acre
+do unmark acre
+do message The Long Acre folk are cut off. Iron Ferry rafts take them away.
+
+trigger warnwillow
+when time >= 390
+do message The water is rising over the Willow Bottom: 30 s until it floods. Get off it!
+
+trigger floodwillow
+when time >= 420
+do flood willow
+do message The Willow Bottom is under water.
+
+trigger lostwillow
+when fired floodwillow
+when area 3 worker 27 4 34 8 >= 1
+do convert 3 2 27 4 34 8 worker
+do fail willow
+do unmark willow
+do message The Willow Bottom folk are cut off. Iron Ferry rafts take them away.
+
+trigger warnmeadow
+when time >= 600
+do message The water is rising over the Mill Meadow: 30 s until it floods. Get off it!
+
+trigger floodmeadow
+when time >= 630
+do flood meadow
+do message The Mill Meadow is under water.
+
+trigger lostmeadow
+when fired floodmeadow
+when area 3 worker 15 41 22 46 >= 1
+do convert 3 2 15 41 22 46 worker
+do fail meadow
+do unmark meadow
+do message The Mill Meadow folk are cut off. Iron Ferry rafts take them away.
+
+// Folk killed before we reach them.
+trigger deadwillow
+when fired !savewillow
+when fired !lostwillow
+when area 3 worker 27 4 34 8 == 0
+do fail willow
+do unmark willow
+do message The Willow Bottom folk are gone. The rafts got there first.
+
+trigger deadacre
+when fired !saveacre
+when fired !lostacre
+when area 3 worker 39 41 46 46 == 0
+do fail acre
+do unmark acre
+do message The Long Acre folk are gone. The rafts got there first.
+
+trigger deadmeadow
+when fired !savemeadow
+when fired !lostmeadow
+when area 3 worker 15 41 22 46 == 0
+do fail meadow
+do unmark meadow
+do message The Mill Meadow folk are gone. The rafts got there first.
+
+trigger deadmill
+when fired !savemill
+when area 3 worker 2 18 10 31 == 0
+do fail mill
+do unmark mill
+do message The Old Mill folk are gone. The rafts got there first.
+
+// Iron Ferry rafts, each told 25 s ahead. They land by a knoll (or on
+// the dyke) and take on whoever they see.
+trigger seeraft1
+when time >= 125
+do message Rafts on the water, making for the Old Mill!
+
+trigger raft1
+when time >= 150
+do spawn melee_a 2 9 21 3
+
+trigger seeraft2
+when time >= 195
+do message Rafts making for the Willow Bottom knoll!
+
+trigger raft2
+when time >= 220
+do spawn melee_a 2 30 10 3
+
+trigger seeraft3
+when time >= 285
+do message Rafts making for the Long Acre knoll!
+
+trigger raft3
+when time >= 310
+do spawn melee_a 2 42 39 2
+do spawn ranged_a 2 43 39 1
+
+trigger seeraft4
+when time >= 395
+do message Rafts are landing on the dyke road itself, by the Long Acre!
+
+trigger raft4
+when time >= 420
+do spawn melee_a 2 36 24 3
+do spawn ranged_a 2 36 25 1
+
+trigger seeraft5
+when time >= 425
+do message Rafts making for the Mill Meadow knoll!
+
+trigger raft5
+when time >= 450
+do spawn melee_a 2 18 39 3
+do spawn fast_a 2 19 39 1
+
+trigger won
+when area 1 worker 59 11 78 38 >= 14
+do complete home
+do message Fourteen of the field folk sleep dry on the Ridge tonight. The Iron Ferry took the lowlands, but not our people. When the water goes down, we will want our fields back.
+do win 1
+
+trigger toofew hold 3
+when units 3 worker == 0
+when units 1 worker < 14
+do fail home
+do message Too few of the field folk are left to bring home. The lowland farms are lost, and the Iron Ferry keeps the people it took.
+do lose 1
+
+trigger nobody hold 5
+when units 1 army == 0
+do fail home
+do message No one is left to fetch the field folk. The water and the Iron Ferry take the lowlands.
+do lose 1
+
+trigger lastdyke
+when time >= 780
+do fail home
+do message The last dyke goes under. Whoever is not on the Ridge now is lost to the water.
+do lose 1
