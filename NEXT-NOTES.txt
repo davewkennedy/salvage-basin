@@ -4,6 +4,125 @@ Engine, data, maps, tools and the web-build glue (local-engine.js,
 local-worker.js). Boomhauer's notes on the viewer are in BOOM-NOTES.txt.
 Nothing here is deployed; Hank merges into `next`.
 
+DECISION FOR DAVID: THE FAIRNESS BRANCH (dale-fair, not merged)
+------------------------------------------------------------------------------
+The question. In free-for-all, the bottom-left corner won 16 of 32
+decided matches (5-6 for each other corner). Mirrored starts stopped
+being mirror images after about 3 minutes, even in 2-player. dale-fair
+fixes the engine cause. It is ready to merge, but merging changes every
+replay hash, so it is your call. Hank merges only on your go.
+
+Cause. It is not one bug. Many small tie-breaks each favoured one
+direction or the lower entity ID. Each gave a 1-sub-unit or 1-tick
+difference, and the fighting grew that into a different game. I found
+them with build/mirror_check, which reports the first tick and the
+units where the mirrored states differ (--watch A,B --from T traces a
+pair through each step of a tick). In the order found:
+ 1. A* broke its last tie by tile index (up/left first).
+ 2. Flow steering tried directions in a fixed order.
+ 3. Two units on the same point were pushed apart by a direction
+    picked from their IDs.
+ 4. Which tile a point on a tile edge is in flips under a mirror. The
+    wall clamp also allowed x*256 but not x*256+256.
+ 5. A head-on swerve always went "right", and a mirror turns right
+    into left.
+ 6. Units moved one at a time in ID order, so a lower ID saw the old
+    positions and a higher ID saw the new ones.
+ 7. The line-of-sight walk added +1 on negative crossings. This was the
+    biggest steering cause.
+ 8. Hit rolls came from one shared random stream, drawn in ID order.
+ 9. Idle units chose between equally near targets by ID.
+10. Wall pushes were applied one wall at a time in row order.
+11. Sight circles of 2x2 and 4x4 buildings were centred half a tile
+    down and right.
+12. Trained units appeared on the first tied ring tile clockwise from
+    the top left.
+13. Formation slots were laid out from the top left.
+14. One A* budget was shared: when it ran out, the lower-ID player got
+    its routes a tick earlier.
+15. A foundation placed by player 1 in a tick could turn player 2's
+    move goal into a blocked tile in that same tick.
+16. The AI rounded a building's centre (a tile corner) down and right
+    when choosing what to attack and where to build.
+
+Fix. Each player gets a "frame" at creation: which way its start faces
+(sx, sy = +/-1, from its starting entities against the map centre).
+Every tie above is now broken in the frame of the player it belongs
+to, so image players make image choices. Also:
+- no unit rests on a tile edge;
+- the edge rules treat both directions alike;
+- units move in two phases (all decide, then all move);
+- hit rolls are a hash of the seed, the tick and the positions;
+- each player has its own A* budget;
+- builds apply after every player's other commands;
+- sight circles sit on the true centre.
+See SDD section 15, "Mirror symmetry", and the proposed SRS-SIM-009.
+
+The numbers, dale-next vs dale-fair, measured the same way. AI-vs-AI;
+the AIs keep their own dice, so a fair match is still a dice game.
+
+  Mirror drift: first tick the two sides stop being images (cap 20
+  min). 8 seeds x 3 map styles = 24 maps per pairing.
+                   dale-next              dale-fair
+                   median  full 20 min    median   full 20 min
+  2p rotated       225 s    0 of 24       20 min   20 of 24
+  2p mirrored      198 s    0 of 24       20 min   23 of 24
+  FFA 1 vs 2       198 s    0 of 24       20 min   18 of 24
+  FFA 3 vs 4       201 s    0 of 24       20 min   18 of 24
+  FFA 1 vs 3       189 s    0 of 24       20 min   21 of 24
+  FFA 1 vs 4       186 s    0 of 24       20 min   20 of 24
+  The maps that still drift do so after 7-13 minutes. I stopped
+  chasing there.
+
+  FFA corner tally: tools/ffa_fair.sh 8 60 2, 96 matches, 4 normal
+  AIs, seats rotated.
+                   decided   corners 1/2/3/4   players 1/2/3/4
+  dale-next        32        5 / 6 / 5 / 16    6 / 10 / 9 / 7
+  dale-fair        26        8 / 4 / 9 / 5     9 / 3 / 4 / 10
+  Corner 4's edge is gone. What is left is within chance for 26 games
+  (6.5 each would be exactly even). More matches end with no winner
+  (70 vs 64).
+
+  2-player side bias: 12 seeds x 3 styles, each played as generated
+  and with sides swapped, 45 min, normal vs normal. 72 matches per
+  layout.
+                   side A / B   player 1 / 2   no winner
+  rot  dale-next   23 / 21      13 / 31        28
+  rot  dale-fair   25 / 21      23 / 23        26
+  mirr dale-next   20 / 29      22 / 27        23
+  mirr dale-fair   27 / 29      34 / 22        16
+  On rotated maps, player 2's 13-31 edge is gone. On mirror maps the
+  sides are even. Player 1 got 34-22, which is within chance (about 1
+  in 7) and goes with the AIs' dice, not the map. Worth watching.
+
+  Speed: 300-unit perf tests are unchanged. Flow is 4326 vs 4432
+  ticks/s and A* is 2151 vs 2118 (medians of 3). A full 30-minute
+  4-player AI match takes about 15% longer, 3.23 s vs 3.70 s headless.
+  That is still about 9700 ticks/s, against the 20 a game needs.
+
+What it costs:
+- Every state hash changes from tick 1. These no longer re-run to the
+  same result, so "Verify" fails on them:
+  - replays saved from the current site (.rtsc downloads);
+  - live replays.
+- The two sample replays (viewer/replays/seed-1 and seed-4) are frame
+  recordings. They still play, but they show the old engine's game.
+  Regenerate them with tools/make_replay.sh 1 and 4 when merging.
+- Unchanged: random maps (every seed and today's map make the same
+  map), mission scripts, data and the save format.
+- Tests: the old campaign_2_winnable seed (7) now loses. Over 12
+  seeds both branches win about the same (2 vs 3 of 12), so it uses
+  seed 1 now. campaign_1_winnable was a lucky seed on both branches:
+  the hard AI wins mission 1 with 4 of 40 seeds on dale-next and 0 of
+  40 on dale-fair. It is replaced by a scripted-bot test that wins
+  mission 1 on both branches (see TESTS).
+
+My view: merge it. Fair starts are the point of random maps, and this
+is a measurable fix, not a tweak. Its cost is the old replays. The site is
+live, so a .rtsc a visitor downloaded would stop re-running. Nothing
+stores those on our side. Keeping a copy of the old engine just for
+old replays is possible, but I would not do it for so few files.
+
 WHAT'S NEW
 ------------------------------------------------------------------------------
 1. Random maps.
@@ -148,9 +267,8 @@ JUDGEMENT CALLS (David: change any of these)
   others. Economies are even at 5 minutes; the edge comes in the
   fighting. mirror_check shows mirrored starts drift apart at sub-tile
   level within minutes on 2-player maps too, so it is engine-wide
-  tie-break noise that this layout amplifies. Fixing it would change
-  every hash; the human always plays corner 1, which is not the
-  favoured one. Left as is, measured, for David.
+  tie-break noise that this layout amplifies. Fixed on dale-fair; see
+  DECISION FOR DAVID at the top.
 - The end card's mission text is the closing line of the trigger that
   ended it, if said within 2 ticks of the end; else a plain line.
 - Easy may be too easy and hard isn't brutal. No level cleans up the
