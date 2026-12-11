@@ -182,6 +182,69 @@ WHAT'S NEW
    Tests: scenario_convoy_halt_go_seen_dawn. campaign_4_winnable now
    goes for the ledge only once told of it and wins on all 5 seeds.
    The rash plan checks that a horn fails the lookouts objective.
+21. Balance pass (Dale, 12-11). Normal is unchanged (hash
+   a3477cae2c731791); only easy and hard changed. tools/ai_levels.sh,
+   20 seeds x 4 maps x 2 sides = 160 matches a pair, 45 min each.
+   Wins are row level first; "none" is no winner.
+     pair     before (dale-next)     after
+     1 v 1    57-87,  16 none        91-69,   0 none (14.7 min)
+     1 v 2    85-55,  20 none        21-134,  5 none (19.7 min)
+     1 v 3    49-91,  20 none         3-156,  1 none (16.4 min)
+     2 v 2    51-86,  23 none        unchanged
+     2 v 3    52-101,  7 none        25-128,  7 none (18.9 min)
+     3 v 3    72-79,   9 none        75-77,   8 none (22.7 min)
+   Easy used to beat normal 85-55. Now each level beats the one below
+   it clearly, and easy and hard mirrors are decisive. Normal v normal
+   keeps its 23 draws because normal is frozen.
+   - Easy: thinks every 2 s, 6 workers, attacks at 3 soldiers from
+     minute 6, an army of at most 6, one in a training queue.
+   - Easy and hard: a side with no hall and no workers fights on with
+     its soldiers from where they stand (no hunt), and a side that
+     cannot grow sends everyone (last stand). Both end matches that
+     used to stall.
+   - Hard: remembers the biggest enemy army it saw and forgets one
+     every 15 s. It trains by counter x what it can afford. For the
+     first 12 minutes it pulls soldiers home to fight raiders within
+     14 tiles of a building (see JUDGEMENT CALLS).
+   Mission curve (tools/mission_rates.sh, 100 seeds, after every
+   change):
+     mission       hard seat         normal seat       scripted plan
+                   before   after    before   after    (tests, 5 seeds)
+     1             45%      34%      15%      38%      5/5 plain plan
+     2             54%     100%      76%      76%
+     3             54%      94%      45%      45%
+     4             93%       0%*     93%       0%*     5/5 escort
+     5 fresh       71%      97%      59%      92%
+     5 carry-over    -     100%        -      99%      4/5 plain (was 0/5)
+   "Before" is the 12-10 build and maps. "After" is commit 79d97cc.
+   M1 draws: hard 40 then 29, normal 79 then 60 (bots never store the
+   water, so the raids go on). M1's hard-seat drop is the bots: the
+   map only gained a name. M1 did not get harder for a person: the
+   plain plan still wins 5/5, now in 14:55-15:52 (15-17 min before),
+   and the rash plan still wins 4/5. *M4: the bot puts the bearers to work,
+   so they never travel; judge M4 by the escort plan. Normal-seat M2
+   and M3 match exactly, because normal is frozen. The hard-seat gains
+   there come from the hard AI changes.
+   Unit counters (tools/counter_sweep): see JUDGEMENT CALLS. There is a
+   proposal for data/kinds.txt but no change, because it would change
+   every hash.
+22. Bill's playtest 3, the rest (from Hank):
+   - 3-4 Mission 5 for a plain human plan. Two starting lean-tos (13
+     people had room for 5). A feud: at the start the Ash Wind sees
+     the Rust Gate's camp for 20 s and rides there first, so it no
+     longer burns our hall while our army is out. A message says so.
+     Raid warnings at home every 60 s while 2+ enemy soldiers are
+     near. New test campaign_5_plain_plan (build up, then send the
+     whole army, nobody home, all carry-overs): 0/5 wins before, 4/5
+     now (15-25 min). The rash plan still loses 5/5 (11-17 min).
+   - 3-7 Clan names. A map line "player 2 name Ash Wind", a replay
+     header line "pname 2 Ash Wind", and RTS_LOCAL.playerNames
+     {2:'Ash Wind', 3:'Rust Gate'} live. Not hashed. M1 and M3 name
+     the Rust Gate, M4 the Ash Wind, M5 both; M2's rivals are just
+     "Raiders". RTS_LOCAL.marks entries carry an owner (the player
+     whose building is on the flag) for clan-coloured flags.
+   - 3-12 Concede says: "Mission failed. Try again, or go back to the
+     title for another mission."
 
 HOW TO TRY IT
 ------------------------------------------------------------------------------
@@ -195,12 +258,19 @@ HOW TO TRY IT
             bash tools/ai_levels.sh 6 40                 (level vs level)
             bash tools/mapgen_fair.sh                    (side bias)
             bash tools/ffa_fair.sh                       (FFA corner bias)
+            PAIRS="1:2 2:3" bash tools/ai_levels.sh 20 45 (some pairs)
+            bash tools/mission_rates.sh 40 3             (a level in our
+                       seat, missions 1-5; CARRY=1 adds carry-overs,
+                       MISSIONS="5" picks some)
+            build/counter_sweep                          (unit counters)
+            build/rts_headless --flags won_campaign_1,... (carry-overs)
 
 TESTS
 ------------------------------------------------------------------------------
-108 unit tests (missions 4 and 5 added 7: a scripted win and a rash plan
+113 unit tests (missions 4 and 5 added 7: a scripted win and a rash plan
 for each, the ai-none leash, the new scenario lines, night; the FFA
-fix added 2), plus
+fix added 2; playtest 3 added the convoy lines, clan names and the
+mission 5 plain plan), plus
 CTest 8/8 (mapgen_check is new; live verify now
 covers a 4-player match). Wasm parity passes. Web smoke and modes
 smoke pass; modes smoke covers the Map menu, tutorial 1 to its first
@@ -241,7 +311,8 @@ JUDGEMENT CALLS (David: change any of these)
   through the fog (a darker tint would be Boomhauer's call).
 - Mission 5 levels: Ash Wind normal, Rust Gate easy. With both normal,
   a hard AI in our seat won 1 of 5 fresh. With these levels it wins 4
-  of 5 fresh, and 5 of 5 with all four carry-overs. Player 1 also
+  of 5 fresh, and 5 of 5 with all four carry-overs (before playtest 3;
+  see the curve in WHAT'S NEW 21). Player 1 also
   gets a head start (400 water, 300 scrap, 5 workers, 3 soldiers): by
   the story, we're the strongest camp by now.
 - Mission 5 loss: "do lose 1" among 3+ players ends the match with no
@@ -311,9 +382,39 @@ JUDGEMENT CALLS (David: change any of these)
   favoured one. Left as is, measured, for David.
 - The end card's mission text is the closing line of the trigger that
   ended it, if said within 2 ticks of the end; else a plain line.
-- Easy may be too easy and hard isn't brutal. No level cleans up the
-  last few stragglers well, so many AI-vs-AI games end with no winner.
-  A human finishes them fine.
+- Levels (WHAT'S NEW 21). Hard defends home only for the first 12
+  minutes. If it defends all match, hard v hard draws 31 times in 160
+  (6 in 80 even at 60 minutes). With no defense, normal beats hard
+  53-24 by early raids. 12 minutes gives 25-128 and 8 draws; 20 gives
+  9-140 but 26 draws. Normal v normal still draws 23 of 160, because
+  normal is frozen and has no mop-up.
+- Hank's brief said AI matches were "mostly draws". On dale-next that
+  was 7-23 in 160, and the real problem was easy beating normal.
+- dale-fair (the mirror fix, waiting on David) before this pass: 1v1
+  69-83 (8 none), 1v2 83-48 (29), 1v3 35-116 (9), 2v2 73-76 (11),
+  2v3 57-93 (10), 3v3 52-101 (7). The merge carries the new easy and
+  hard there too.
+- Mission bot rates mislead for two missions. In M1 the bots never
+  store 300 water, so raids go on and many games draw; the scripted
+  plan wins 5/5 in 13-15 min. In M4 the AI puts the bearers to work as
+  workers, so "do go" (idle bearers only) never moves them: 0%. The
+  scripted escort wins 10/10. Judge those two by the scripts.
+- Mission 5 is now easy for a bot in our seat (see the curve). Bill's
+  problem was a person's plan losing, and campaign_5_plain_plan went
+  from 0/5 to 4/5. The lever, if it should be harder, is the 20 s
+  feud reveal. A home scrap field also made the rash plan win 1 of 5,
+  and an Ash Wind leash left draws, so I took neither.
+- Unit counters are off at the army sizes the AI fields. Equal cost
+  1120 (counter_sweep, 60 fights a row): melee x14 v ranged x16 28-32;
+  melee v fast x8 60-0; ranged v fast 20-40. At 560, melee beats
+  ranged 43-17. Only at 2240 does ranged beat melee (50-10). So the
+  melee-ranged leg works only above about 1500 cost. Proposal (not
+  made, since it changes every hash): in data/kinds.txt, "ranged
+  melee = 150" becomes 200, and fast_a's cost "80 0 0 60" becomes
+  "60 0 0 50". Then ranged beats melee 44-16 / 57-3 / 57-3 at 560 /
+  1120 / 2240, fast beats ranged 60-0 / 60-0 / 52-8, and melee beats
+  fast 60-0 throughout. It would pair well with dale-fair, which
+  changes the hashes anyway.
 - Carry-over is a bonus, never a requirement: every mission can be
   won fresh. Winning a tutorial does nothing in the campaign yet.
 - Mission 3 counts three "watches" 30 s apart, not a continuous
@@ -325,13 +426,14 @@ JUDGEMENT CALLS (David: change any of these)
 KNOWN GAPS / NEXT
 ------------------------------------------------------------------------------
 - Won missions are remembered per browser only (localStorage).
-- Only hard uses storms (it attacks under their cover). No level has
-  a real mop-up phase.
+- Only hard uses storms (it attacks under their cover). Easy and hard
+  now fight on with soldiers when the hall and workers are gone, but
+  frozen normal still has no mop-up (23 draws in 160 normal mirrors).
+- The unit counter proposal (JUDGEMENT CALLS) waits on David.
 - Missions 6-10 (the SRS asks for ten in the end). Missions 1-5 make a
   complete arc (the Long Well runs dry, then runs again), so a second
   arc could start fresh.
 - Intro and outro cards for missions 4 and 5: Hank holds the story
   beats for Boomhauer.
-- Nobody has played missions 4 and 5 by hand yet, only the test bots.
-  A playtest (Bill) should check the night is not too dark, and that
-  halted bearers read clearly on the canvas.
+- Bill has played mission 4 and mission 5 (playtest 3). The mission 5
+  changes (WHAT'S NEW 22) want a second hand-played try.
