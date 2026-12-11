@@ -53,10 +53,11 @@
   var canvas = $('map'), ctx = canvas.getContext('2d');
 
   // ------------------------------------------------------------- loading
-  function showMsg(text) {
+  function showMsg(text, working) {
     var m = $('msg');
     m.textContent = text;
     m.hidden = !text;
+    m.classList.toggle('working', !!(text && working));
   }
 
   // Short messages over the map (failed commands, units that gave up).
@@ -236,11 +237,33 @@
     if (h.sel) selected = h.sel.split(',').map(Number);
   }
 
+  var fileSeq = 0;
   $('file').onchange = function (ev) {
     var f = ev.target.files[0];
     if (!f) return;
-    var rd = new FileReader();
-    rd.onload = function () { loadText(String(rd.result), f.name); };
+    var rd = new FileReader(), my = ++fileSeq;
+    rd.onload = function () {
+      var t = String(rd.result);
+      // A commands-only replay (what Download replay saves): the engine
+      // re-runs the match to rebuild the full replay (replay-tools.js,
+      // on the web build's Replays page). A long match takes seconds.
+      if (window.RTS_REPLAY ? !RTS_REPLAY.isCompact(t) : !/^RTSC /.test(t)) { loadText(t, f.name); return; }
+      if (!window.RTS_REPLAY) {
+        showMsg(f.name + ' is a commands-only replay: open it on the Replays page of the web build, which can re-run it.');
+        return;
+      }
+      showMsg('Re-running ' + f.name + ' to rebuild the replay...', true);
+      RTS_REPLAY.expand(t, function (err, full) {
+        if (my !== fileSeq) return;  // another file was opened since
+        if (err && /MISMATCH/.test(err)) {
+          // The verifier's line is for us; say it plainly.
+          if (window.console) console.warn(f.name + ': ' + err);
+          showMsg('Cannot open ' + f.name + ': it does not re-run the same way. It was edited, ' +
+                  'or another version of the game saved it.');
+        } else if (err) showMsg('Cannot open ' + f.name + ': ' + err);
+        else loadText(full, f.name);
+      });
+    };
     rd.onerror = function () { showMsg('Could not read ' + f.name); };
     rd.readAsText(f);
   };

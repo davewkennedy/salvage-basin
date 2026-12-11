@@ -117,6 +117,17 @@ main { flex: 1; display: flex; min-height: 0; }
   position: absolute; left: 50%; top: 40%; transform: translate(-50%, -50%);
   padding: 12px 18px; border-radius: 4px; max-width: 80%; border: 1px solid #6b5a47; z-index: 4;
 }
+/* Working (re-running a commands-only replay): a brass bar with a
+   light sweeping along it under the text. */
+#msg.working { padding-bottom: 20px; min-width: 300px; text-align: center; }
+#msg.working::after {
+  content: ''; position: absolute; left: 18px; right: 18px; bottom: 9px; height: 4px; border-radius: 2px;
+  background: linear-gradient(90deg, rgba(201,160,90,.25) 0%, rgba(201,160,90,.25) 35%, #ffd98a 50%,
+    rgba(201,160,90,.25) 65%, rgba(201,160,90,.25) 100%) 0 0 / 300% 100%;
+  animation: msg-sweep 1.4s linear infinite;
+}
+@keyframes msg-sweep { from { background-position: 100% 0; } to { background-position: 0 0; } }
+@media (prefers-reduced-motion: reduce) { #msg.working::after { animation: none; background: rgba(201,160,90,.6); } }
 #goal {
   position: absolute; left: 50%; top: 18px; transform: translateX(-50%);
   border: 1px solid var(--accent); padding: 10px 22px; border-radius: 4px; text-align: center;
