@@ -3,13 +3,19 @@
 // map, so a replay of a random map names only its spec.
 //
 // A spec is a map name the loader understands in place of a file:
-//   random:<style>:<seed>[:<sym>]
+//   random:<style>:<seed>[:<sym>[:<mod>]]
 //     style  basin | canyon | lakes
 //     seed   0 .. 4294967295
 //     sym    rot (180-degree rotation, default) | mirror (left-right)
 //            | ffa4 | ffa3: free-for-all, mirrored left-right and
 //            top-bottom (four corner starts, 88 x 72); ffa3 leaves the
 //            bottom-left corner empty (its resources stay)
+//     mod    (optional, after sym) a twist for the daily challenge:
+//            squalls (dust storms every ~3 min), calm (no storms),
+//            drought (springs never refill), lean (half the starting
+//            stock), rich (more scrap and salt at the start), armed
+//            (each side starts with 2 melee_a and a ranged_a). The
+//            layout is the same as without it.
 // MapDef::loadFile("random:canyon:42") (also "maps/random:canyon:42")
 // calls generateMap.
 #pragma once
@@ -30,7 +36,12 @@ struct MapGenParams {
     uint32_t seed = 1;
     int w = 72, h = 56;   // Quad: 88 x 72 (parseMapSpec sets it)
     int players = 2;      // Quad: 3 or 4
+    std::string mod;      // "" or one of mapMods() (the 5th spec part)
 };
+
+// The daily-challenge modifiers a spec may name, in a fixed order (the
+// web build picks one by the date): squalls calm drought lean rich armed.
+const std::vector<std::string>& mapMods();
 
 // What the generator checked (and what the fairness test reads).
 struct MapGenReport {

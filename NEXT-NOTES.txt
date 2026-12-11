@@ -425,6 +425,28 @@ WHAT'S NEW
      standing). Test mission_concede_ends_it (missions 7, 9 and 10).
      Hashes of 2-player matches and of random maps are unchanged.
 
+30. Daily challenge (Hank's pick list, option b): today's map with a
+   twist. A random map spec takes a 5th part, the twist:
+     random:<style>:<seed>:<sym>:<mod>
+   mod = squalls (storms every ~3 min, the first at 2-3), calm (no
+   storms), drought (springs never refill), lean (half stock), rich
+   (400 scrap, 200 salt), armed (2 Breakers and a Slinger each). The
+   layout is the same; only the weather, stock or start units change.
+   Specs without a 5th part, and their hashes, are unchanged.
+   Web build (local-engine.js): dailyChallenge() { spec, seed, date,
+   mod: { id, name, text } }; startMatch({ kind: 'challenge' }) and
+   ?map=challenge; RTS_LOCAL.mapMod ({ id, name, text } or null) on
+   any map with a twist, a shared link too; a "Daily challenge" choice
+   in the Map menu, next to Today's map (which is unchanged). The day's
+   twist turns its own way from the style, so a style does not always
+   get the same twist.
+   Tests: mapgen_daily_mods (each twist: parse, same layout, effect,
+   reachable; a 4-player armed map); modes smoke starts the challenge
+   and runs the replay checks on it.
+   Viewer (Boomhauer): viewer.js placeName() takes only
+   random:<style>:<seed>[:<sym>], so a challenge map has no place name
+   yet; the HUD chip and title button read mapMod / dailyChallenge().
+
 THE SECOND ARC: "THE WET SEASON" (missions 6-10)
 ------------------------------------------------------------------------------
 Missions 1-5 close the Long Well story: the dry season ends and the well
@@ -506,17 +528,14 @@ HOW TO TRY IT
 
 TESTS
 ------------------------------------------------------------------------------
-127 unit tests, --skip-perf (mission_concede_ends_it; mission 10
-added 2, plain and rash;
-mission 9 added 3: plain, rash and
-"held"; mission 8 added 2, a plain and a
-rash plan; playtest 4 added 2, the halt flicker and civil folk;
-missions 6 and 7 added 6: the fords and tide,
-convert/flood/drain, and a plain plan and a rash plan for each;
-missions 4 and 5 added 7: a scripted win and a rash plan for each, the
-ai-none leash, the new scenario lines, night; the FFA
-fix added 2; playtest 3 added the convoy lines, clan names and the
-mission 5 plain plan), plus
+128 unit tests, --skip-perf (mapgen_daily_mods, mission_concede_ends_it;
+mission 10 added 2, plain and rash; mission 9 added 3: plain, rash and "held";
+mission 8 added 2, a plain and a rash plan; playtest 4 added 2, the halt
+flicker and civil folk; missions 6 and 7 added 6: the fords and tide,
+convert/flood/drain, and a plain plan and a rash plan for each; missions 4 and
+5 added 7: a scripted win and a rash plan for each, the ai-none leash, the new
+scenario lines, night; the FFA fix added 2; playtest 3 added the convoy lines,
+clan names and the mission 5 plain plan), plus
 CTest 8/8 (mapgen_check is new; live verify now
 covers a 4-player match). Wasm parity passes. Web smoke and modes
 smoke pass; modes smoke covers the Map menu, tutorial 1 to its first

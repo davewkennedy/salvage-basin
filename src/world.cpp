@@ -94,7 +94,9 @@ bool World::create(std::shared_ptr<const GameData> data, const MapDef& map, uint
     if (w.stormsOn_) {
         // Its own stream: the weather does not move the sim's numbers.
         w.weatherRng_.reseed(seed, 0x5354524dULL);
-        w.stormNext_ = FIRST_STORM_MIN + w.weatherRng_.below(FIRST_STORM_SPREAD);
+        w.squalls_ = map.squalls;
+        w.stormNext_ = w.squalls_ ? SQUALL_FIRST_MIN + w.weatherRng_.below(SQUALL_SPREAD)
+                                  : FIRST_STORM_MIN + w.weatherRng_.below(FIRST_STORM_SPREAD);
         w.stormLen_ = 0;
     }
     if (!w.resolveScenario(err)) return false;

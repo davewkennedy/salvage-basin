@@ -786,10 +786,18 @@ SRS-RMG-006  Two equal AIs shall win about as often from either start
 SRS-RMG-007  A random map shall play like any map (world creation,
              replays and replay verification included).
 SRS-RMG-008  There shall be at least three styles of terrain.
+SRS-RMG-009  A map spec shall be able to name one twist (a daily
+             challenge): more storms, no storms, no refill, less or
+             more starting stock, or soldiers at the start. The
+             layout shall be the same as without it, and the spec
+             with its twist shall replay and verify like any other.
 Source: R1, R2 ("fair random map generator"). Priority: P1 for phase 4.
 Status 2026-12-10: built: open basin, canyon, dry lakes; rotated or
 mirrored. tools/rts_mapgen --check 60 runs in CTest (600 maps checked
 by hand, no failures). The web build has a Map menu and share links.
+2026-12-11: RMG-009 built (squalls, calm, drought, lean, rich, armed;
+test mapgen_daily_mods); the web build's Daily challenge is today's
+map with the day's twist.
 
 4.3a Weather and water  (area WTH)
 SRS-WTH-001  Weather shall be off unless the map turns it on, so older

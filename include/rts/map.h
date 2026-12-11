@@ -42,6 +42,9 @@ struct MapDef {
     ScenarioDef scenario;  // triggers (rts/scenario.h); empty on most maps
     // "weather storms": dust storms come and go (World, SDD 13).
     bool storms = false;
+    // "weather squalls": storms, and closer together (the daily
+    // challenge's "squalls"): the first at 2-3 min, then every 2.5-3.5.
+    bool squalls = false;
     // "springs refill": water nodes (resource 0) slowly fill up again.
     bool refill = false;
 
