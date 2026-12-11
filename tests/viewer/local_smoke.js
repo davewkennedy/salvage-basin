@@ -298,6 +298,9 @@ const newLines = async (n0, re) => (await evalJs(SENT)).slice(n0).filter((l) => 
     check(opened && opened[0] === 1500 && opened[1] === 1000, 'a postcard opens, drawn again from its data (' + JSON.stringify(opened) + ')');
     await shot('web-5b-postcard.png');
     await evalJs("document.getElementById('pc-back').click(); 1");
+    // The whole album prints on one sheet (one card here: one row).
+    const sheet = (await B.cdp('Runtime.evaluate', { expression: 'RtsViewer.postcards({ sheet: true })', awaitPromise: true, returnByValue: true })).result.value;
+    check(sheet && sheet.w === 1718 && sheet.h === 510, 'the album prints on one sheet (' + JSON.stringify(sheet) + ')');
     // View menu: Reduce motion and Text size (kept; put back after).
     const acc = await evalJs(`(() => { const h = document.documentElement, o = {};
       RtsViewer.camera({ motion: true, text: 3 }); o.on = [h.classList.contains('calm-ui'), h.classList.contains('bigger-ui'),
