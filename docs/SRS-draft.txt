@@ -682,7 +682,8 @@ Priority: P1 for phase 3 (CMP-003 P2).
 Status 2026-12-10: CMP-001 built: maps/campaign_1.txt, "The Dry
 Season" (intro, three objectives, a scripted dust storm, raids, a win
 and a loss; a hard AI in the player's seat wins it in the tests).
-CMP-002 and CMP-003 not started.
+CMP-002 built in the web build only (won missions are kept per browser,
+localStorage). CMP-003 not started.
 
 4.3 Phase 4: random maps  (area RMG)
 SRS-RMG-001  The game shall generate a playable map from a seed and a

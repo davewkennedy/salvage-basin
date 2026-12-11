@@ -94,7 +94,9 @@ JUDGEMENT CALLS (David: change any of these)
 
 KNOWN GAPS / NEXT
 ------------------------------------------------------------------------------
-- The campaign doesn't remember completed missions (SRS-CMP-002).
-- The AI ignores storms and has no "mop-up" phase.
+- Won missions are remembered per browser only: the Map menu ticks
+  them and tutorials() reports done. Nothing carries between missions.
+- Only hard uses storms (it attacks under their cover). No level has
+  a real mop-up phase.
 - The storm haze is a CSS overlay. Boomhauer may want to do it in the
   renderer (RTS_LOCAL.storm says 'off' | 'warn' | 'on').
