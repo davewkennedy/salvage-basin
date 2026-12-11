@@ -116,11 +116,14 @@ do message The weir held, but the rain did not stop. In the night the Old Channe
 do message Twenty of the field folk are stranded on knolls above the water, and the water is still rising. The Iron Ferry's rafts are out too, taking whoever they find.
 do message We have no boats, only the dyke road and the fields that are still above water. Send riders and soldiers. When a soldier reaches a group, they follow us home.
 do objective home Bring 14 of the 20 field folk home to the Ridge before the last dyke goes under {until 780}
-do objective reed The Reed Field folk (the field floods {until 270})
-do objective willow The Willow Bottom folk (the field drains at 3:00, floods again {until 420})
-do objective acre The Long Acre folk (the field drains at 4:30, floods again {until 510})
-do objective meadow The Mill Meadow folk (the field drains at 6:30, floods again {until 630})
-do objective mill The Old Mill folk, at the end of the dyke
+// "{in <s>}": the view says "in 4:00" while the objective is open (or
+// "at 8:30" where it has no live clock). Bill round 5: "drains at 4:30,
+// floods again (4:00 left)" read like two clock times.
+do objective reed The Reed Field folk: open now, floods {in 270}
+do objective willow The Willow Bottom folk: under water, drains at 3:00
+do objective acre The Long Acre folk: under water, drains at 4:30
+do objective meadow The Mill Meadow folk: under water, drains at 6:30
+do objective mill The Old Mill folk, at the end of the dyke: open all day
 do mark ridge 64 18 The Ridge
 do mark reed 52 5 Reed Field folk
 do mark acre 42 43 Long Acre folk
@@ -138,16 +141,19 @@ do flood meadow
 trigger drainwillow
 when time >= 180
 do drain willow
+do objective willow The Willow Bottom folk: open now, floods {in 420}
 do message The water falls off the Willow Bottom: the way to its knoll is open until 7:00.
 
 trigger drainacre
 when time >= 270
 do drain acre
+do objective acre The Long Acre folk: open now, floods {in 510}
 do message The water falls off the Long Acre: the way to its knoll is open until 8:30.
 
 trigger drainmeadow
 when time >= 390
 do drain meadow
+do objective meadow The Mill Meadow folk: open now, floods {in 630}
 do message The water falls off the Mill Meadow: the way to its knoll is open until 10:30.
 
 trigger weircrew
@@ -164,6 +170,7 @@ do message Tip: a flooded field drains for a few minutes, then floods again, and
 trigger savereed
 when area 1 army 49 4 56 8 >= 1
 when area 3 worker 49 4 56 8 >= 1
+do objective reed The Reed Field folk: with us
 do convert 3 1 49 4 56 8 worker
 do complete reed
 do unmark reed
@@ -173,6 +180,7 @@ do send 1 66 20 worker
 trigger saveacre
 when area 1 army 39 41 46 46 >= 1
 when area 3 worker 39 41 46 46 >= 1
+do objective acre The Long Acre folk: with us
 do convert 3 1 39 41 46 46 worker
 do complete acre
 do unmark acre
@@ -182,6 +190,7 @@ do send 1 66 20 worker
 trigger savewillow
 when area 1 army 27 4 34 8 >= 1
 when area 3 worker 27 4 34 8 >= 1
+do objective willow The Willow Bottom folk: with us
 do convert 3 1 27 4 34 8 worker
 do complete willow
 do unmark willow
@@ -191,6 +200,7 @@ do send 1 66 20 worker
 trigger savemeadow
 when area 1 army 15 41 22 46 >= 1
 when area 3 worker 15 41 22 46 >= 1
+do objective meadow The Mill Meadow folk: with us
 do convert 3 1 15 41 22 46 worker
 do complete meadow
 do unmark meadow
@@ -200,6 +210,7 @@ do send 1 66 20 worker
 trigger savemill
 when area 1 army 2 18 10 31 >= 1
 when area 3 worker 2 18 10 31 >= 1
+do objective mill The Old Mill folk: with us
 do convert 3 1 2 18 10 31 worker
 do complete mill
 do unmark mill
@@ -220,6 +231,7 @@ do message The Reed Field is under water.
 trigger lostreed
 when fired floodreed
 when area 3 worker 49 4 56 8 >= 1
+do objective reed The Reed Field folk: cut off by the water
 do convert 3 2 49 4 56 8 worker
 do fail reed
 do unmark reed
@@ -237,6 +249,7 @@ do message The Long Acre is under water.
 trigger lostacre
 when fired floodacre
 when area 3 worker 39 41 46 46 >= 1
+do objective acre The Long Acre folk: cut off by the water
 do convert 3 2 39 41 46 46 worker
 do fail acre
 do unmark acre
@@ -254,6 +267,7 @@ do message The Willow Bottom is under water.
 trigger lostwillow
 when fired floodwillow
 when area 3 worker 27 4 34 8 >= 1
+do objective willow The Willow Bottom folk: cut off by the water
 do convert 3 2 27 4 34 8 worker
 do fail willow
 do unmark willow
@@ -271,6 +285,7 @@ do message The Mill Meadow is under water.
 trigger lostmeadow
 when fired floodmeadow
 when area 3 worker 15 41 22 46 >= 1
+do objective meadow The Mill Meadow folk: cut off by the water
 do convert 3 2 15 41 22 46 worker
 do fail meadow
 do unmark meadow
@@ -281,6 +296,7 @@ trigger deadwillow
 when fired !savewillow
 when fired !lostwillow
 when area 3 worker 27 4 34 8 == 0
+do objective willow The Willow Bottom folk: the rafts got there first
 do fail willow
 do unmark willow
 do message The Willow Bottom folk are gone. The rafts got there first.
@@ -289,6 +305,7 @@ trigger deadacre
 when fired !saveacre
 when fired !lostacre
 when area 3 worker 39 41 46 46 == 0
+do objective acre The Long Acre folk: the rafts got there first
 do fail acre
 do unmark acre
 do message The Long Acre folk are gone. The rafts got there first.
@@ -297,6 +314,7 @@ trigger deadmeadow
 when fired !savemeadow
 when fired !lostmeadow
 when area 3 worker 15 41 22 46 == 0
+do objective meadow The Mill Meadow folk: the rafts got there first
 do fail meadow
 do unmark meadow
 do message The Mill Meadow folk are gone. The rafts got there first.
@@ -304,6 +322,7 @@ do message The Mill Meadow folk are gone. The rafts got there first.
 trigger deadmill
 when fired !savemill
 when area 3 worker 2 18 10 31 == 0
+do objective mill The Old Mill folk: the rafts got there first
 do fail mill
 do unmark mill
 do message The Old Mill folk are gone. The rafts got there first.
@@ -353,10 +372,19 @@ when time >= 450
 do spawn melee_a 2 18 39 3
 do spawn fast_a 2 19 39 1
 
+// The win waits while folk are still out to be fetched (Bill round 5:
+// at 14 home the match ended before the Mill Meadow drained, so its four
+// could never be saved). At 13:00, 14 home still wins.
+trigger enough
+when area 1 worker 59 11 78 38 >= 14
+when units 3 worker >= 1
+do message Fourteen are home: the Ridge will not starve. More folk are still out on the knolls. Fetch them, or wait on the Ridge until the last dyke goes under at 13:00.
+
 trigger won
 when area 1 worker 59 11 78 38 >= 14
+when units 3 worker == 0
 do complete home
-do message Fourteen of the field folk sleep dry on the Ridge tonight. The Iron Ferry took the lowlands, but not our people. When the water goes down, we will want our fields back.
+do message Every group we could reach is home, and the field folk sleep dry on the Ridge tonight. The Iron Ferry took the lowlands, but not our people. When the water goes down, we will want our fields back.
 do win 1
 
 trigger toofew hold 3
@@ -371,6 +399,13 @@ when units 1 army == 0
 do fail home
 do message No one is left to fetch the field folk. The water and the Iron Ferry take the lowlands.
 do lose 1
+
+trigger dykewin
+when time >= 780
+when area 1 worker 59 11 78 38 >= 14
+do complete home
+do message The last dyke goes under, and the folk on the Ridge are safe. The Iron Ferry took the lowlands, but not our people. When the water goes down, we will want our fields back.
+do win 1
 
 trigger lastdyke
 when time >= 780
