@@ -135,6 +135,21 @@ grep -q '^meta .*mode=live ai=2 mopup=1$' "$out7" || { echo "mop-up meta: $(grep
 "$bin/rts_live" --expand "$c7" "$x7" > /dev/null || fail=1
 cmp -s "$out7" "$x7" || { echo "mop-up compact round trip differs"; fail=1; }
 
+# 9. A concede is seen (round 6, Bill): the live story says
+# "conceded <p> <name>" (@T), and both end lines carry " conceded=<p>".
+s9="$bin/test-live-9.txt"
+{ echo go; for i in $(seq 1 20); do echo tick; done; echo 'cmd 7 - 0 0 0 0 0';
+  for i in $(seq 1 20); do echo tick; done; echo quit; echo tick; } |
+    "$bin/rts_live" --lockstep --map random:basin:4 --ai 2 --out "$out7" > "$s9"
+grep -q '^conceded 1 ' "$s9" || { echo "no live conceded story tag"; fail=1; }
+grep -q '^end .* winner=2 .* conceded=1$' "$out7" || { echo "concede end: $(grep '^end' "$out7")"; fail=1; }
+"$bin/rts_live" --verify "$out7" > /dev/null || { echo "conceded replay does not verify"; fail=1; }
+"$bin/rts_live" --compact "$out7" "$c7" > /dev/null || fail=1
+grep -q '^end .* conceded=1$' "$c7" || { echo "compact concede end: $(grep '^end' "$c7")"; fail=1; }
+"$bin/rts_live" --expand "$c7" "$x7" > /dev/null || fail=1
+cmp -s "$out7" "$x7" || { echo "conceded compact round trip differs"; fail=1; }
+rm -f "$s9"
+
 rm -f "$out1" "$out2" "$out3" "$c1" "$x1" "$out5" "$c5" "$x5" "$out7" "$c7" "$x7"
 [ $fail = 0 ] && echo "live replay verify: OK" || echo "live replay verify: FAILED"
 exit $fail

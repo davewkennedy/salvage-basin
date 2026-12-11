@@ -201,7 +201,8 @@ bool parseScenarioLine(const std::vector<std::string>& w, const std::string& raw
 // ford at tick 0 and whenever it floods or drains; 1 = under water;
 // next = the tick of the next tide change, 0 none).
 enum class StoryType : uint8_t {
-    Message, Objective, Mark, Unmark, Title, Weather, Spawn, Night, Convoy, Flood, Zone
+    Message, Objective, Mark, Unmark, Title, Weather, Spawn, Night, Convoy, Flood, Zone,
+    Conceded  // id = the player who conceded (round 6, Bill)
 };
 struct StoryLine {
     StoryType type = StoryType::Message;

@@ -239,8 +239,11 @@ void ReplayWriter::end(const World& w) {
     frame(w);
     // " stalemate=1": the free-for-all stalemate rule ended it
     // (World::endStalemate); absent otherwise, so older lines are equal.
-    std::fprintf(out_, "end tick=%u winner=%d hash=%016llx%s\n", w.tick(), w.winner(),
-                 (unsigned long long)w.hash(), w.stalemate() ? " stalemate=1" : "");
+    // " conceded=2[,3]": who conceded, in order (round 6); absent if
+    // nobody did.
+    std::fprintf(out_, "end tick=%u winner=%d hash=%016llx%s%s\n", w.tick(), w.winner(),
+                 (unsigned long long)w.hash(), w.stalemate() ? " stalemate=1" : "",
+                 w.concededText().c_str());
     std::fflush(out_);
 }
 
