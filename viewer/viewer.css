@@ -474,3 +474,13 @@ button.short { opacity: .75; }
 #hud.many .pl { margin: 3px 0 4px; padding-top: 3px; padding-bottom: 3px; }
 /* The Map button's label can be long (free-for-all): one line. */
 #map-button { max-width: 300px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Six choices: on windows under 820 px the heading goes on one line
+   and the block widens a little, so the menu fits without scrolling. */
+@media (max-height: 820px) {
+  .title-inner { max-width: 640px; }
+  #title h1 { font-size: clamp(28px, 6vh, 50px); white-space: nowrap; }
+  .title-menu .row select { min-width: 0; width: 140px; }
+}
+@media (max-height: 820px) {
+  .title-menu .row #title-mission, .title-menu .row #title-cmission { width: 220px; }
+}
