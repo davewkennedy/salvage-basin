@@ -126,6 +126,8 @@ do mark acre 42 43 Long Acre folk
 do mark willow 30 5 Willow Bottom folk
 do mark meadow 18 43 Mill Meadow folk
 do mark mill 5 24 Old Mill folk
+// From the Ridge at first light the whole lowland can be seen.
+do reveal 1 1 1 60 48 20
 
 trigger underwater
 do flood willow
