@@ -2764,7 +2764,7 @@
   // bearers press on anyway. Live and in replays.
   var convoyChip = null;
   function drawConvoyMarks(byId) {
-    var c = convoyNow(), on = !!(c && c.halted && !rep.end);
+    var c = convoyNow(), on = !!(c && c.halted && !(rep.end && headTick >= rep.end.tick));
     if (on) {
       var d = view.dpr;
       ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -2793,18 +2793,23 @@
         ctx.globalAlpha = 1;
       });
     }
-    var txt = '';
+    // Two lines (the reason can be long; one line ran under the
+    // objectives box on a 1366 px window): the countdown, then why.
+    var head = '', why = '';
     if (on) {
       var s = c.pressOnAt > 0 ? Math.max(0, Math.ceil((c.pressOnAt - Math.floor(headTick)) / (rep.meta.tps || 20))) : -1;
-      txt = 'Caravan halted' + (c.reason ? ': ' + c.reason : '') + (s >= 0 ? ' · pressing on in ' + s + ' s' : '');
+      head = 'Caravan halted' + (s >= 0 ? ' · pressing on in ' + s + ' s' : '');
+      why = c.reason || '';
     }
     if (!convoyChip) {
-      if (!txt) return;
-      convoyChip = el('div', { id: 'convoy-chip', role: 'status' });
+      if (!head) return;
+      convoyChip = el('div', { id: 'convoy-chip', role: 'status' }, '<b></b><span></span>');
       document.getElementById('stage').appendChild(convoyChip);
     }
-    if (convoyChip.textContent !== txt) convoyChip.textContent = txt;
-    convoyChip.hidden = !txt;
+    var b = convoyChip.firstChild, sp = convoyChip.lastChild;
+    if (b.textContent !== head) b.textContent = head;
+    if (sp.textContent !== why) { sp.textContent = why; sp.hidden = !why; }
+    convoyChip.hidden = !head;
   }
 
   function drawRallies(byId, frame) {
@@ -2975,9 +2980,9 @@
       html += '</div>';
       // Pop: units / room (round 3, Peggy N6: "Pop 12/0" was hard to
       // read). Full: say what adds room.
-      // A mission with no hall and no room at all (mission 4, Bill 3-4,
+      // A mission (or a replay) with no hall and no room (mission 4, 3-4,
       // a no-build escort): just the head count, no red "full" hint.
-      var noRoom = !hall && P.cap === 0 && !!missionInfo();
+      var noRoom = !hall && P.cap === 0 && (!live || !!missionInfo());
       var full = live && p === 1 && !P.defeated && P.pop >= P.cap && !noRoom;
       html += '<div class="stats"><span class="st"><span class="kv" title="Units you have / room for units. ' + esc(name('shelter')) +
         's and the ' + esc(name('hq')) + ' add room.">Pop</span> ' + P.pop + (noRoom ? '' : ' of ' + P.cap + ' room') + '</span>' +

@@ -769,8 +769,11 @@ canvas.orbiting { cursor: move; }
 #convoy-chip { position: absolute; left: 50%; top: 46px; transform: translateX(-50%); z-index: 20;
   pointer-events: none; padding: 5px 14px; border-radius: 4px; font-weight: bold; color: #ffd08a;
   background: var(--grain), linear-gradient(rgba(84,34,26,.95), rgba(40,18,14,.95));
-  border: 1px solid #c8553f; box-shadow: 0 4px 14px rgba(0,0,0,.5); max-width: 92%; width: max-content; text-align: center; }
-#convoy-chip[hidden] { display: none; }
+  border: 1px solid #c8553f; box-shadow: 0 4px 14px rgba(0,0,0,.5); width: max-content; text-align: center;
+  max-width: max(240px, calc(100% - 680px)); }
+#convoy-chip b { display: block; }
+#convoy-chip span { display: block; font-weight: normal; font-size: 12px; color: #f1d9bf; }
+#convoy-chip[hidden], #convoy-chip span[hidden] { display: none; }
 /* Bill 3-7: no story banner, place title or story toasts over an open
    intro card (the card lists the opening lines itself). */
 #stage:has(#intro) #story-banner, #stage:has(#intro) #place-title,
