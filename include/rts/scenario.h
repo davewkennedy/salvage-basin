@@ -16,6 +16,9 @@
 //   when stock <player> <res> <cmp> <n>       res: name or 0..3
 //   when fired <trigger id> [<seconds>]       fired (that long ago)
 //   when lost <player> <what> <cmp> <n>       units/buildings it lost
+//   when flag [!]<name>              a match flag is set (! = is not);
+//                                    flags come with the match setup,
+//                                    e.g. won_campaign_1 (carry-over)
 //   do message <text>                 a line for player 1 to read
 //   do objective <id> <text>          a new objective
 //   do complete <id>  |  do fail <id>
@@ -36,7 +39,7 @@
 
 namespace rts {
 
-enum class CondType : uint8_t { Time, Units, Buildings, Area, Stock, Fired, Lost };
+enum class CondType : uint8_t { Time, Units, Buildings, Area, Stock, Fired, Lost, Flag };
 enum class ActType : uint8_t {
     Message, Objective, Complete, Fail, Spawn, Reveal, Give, Send, Mark, Unmark, Win, Lose,
     Storm
@@ -84,6 +87,9 @@ struct ScenarioDef {
     std::string title;
     bool standardVictory = true;
     std::vector<TriggerDef> triggers;
+    // Match flags, set by the caller before World::create (not from the
+    // map file): what earlier missions left behind. Recorded in replays.
+    std::vector<std::string> flags;
 };
 
 // Parses one scenario line: w = its words, raw = the line (texts are

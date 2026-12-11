@@ -90,6 +90,12 @@ bool makeLiveWorld(const LiveSetup& s, World& w, std::string& err) {
     MapDef map;
     if (!GameData::loadFile(s.dataPath, *data, err) || !MapDef::loadFile(s.mapPath, map, err))
         return false;
+    for (size_t a = 0; a < s.flags.size();) {
+        size_t b = s.flags.find(',', a);
+        if (b == std::string::npos) b = s.flags.size();
+        if (b > a) map.scenario.flags.push_back(s.flags.substr(a, b - a));
+        a = b + 1;
+    }
     return World::create(data, map, s.seed, w, err);
 }
 
@@ -126,6 +132,8 @@ bool verifyLiveReplay(const std::string& text, const std::string& label, LiveSet
             if (p != std::string::npos) s.seed = std::strtoull(line.c_str() + p + 6, nullptr, 10);
             auto ai = line.find(" ai=");
             if (ai != std::string::npos) s.aiLevel = std::atoi(line.c_str() + ai + 4);
+            auto fl = line.find(" flags=");
+            if (fl != std::string::npos) s.flags = line.substr(fl + 7, line.find(' ', fl + 7) - fl - 7);
             auto m = line.find(" map=");
             if (m != std::string::npos) {
                 std::string name = line.substr(m + 5, line.find(' ', m + 5) - m - 5);
@@ -225,6 +233,7 @@ bool LiveMatch::start(const LiveSetup& s, std::FILE* replay, Sink sink, std::str
     rf_ = replay;
     // The AI level rides on the meta line's mode field: "mode=live ai=3".
     std::string mode = s_.aiLevel > 0 ? "live ai=" + std::to_string(s_.aiLevel) : "live";
+    if (!s_.flags.empty()) mode += " flags=" + s_.flags;
     file_.begin(rf_, w_, mapName_, s_.seed, s_.every, &names_, mode);
     block("@H", ReplayWriter::headerText(w_, mapName_, s_.seed, s_.every, &names_, mode));
     block("@K " + std::to_string(w_.tick()), stream_.frameText(w_, false));

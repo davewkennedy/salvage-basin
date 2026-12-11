@@ -70,7 +70,8 @@
     { id: 'tutorial_3', title: 'Tutorial 3: Build a camp', blurb: 'Housing, a drop-off by distant scrap, a trainer.' },
     { id: 'tutorial_4', title: 'Tutorial 4: Hold the line', blurb: 'Train soldiers, learn the counters, beat a raid and strike back.' },
     { id: 'campaign_1', title: 'Mission 1: The Dry Season', blurb: 'Race the Rust Gate clan to the springs of the Green Hollow. Dust storms.' },
-    { id: 'campaign_2', title: 'Mission 2: The Salt Road', blurb: 'Hold the canyon camp for eight minutes while raiders come up the Salt Road.' }
+    { id: 'campaign_2', title: 'Mission 2: The Salt Road', blurb: 'Hold the canyon camp for eight minutes while raiders come up the Salt Road.' },
+    { id: 'campaign_3', title: 'Mission 3: Three Springs', blurb: 'Take and hold all three springs of the basin. The Rust Gate comes with everything.' }
   ];
   var MISSION_KEY = 'rts.mission';
   // Missions won in this browser: { id: 1 }.
@@ -172,7 +173,13 @@
     game = { header: null, ended: false, endLine: null, paused: false, started: false };
     buf = '';
     cur = null;
-    worker.postMessage({ type: 'start', seed: seed, gen: gen, map: mapSpec, ai: mission ? 0 : aiLevel });
+    // A mission hears which missions were won before (carry-over,
+    // SRS-CMP-003): flags won_<id>, recorded in the replay.
+    var flags = mission ? Object.keys(missionsDone()).filter(missionOf).map(function (id) {
+      return 'won_' + id;
+    }).join(',') : '';
+    api.flags = flags;
+    worker.postMessage({ type: 'start', seed: seed, gen: gen, map: mapSpec, ai: mission ? 0 : aiLevel, flags: flags });
   }
 
   function fail(msg) {

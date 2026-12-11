@@ -16,10 +16,12 @@ struct Bot {
     uint32_t seq = 0;
     std::vector<std::string> said;  // every message, in order
 
-    explicit Bot(const char* file) {
+    explicit Bot(const char* file, std::vector<std::string> flags = {}) {
         MapDef m;
         std::string err;
-        if (!MapDef::loadFile(std::string(RTS_SOURCE_DIR) + "/maps/" + file, m, err) ||
+        bool ok = MapDef::loadFile(std::string(RTS_SOURCE_DIR) + "/maps/" + file, m, err);
+        m.scenario.flags = std::move(flags);
+        if (!ok ||
             !World::create(t::data(), m, 7, w, err)) {
             std::printf("%s: %s\n", file, err.c_str());
             std::exit(2);
@@ -239,4 +241,55 @@ TEST(campaign_2_winnable) {
     }
     CHECK_MSG(b.w.winner() == 1 && b.objective("hold") == 1,
               "winner " + std::to_string(b.w.winner()) + " at tick " + std::to_string(b.w.tick()));
+}
+
+TEST(campaign_carry_over_flags) {  // SRS-CMP-003
+    // Mission 2 sends veterans after mission 1; mission 3 pays out after
+    // mission 2 (and sends veterans after mission 1).
+    Bot plain("campaign_2.txt"), vet("campaign_2.txt", {"won_campaign_1"});
+    plain.run(1, [] {});
+    vet.run(1, [] {});
+    CHECK(vet.mine("ranged_a").size() == plain.mine("ranged_a").size() + 2);
+    Bot p3("campaign_3.txt"), v3("campaign_3.txt", {"won_campaign_1", "won_campaign_2"});
+    int32_t w0 = p3.w.player(1).stock[0];
+    p3.run(1, [] {});
+    v3.run(1, [] {});
+    CHECK(v3.w.player(1).stock[0] >= w0 + 200 && v3.w.player(1).stock[0] >= p3.w.player(1).stock[0] + 200);
+    CHECK(v3.mine("melee_a").size() == p3.mine("melee_a").size() + 2);
+}
+
+TEST(campaign_3_springs_hold) {
+    // Units on all three springs (the rival AI not running): the first
+    // watch counts and the Rust Gate counterattacks.
+    Bot b("campaign_3.txt");
+    b.run(1, [] {});
+    CHECK(b.w.title() == "Mission 3: Three Springs" && b.objective("springs") == 0);
+    auto wk = b.mine("worker");
+    auto army = b.mine("army");
+    REQUIRE(wk.size() >= 5 && army.size() >= 2);
+    b.cmd(CmdType::Move, {wk[0], wk[1]}, 16, 12);
+    b.cmd(CmdType::Move, {wk[2], wk[3]}, 32, 24);
+    b.cmd(CmdType::Move, army, 48, 36);
+    b.run(150, [] {});
+    bool held = false, horns = false;
+    for (auto& m : b.said) {
+        held |= m.find("(1 of 3)") != std::string::npos;
+        horns |= m.find("war horns") != std::string::npos;
+    }
+    CHECK(held && horns);
+}
+
+TEST(campaign_3_winnable) {
+    // A hard computer player in our seat wins against the normal rival.
+    Bot b("campaign_3.txt");
+    AiConfig cfg;
+    cfg.level = 3;
+    BasicAi me(1, 7, cfg), rival(2, 7, AiConfig{2});
+    for (int i = 0; i < 45 * 60 * TICKS_PER_SEC && b.w.winner() < 0; ++i) {
+        for (auto& c : me.think(b.w)) b.w.submit(c);
+        for (auto& c : rival.think(b.w)) b.w.submit(c);
+        b.w.step();
+    }
+    CHECK_MSG(b.w.winner() == 1, "winner " + std::to_string(b.w.winner()) + " at tick " +
+                                     std::to_string(b.w.tick()));
 }
