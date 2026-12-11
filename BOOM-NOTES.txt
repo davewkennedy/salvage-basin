@@ -1357,3 +1357,20 @@ Merged next 800be11 (already in boom-next but for Dale's last few).
 - Note for Dale: rts_headless replays have no conceded= on the end
   line (only the live tools write it), so a headless mop-up replay
   says "The other side gave up the basin." (the fallback).
+- Highlights reel live too: once a live match has ended, its end card
+  (not missions) has "Play the highlights" (not the main button
+  there). The live play head follows the reel (tick() keeps the
+  newest frame only while no reel runs); stopping goes back to the end
+  of the match. Frames older than 5 minutes are 2 s apart in live
+  history, so units glide in straight lines there; fine for a recap.
+  While a reel runs, body.reeling hides the goal box, Dale's story
+  lines and the place title (they sat on the caption). Checked on the
+  real mop-up win (boom/mopreel.json): 6 moments, Esc stops, the head
+  back at 14081.
+- Bill 6-3 (via Hank): at 1366x768 the side panel showed only "Raiders
+  today", the advice only in the tooltip. Now short screens (820 px
+  tall or less) keep one line of it: the advice's last sentence ("Keep
+  soldiers at home from the start."), with an ellipsis if a longer one
+  does not fit; tall screens show the whole of it as before. Measured
+  at 1366x768: the line is 180 px and fits; the side panel still has
+  no scrollbar (548 of 548). Scratch: boom/st1.json.

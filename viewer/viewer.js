@@ -998,6 +998,15 @@
   }
   // Under the side's name: "Iron Ferry are Raiders today", or for an
   // unnamed side just "Raiders today" (the heading says "Player 2").
+  // The plan's advice for the side panel. On short screens only its
+  // last sentence shows, on one line (Bill 6-3: "Keep soldiers at home
+  // from the start." is the useful part); the rest is in the tooltip.
+  function styleHint(text) {
+    var parts = String(text || '').split(/(?:\.\s+)/);
+    if (parts.length < 2) return esc(text);
+    var last = parts.pop();
+    return '<span class="sh-a">' + esc(parts.join('. ') + '. ') + '</span><span class="sh-b">' + esc(last) + '</span>';
+  }
   function styleLine(p, s) {
     var who = pName(p), when = live ? ' today' : '';
     return /^Player \d+$/.test(who) ? s.name + when : who + ' are ' + s.name + when;
@@ -3785,7 +3794,7 @@
       // The rival's plan (AI personality) and its one-line hint.
       var sty = !out && !(live && p === 1) && aiStyleOf(p);
       var styHtml = !sty ? '' : '<div class="aistyle" data-tip="' + esc(sty.text) + '"><img alt="" src="' + modIcon('st-' + sty.id) + '"><span>' +
-        esc(styleLine(p, sty)) + '<small>' + esc(sty.text) + '</small></span></div>';
+        esc(styleLine(p, sty)) + '<small>' + styleHint(sty.text) + '</small></span></div>';
       if (fogView && p !== fogView) {
         if (out) { html += '</div>'; continue; }
         // Under one player's fog the others' economy is hidden, live and
@@ -5728,7 +5737,7 @@
   // back. Speed and fog are put back as they were.
   var reel = null;
   function startReel() {
-    if (live || !rep || !rep.frames.length) return false;
+    if (!rep || !rep.frames.length || (live && !rep.end)) return false;
     var ms;
     try { ms = highlights().slice().sort(function (a, b) { return a.t - b.t; }); } catch (e) { ms = []; }
     if (ms.length < 2) return false;
@@ -5737,6 +5746,8 @@
     directorOff();
     reel = { list: ms, i: -1, until: 0, speed: speed, fog: fogView, head: 0, zoom: cam.zoom };
     if (!$('reel-chip')) $('stage').appendChild(el('div', { id: 'reel-chip', role: 'status' }, ''));
+    // The goal box and the story lines would talk over the moments.
+    document.body.classList.add('reeling');
     reelNext();
     return true;
   }
@@ -5772,10 +5783,14 @@
     if (!reel) return;
     var r = reel;
     reel = null;
+    // Live: back to the end of the match (the live view shows the
+    // newest frame).
+    if (live) { headTick = rep.frames[rep.frames.length - 1].tick; playing = false; }
     speed = r.speed;
     fogView = r.fog;
     syncFogMenu();
     if ($('reel-chip')) $('reel-chip').remove();
+    document.body.classList.remove('reeling');
     if (done) {
       cam.zoom = r.zoom;
       applyCam();
@@ -5787,7 +5802,7 @@
   // Each frame: on to the next moment when this one has played out;
   // stop when the viewer took over (paused, scrubbed or jumped).
   function updateReel() {
-    if (!reel || live) return;
+    if (!reel) return;
     if (headTick >= reel.until || headTick >= rep.frames[rep.frames.length - 1].tick) { reelNext(); return; }
     if (!playing || headTick < reel.head - 1) { stopReel(false); return; }
     reel.head = headTick;
@@ -5958,7 +5973,7 @@
         // Back to the title, its Journal, challenge card and campaign (Peggy:
         // only a mission's card had it).
         (live ? '<button id="ec-title">Back to title</button>' : '') +
-        (!live && rep.frames.length >= 10 ? '<button id="ec-reel" class="primary" title="The match\'s best moments, one after another">Play the highlights</button>' : '');
+        (rep.frames.length >= 10 ? '<button id="ec-reel"' + (live ? '' : ' class="primary"') + ' title="The match\'s best moments, one after another">Play the highlights</button>' : '');
     }
     var place = !mi && placeName(rep.meta.map);
     var mod = !mi && mapMod(), chNow = !mi && live ? challengeMatch() : null, modLine = '';
@@ -6416,7 +6431,7 @@
     if (rep) {
       var last = rep.frames[rep.frames.length - 1].tick;
       var tps = rep.meta.tps || 20;
-      if (live) {
+      if (live && !reel) {
         // Stay one frame behind the newest so there is something to
         // interpolate toward; catch up if far behind.
         var every = rep.meta.every || 2;
