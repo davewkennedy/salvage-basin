@@ -704,3 +704,6 @@ canvas.orbiting { cursor: move; }
 #journal .jr-empty { font: italic 14px/1.5 "Segoe Print", "Comic Sans MS", cursive; color: #5a4632; }
 #journal .jr-btns { display: flex; justify-content: flex-end; align-items: center; gap: 14px; }
 #journal .jr-btns .link { color: #8a3a26; background: none; border: 0; box-shadow: none; padding: 0; text-decoration: underline; min-height: 0; }
+/* Cancel on the "Re-running ..." message (Replays page). */
+#msg-cancel { display: block; margin: 8px auto 2px; padding: 3px 14px; min-height: 0; font-size: 13px; }
+#msg.working { padding-bottom: 22px; }

@@ -338,9 +338,22 @@
         showMsg(f.name + ' is a commands-only replay: open it on the Replays page of the web build, which can re-run it.');
         return;
       }
+      // One re-run at a time: a newer file stops the older one.
+      if (RTS_REPLAY.busy && RTS_REPLAY.cancel && RTS_REPLAY.busy()) RTS_REPLAY.cancel();
       showMsg('Re-running ' + f.name + ' to rebuild the replay...', true);
+      if (RTS_REPLAY.cancel) {
+        var stop = el('button', { id: 'msg-cancel', title: 'Stop re-running this replay' }, 'Cancel');
+        stop.onclick = function () {
+          fileSeq++;  // its answer ("cancelled") is no longer wanted
+          RTS_REPLAY.cancel();
+          showMsg('Stopped re-running ' + f.name + '. Open it again any time.');
+          setTimeout(function () { if ($('msg').textContent.indexOf('Stopped re-running') === 0) showMsg(''); }, 4000);
+        };
+        $('msg').appendChild(stop);
+        stop.focus();
+      }
       RTS_REPLAY.expand(t, function (err, full) {
-        if (my !== fileSeq) return;  // another file was opened since
+        if (my !== fileSeq) return;  // another file was opened since, or Cancel
         if (err && /MISMATCH/.test(err)) {
           // The verifier's line is for us; say it plainly.
           if (window.console) console.warn(f.name + ': ' + err);
