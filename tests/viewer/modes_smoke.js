@@ -149,6 +149,14 @@ async function go(url) {
       const tl = await evalJs('RTS_LOCAL.tutorials()');
       check(Array.isArray(tl) && tl.length >= 7 && tl.every((m) => m.id && m.title && m.blurb && typeof m.done === 'boolean'),
         'RTS_LOCAL.tutorials() lists the missions (' + (tl && tl.length) + ')');
+      const cd = await evalJs(`(() => { const keep = localStorage.getItem('rts.done');
+        const all = {}; RTS_LOCAL.tutorials().forEach((m) => { if (/^campaign_/.test(m.id)) all[m.id] = 1; });
+        localStorage.setItem('rts.done', JSON.stringify(all)); const yes = RTS_LOCAL.campaignDone();
+        delete all.campaign_5; localStorage.setItem('rts.done', JSON.stringify(all)); const no = RTS_LOCAL.campaignDone();
+        if (keep === null) localStorage.removeItem('rts.done'); else localStorage.setItem('rts.done', keep);
+        return { yes, no, n: Object.keys(all).length + 1, endHow: RTS_LOCAL.endHow }; })()`);
+      check(cd.yes === true && cd.no === false && cd.n === 5 && cd.endHow === '',
+        'campaignDone() needs all five campaign missions won (' + JSON.stringify(cd) + ')');
       const bad = await evalJs(`RTS_LOCAL.startMatch({ kind: 'tutorial', mission: 'nope' })`);
       check(bad === false, 'startMatch refuses an unknown mission');
       await evalJs(`setTimeout(() => RTS_LOCAL.startMatch({ kind: 'tutorial', mission: 'tutorial_1' }), 0); 1`);

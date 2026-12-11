@@ -233,6 +233,9 @@ It always ends (SRS-FFA-007), in two ways:
   the most (the sum of their kinds' costs) wins, and a tie is no
   winner. lastFight_ (the last tick any damage landed) is not hashed;
   it is a pure function of the match so far.
+  World::stalemate() is true after it; the end line (LiveMatch @E and
+  the replay file) then ends " stalemate=1", and the web build sets
+  RTS_LOCAL.endHow = 'stalemate' for the end card.
 Neither can happen in a 2-player match, so 2-player hashes are
 unchanged. In tests/test_mapgen.cpp, ffa_always_ends: four maps with
 player 1 conceding at once all end, three by elimination in 17-23

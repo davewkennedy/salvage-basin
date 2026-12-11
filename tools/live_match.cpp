@@ -402,8 +402,8 @@ void LiveMatch::tick() {
 
 std::string LiveMatch::finish() {
     char end[96];
-    std::snprintf(end, sizeof end, "end tick=%u winner=%d hash=%016llx", w_.tick(), w_.winner(),
-                  (unsigned long long)w_.hash());
+    std::snprintf(end, sizeof end, "end tick=%u winner=%d hash=%016llx%s", w_.tick(), w_.winner(),
+                  (unsigned long long)w_.hash(), w_.stalemate() ? " stalemate=1" : "");
     if (finished_) return end;
     finished_ = true;
     file_.end(w_);
