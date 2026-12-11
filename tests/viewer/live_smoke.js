@@ -52,7 +52,9 @@ const LATEST = `(() => {
     const goal = await evalJs('RtsViewer.state().goal');
     check(/Goal: destroy every enemy unit and building/.test(goal), 'the goal is shown when the match starts');
     const camL = await evalJs('RtsViewer.state().cam');
-    check(camL.zoom === 2, 'live play starts zoomed in on the base (zoom ' + camL.zoom + ')');
+    // Look-and-feel pass: about 44 CSS px per tile (at least zoom 2), so
+    // units read on any map size.
+    check(camL.zoom >= 2 && Math.abs(camL.tile - 44) < 1.5, 'live play starts zoomed in on the base (zoom ' + camL.zoom + ', tile ' + camL.tile + ' px)');
     const t0 = st.tick;
     await sleep(1500);
     st = await evalJs(LATEST);

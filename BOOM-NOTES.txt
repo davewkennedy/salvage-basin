@@ -1,0 +1,174 @@
+BOOM-NOTES: Salvage Basin look and feel
+==============================================================================
+Author:  Boomhauer (AI teammate), overnight 2026-12-10 to 2026-12-11.
+Branch:  boom-next (from next 9ebd6ac), worktree ../rts-game-boomhauer.
+Scope:   viewer/ only (plus one approved line in tools/build_web.sh).
+Not deployed anywhere. Nothing pushed (Hank handles GitHub).
+
+WHAT'S NEW
+----------
+1. Procedural art instead of shapes (viewer/art.js). Everything is
+   drawn with canvas paths and gradients: no image files, nothing
+   copied, no look borrowed from another game. Light comes from the
+   upper left.
+   - Terrain: sand with soft colour drift, grain, wind ripples, old
+     cracked lakebed patches, pebbles, dry scrub, rusted scraps and
+     half-buried ruins (broken wall lines, a toppled pylon, a ring of
+     concrete posts). Rock tiles are piles of shaded boulders that cast
+     shadows. Shores and cliff lines are rounded (see JUDGEMENT CALLS).
+   - Water: shallow-to-deep colour, a foam band at the shore, slow
+     drifting light streaks and the odd glint.
+   - Resources: Seep Spring = a stone-ringed pool with ripples and
+     reeds; Wreck Heap = rusty plates, a tyre and a bent pipe; Salt
+     Pan = white crust plates and crystals that twinkle; Dry Garden =
+     a tilled plot with furrows, an irrigation ditch and crop tufts.
+     Each shrinks as it is used up.
+   - Buildings (team colour on roofs, bands and pennants):
+     Cistern Hall = a riveted water tank with a catwalk inside a
+     corrugated hall; Lean-to = a sloped tarp on poles with a barrel;
+     Salvage Yard = fenced yard, crates, scrap and a swinging crane;
+     Muster Yard = block walls, practice posts, weapon rack, a
+     watchtower and a flag. Unknown kinds get a plain roofed block.
+   - Units (top view, they turn to face where they go or what they
+     work on): Salvager = hooded, goggles, pack frame with the load in
+     the resource's colour, pry bar; Breaker = big, shoulder plates,
+     helmet with a team crest, a hammer that swings; Slinger = cloak
+     and scarf that flap, a sling that whirls when attacking;
+     Outrider = a rider with a lance on a long-tailed, frill-headed
+     sand strider (an invented beast).
+2. Juice (viewer/fx.js): walk bob and leg cycle, dust from feet (more
+   from mounts), melee swing arcs, thrown stones that arc with a
+   shadow, hit sparks, building construction (string lines, a timber
+   scaffold, the building rising from the bottom up, hammer sparks),
+   a dust ring and sparkle when a building is finished, death debris
+   and a scorch mark, a collapsing building's dust cloud, debris and
+   rubble, smoke and flames on badly damaged buildings, gather
+   particles per resource (droplets, sparks, salt glints, leaves),
+   floating "+10" when a load is delivered, order markers where you
+   right-click, animated selection rings and brackets, a hover ring,
+   marching-ants order lines, a waving rally flag, a see-through
+   preview of the building you are placing.
+3. Day and night: a gentle tint that runs with the match clock (one
+   day per 8 minutes): mid-morning, noon, golden afternoon, dusk, a
+   blue night, dawn. At night lamps glow at finished buildings.
+   Toggle: Daylight button or N.
+4. Soft fog: the fog edge is blurred instead of tile squares.
+5. Sound (viewer/sfx.js): every effect synthesised with WebAudio, no
+   files. OFF by default; the Sound button or M turns it on, and it is
+   remembered. Effects are panned left/right by screen position and
+   only play for things on screen.
+6. Tilt view (viewer/proj.js): a 2.5D camera, off by default. Tilt
+   view button or V; [ and ] (or the two arrow buttons) turn the board
+   in 45-degree steps (eased). Buildings stand up as boxes with walls,
+   the board has thickness, and the minimap shows the turned view.
+
+HOW TO TRY IT
+-------------
+- Replays, no server: open viewer/index.html from disk.
+- Play: bash tools/play.sh 8342 (WSL), or the web build
+  (tools/build_web.sh, then serve build-web/site).
+- Keys added: M sound, N daylight, V tilt view, [ ] turn the board.
+
+ARCHITECTURE (for the 3D board later)
+-------------------------------------
+- proj.js: the only place that maps map (x, y, z) to the screen and
+  back. Top mode is exactly the old mapping.
+- art.js: draw-only functions in map units (1 = one tile), origin at
+  the thing; no replay or camera knowledge.
+- fx.js: cosmetic state from frame-to-frame differences; never feeds
+  back into the match.
+- sfx.js: sounds; nothing is created until sound is switched on.
+- viewer.js decides what to draw and in what order.
+A 3D renderer would replace proj.js + art.js and keep the rest.
+
+JUDGEMENT CALLS
+---------------
+- tools/build_web.sh: one line, approved by Hank, copies the four new
+  scripts (listed by name). Own commit.
+- Rounded shores and cliffs: corners can look up to half a tile
+  rounder than the sim's square tiles. Straight edges stay on the tile
+  edges. I judged the look worth it; say if you want square again.
+- Ruins and lakebed cracks are decoration only, kept flat and faded so
+  they never read as obstacles.
+- The day/night cycle is on by default (subtle); sound is off by
+  default; tilt view is off by default. All three are remembered per
+  browser.
+- The title in the top bar said "(placeholder names and art)"; it now
+  says "(work in progress)", since the art is no longer placeholder.
+  Names are still placeholders (data/names-salvage-basin.txt).
+
+MEASUREMENTS
+------------
+(filled in below as they are taken)
+
+PASS 2 (after Hank's review, 2026-12-10 late)
+-----------------------------------------------
+- Units read at the default zoom: live play now starts at about 44
+  CSS px per tile on any map size (was a fixed zoom 2, too far out on
+  the bigger random maps); units are drawn larger, with a shadow and a
+  team-colour base ring at the feet.
+- HUD: weathered-metal bars with rivets, brushed plate panels, brass
+  and rust accents, stencil-style headings (Bahnschrift, a Windows
+  font, falls back to Segoe UI), resource icons drawn by art.js in the
+  player panels, the map key in two columns, animated toasts, the idle
+  button glows when workers are idle.
+- View menu: the Daylight / Tilt / turn controls moved into one "View"
+  menu; the speaker icon stays in the bar as the mute button.
+- Title screen (live play, once per browser tab): an animated dusk
+  scene drawn in code (dunes in three layers, a water tower with a
+  pennant, a salvager walking the crest, blowing dust). Skirmish,
+  Random map with a style picker, Tutorial with a lesson picker (via
+  Dale's RTS_LOCAL.startMatch / tutorials hooks), Watch replays, a
+  Sound toggle and How to play. The match waits, paused, behind it.
+  Skipped by headless Chrome and webdriver (so the smoke tests run as
+  before) and by ?notitle; ?title=1 forces it.
+- Bug fixed: a rock facet line was drawn to swapped coordinates on
+  seven-sided boulders, leaving long light streaks across the map.
+- Sand grain no longer speckles the water.
+- Day tint is now a plain see-through wash instead of a multiply: the
+  multiply cost about 4 fps in software rendering.
+
+JUDGEMENT CALLS (pass 2)
+- tests/viewer/live_smoke.js: the check "live play starts at zoom 2"
+  now checks "at least zoom 2 and about 44 CSS px per tile", since the
+  default zoom changed on purpose (Hank asked for readable units). No
+  other test changed.
+- The side panel had to stay unscrolled at 1400x860 with the build
+  buttons up (Peggy N7 check), so the minimap is 104 px tall (was 110)
+  and the map key is two columns with an arrow for "gives" (the text
+  "gives" is still there for screen readers and the test).
+
+MEASUREMENTS
+- 200 extra units moving and fighting on the replay viewer, headless
+  chromium with no GPU (software raster, 1400x860), 5 s:
+    old viewer (shapes):            56 fps
+    new art, day tint off:          56 fps, draw() 5.2 ms median
+    new art, day tint as multiply:  52 fps (since replaced by a wash)
+    new art, zoomed in (2.5):       34 fps, draw() 6.6 ms median
+    tilt view (zoom 1.5):           39 fps, draw() 7.9 ms median
+  draw() itself stays well under the 16.7 ms frame budget; the rest is
+  software rasterising, which a GPU does far faster. A browser with a
+  GPU should hold 60 fps; not measured here (no GPU in WSL).
+- Screenshots of each pass: docs/screenshots/next/boom-*.png.
+
+PASS 3 (tilt view stands up)
+----------------------------
+- Tilt view: units are drawn as standing figures (art.js drawFigure):
+  salvagers with a pack frame and the load on it, breakers with a
+  helmet crest and a hammer, slingers with a streaming cloak and a
+  whirling sling, riders on a frilled sand strider with a lance. Legs
+  stride when walking; the figure turns left or right with its facing
+  on screen. Shadow and team ring stay on the ground. When a figure
+  would be under 14 px tall it falls back to the top-down disc.
+- Tilt view: rock tiles stand up as low rubble mesas (height varies in
+  2x2 patches), their tops the same terrain picture lifted. Drawn back
+  to front before the fog.
+- Night is deeper and bluer (the lamps read better).
+- Tests: parser 13/13, viewer smoke, web smoke, modes smoke all pass.
+
+JUDGEMENT CALLS (pass 3)
+- Rocks draw before units, so a unit right behind a rock can overlap
+  its top edge. Sorting rocks with units costs more per frame; units
+  never stand on rock tiles, so the overlap is small.
+- Clicking in tilt still picks a unit by its feet on the ground; the
+  ring under the figure is the click target.
