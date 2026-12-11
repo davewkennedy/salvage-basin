@@ -126,7 +126,13 @@ async function go(url) {
         'mission messages show, {keys} replaced (' + story.log[0] + ')');
       const fm = story.marks.filter((m) => m.id === 'flag1')[0];
       check(fm && fm.x === 19 && fm.y === 13 && fm.text && story.flag === 1, 'the flag marker is on the map, and in RTS_LOCAL.marks (' + JSON.stringify(story.marks) + ')');
-      const hooks = await evalJs('({ next: RTS_LOCAL.nextMission, end: RTS_LOCAL.missionEnd, cam: RtsViewer.state().cam })');
+      // The glide takes 0.9 s: poll until the camera settles (up to 2 s).
+      let hooks = null;
+      for (let i = 0; i < 20; i++) {
+        hooks = await evalJs('({ next: RTS_LOCAL.nextMission, end: RTS_LOCAL.missionEnd, cam: RtsViewer.state().cam })');
+        if (Math.abs(hooks.cam.cx - 19.5) < 1.5 && Math.abs(hooks.cam.cy - 13.5) < 1.5) break;
+        await sleep(100);
+      }
       check(hooks.next === 'tutorial_2' && hooks.end === null, 'nextMission and missionEnd (' + JSON.stringify(hooks) + ')');
       check(Math.abs(hooks.cam.cx - 19.5) < 1.5 && Math.abs(hooks.cam.cy - 13.5) < 1.5, 'the camera glides to a new flag (' + JSON.stringify(hooks.cam) + ')');
       check(!story.goal, 'the skirmish goal box is hidden in a mission');
@@ -179,6 +185,8 @@ async function go(url) {
       const menu = await evalJs(`({ players: document.getElementById('mm-players').value,
         sym: document.getElementById('mm-sym-row').hidden, a4: document.getElementById('mm-ai4-row').hidden,
         a3: document.getElementById('mm-ai3').value })`);
+      const tip = await evalJs('document.getElementById("map-button").title');
+      check(/4-player free-for-all/.test(tip), 'the Map button has its full label as a tooltip (' + tip + ')');
       check(menu.players === '4' && menu.sym === true && menu.a4 === false && menu.a3 === '1',
         'the Map menu shows the free-for-all (' + JSON.stringify(menu) + ')');
       await evalJs(`document.getElementById('map-menu').remove(); 1`);
