@@ -3957,6 +3957,32 @@
     cmdMark('160,240,140', s.x / sub(), s.y / sub());
   }
 
+  // Keyboard-only play: while a dialog is open (the title, a mission's
+  // intro, the end card, the journal, the roll, the campaign end), Tab
+  // and Shift+Tab go round its own buttons instead of wandering off to
+  // the bar and panels behind it. The topmost open one wins.
+  var FOCUSABLE = 'button, a[href], select, input, textarea, summary, [tabindex]:not([tabindex="-1"])';
+  function openDialog() {
+    var ds = [].filter.call(document.querySelectorAll('[role="dialog"]'), function (d) {
+      return !d.hidden && d.getClientRects().length > 0;
+    });
+    return ds[ds.length - 1] || null;
+  }
+  function trapTab(ev) {
+    if (ev.key !== 'Tab' || ev.altKey || ev.ctrlKey || ev.metaKey) return;
+    var d = openDialog();
+    if (!d) return;
+    var list = [].filter.call(d.querySelectorAll(FOCUSABLE), function (x) {
+      return !x.disabled && x.getClientRects().length > 0 && !x.closest('[hidden]');
+    });
+    if (!list.length) return;
+    var i = list.indexOf(document.activeElement), n = list.length;
+    if (i < 0) { ev.preventDefault(); list[ev.shiftKey ? n - 1 : 0].focus(); }
+    else if (!ev.shiftKey && i === n - 1) { ev.preventDefault(); list[0].focus(); }
+    else if (ev.shiftKey && i === 0) { ev.preventDefault(); list[n - 1].focus(); }
+  }
+  document.addEventListener('keydown', trapTab, true);
+
   window.addEventListener('keydown', function (ev) {
     if (ev.target.tagName === 'INPUT' || ev.target.tagName === 'SELECT') return;
     if (ev.key === ' ') { togglePlay(); ev.preventDefault(); }

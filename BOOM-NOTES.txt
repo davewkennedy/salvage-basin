@@ -928,3 +928,12 @@ PASS 17b, Bill's round 4 first batch (viewer items)
   never been chosen (no rts.sound), a 9 s toast: "This game has
   sound: press M, or the speaker button at the top, to turn it on."
   Remembered in rts.soundHint.
+- Keyboard-only: while a dialog is open (any [role=dialog]: the title,
+  a mission intro, the end card, the journal, the roll, the campaign
+  end), Tab and Shift+Tab go round its own controls (trapTab, capture
+  phase; the topmost open dialog wins) instead of wandering to the bar
+  and panels behind it. Links and the How to play summary now get the
+  same amber focus ring as buttons (they had the browser's thin one).
+  Walked with Tab on the title (14 stops, skirmish to Sound) and the
+  M5 intro (Begin and Back to title, wrapping). Scratch: boom/kb2.json
+  (shot.js "tab" steps print each focused element).
