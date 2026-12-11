@@ -154,9 +154,10 @@ JUDGEMENT CALLS (David: change any of these)
   is punished hard. Marching the army straight at the Rust Gate's HQ
   past their soldiers lost on all 5 seeds: the army dies, and our HQ
   (it cannot shoot back) falls about two minutes later. Capping the
-  raids lower helped only a little (2 of 5 won at a cap of 6, 0 at 4). I left the mission as it is, but two cheap
-  softenings are possible: let the HQ shoot, or have the Rust Gate stop
-  at the Hollow on easy. Your call. Bill lost it too.
+  raids lower helped only a little (2 of 5 won at a cap of 6, 0 at
+  4). I left the mission as it is, but two cheap softenings are
+  possible: let the HQ shoot, or have the Rust Gate stop at the Hollow
+  on easy. Your call. Bill lost it too.
 - Today's map follows local days, not one global instant. So near
   midnight, two players in different time zones can have different
   maps for "?map=daily". A link with the dated spec
