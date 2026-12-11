@@ -168,6 +168,14 @@ struct ScenarioDef {
         int x0 = 0, y0 = 0, x1 = 0, y1 = 0;
     };
     std::vector<Ford> fords;
+    // Zones the view draws with who holds them (map line "zone <id> <x0>
+    // <y0> <x1> <y1> <name>"; mission 9's Market Stones). The rule is
+    // "when held"'s; only what the view is told, never hashed.
+    struct Zone {
+        std::string id, name;
+        int x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+    };
+    std::vector<Zone> zones;
     int32_t tideFirst = 0, tideHigh = 0, tideLow = 0;  // ticks; 0 = no tide
     // Match flags, set by the caller before World::create (not from the
     // map file): what earlier missions left behind. Recorded in replays.
@@ -193,7 +201,7 @@ bool parseScenarioLine(const std::vector<std::string>& w, const std::string& raw
 // ford at tick 0 and whenever it floods or drains; 1 = under water;
 // next = the tick of the next tide change, 0 none).
 enum class StoryType : uint8_t {
-    Message, Objective, Mark, Unmark, Title, Weather, Spawn, Night, Convoy, Flood
+    Message, Objective, Mark, Unmark, Title, Weather, Spawn, Night, Convoy, Flood, Zone
 };
 struct StoryLine {
     StoryType type = StoryType::Message;

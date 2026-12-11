@@ -295,11 +295,14 @@ when fired burn_n
 when fired burn_m
 when fired burn_s
 do complete rafts
-do message All three rafts are burning, and the light wakes the camp. They run for the causeway to cut us off.
+do message All three rafts are burning, and the light wakes the camp. They run for the causeway to cut us off. The Reed Bank may still be open, if we are quick.
 do objective out Bring the band home to our shore (west)
 do mark home 9 25 Our shore
 do spawn melee_a 2 52 29 4
 do send 2 35 25 melee_a
+// Bill round 5 met nobody on the north way home. Riders there killed
+// the band too often (the plain plan lost 1-2 seeds in 10 with one or
+// two), so the line says the Reed Bank is the way out instead.
 
 trigger firstlight
 when time >= 480
