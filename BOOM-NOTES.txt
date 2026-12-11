@@ -1040,3 +1040,7 @@ rebuilt. Commits 5c2ec74, 4db8057, 71f431c.
   minute, gather orders one in three; gather/deliver ticks capped
   (1.5 s / 2 s apart).
 - Minimap storm overlay: the same night lean (stormNight, stormRgb).
+- Journal: a two-week strip of daily challenges under the totals (the
+  day, its twist's badge, green with a tick when won, amber when only
+  tried, faded when not played, today ringed); hover for the twist and
+  the result. Shown once any challenge day is stored.
