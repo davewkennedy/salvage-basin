@@ -937,3 +937,19 @@ PASS 17b, Bill's round 4 first batch (viewer items)
   Walked with Tab on the title (14 stops, skirmish to Sound) and the
   M5 intro (Begin and Back to title, wrapping). Scratch: boom/kb2.json
   (shot.js "tab" steps print each focused element).
+- Rescue end card (M7): rows Folk brought over, With you at the end,
+  Taken by raiders, Raiders felled, Fighters lost (not counting
+  rescued folk who died), instead of gathered/trained/raised zeros.
+  The tally (civilians changing to player 1, or to another side) is
+  kept in the live ledger frame by frame (so a fast clock misses
+  nothing), or by one pass over a replay's frames. Hook:
+  RtsViewer.rescue(). Checked: a fast M7 run with riders and foot sent
+  by testScript, failed at 7:46, card said 8 / 8 / 0 / 3 / 3.
+- A civil side with nothing left says "none left out there", not
+  "defeated". The army-at-its-largest highlight is skipped when the
+  peak is in the first 10 s (a fixed band is largest at 0:00). The top
+  status line is refreshed when the end card opens (it said "Mission
+  over - No winner" under a "Mission failed" card in M7).
+- Seen, not mine: conceding in a mission leaves you "defeated" while
+  the mission runs on ("The others fight on"); worth a mission-failed
+  end instead (Dale/Hank).

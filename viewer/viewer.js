@@ -3270,7 +3270,7 @@
       // has not flagged it.
       var out = P.defeated || (p !== 1 && sideSeen[p] && wk + army + bld === 0);
       html += '<div class="pl' + (fogView && p !== fogView ? ' slim' : '') + ' p' + p + '"><div class="name">' + esc(pName(p)) +
-        (live && p === 1 ? ' (you)' : '') + (out ? ' <span class="defeated">defeated</span>' : '') + '</div>';
+        (live && p === 1 ? ' (you)' : '') + (out ? (civil(p) ? ' <span class="kv">none left out there</span>' : ' <span class="defeated">defeated</span>') : '') + '</div>';
       if (fogView && p !== fogView) {
         if (out) { html += '</div>'; continue; }
         // Under one player's fog the others' economy is hidden, live and
@@ -4226,7 +4226,7 @@
   function newLedger() {
     var np = rep.meta.players || 2, tps = rep.meta.tps || 20;
     return { upto: -1, stats: statsInit(np), kills: { n: new Map(), log: [] }, deaths: [],
-             ruins: [], tl: { t: [], c: [], g: [] }, gap: tps, next: 0, peak: null, peakNext: 0, sinceThin: 0 };
+             ruins: [], rescue: newRescue(), tl: { t: [], c: [], g: [] }, gap: tps, next: 0, peak: null, peakNext: 0, sinceThin: 0 };
   }
   function ledgerSample(L, b) {
     var np = L.stats.np, g = [];
@@ -4260,6 +4260,7 @@
       var a = fr[i - 1], b = fr[i];
       statsStep(L.stats, a, b);
       creditKills(fr, i - 1, i, L.kills);
+      rescueStep(a, b, L.rescue);
       deathsStep(L.deaths, a, b, L.ruins);
       if (b.tick >= L.next || (rep.end && i === fr.length - 1)) ledgerSample(L, b);
       // The largest army of yours, looked at about every 5 s.
@@ -4755,8 +4756,9 @@
       var s = sideAt(fr[q], me, false);
       if (!peak || s.n > peak.n) peak = { n: s.n, t: fr[q].tick, x: s.x, y: s.y };
     }
-    // An escort starts at its largest (0:00): not a moment.
-    if (peak && peak.n >= 5 && !isEscort() && !(battle && Math.abs(peak.t - battle.t) < 20 * tps))
+    // An army at its largest at the start (an escort, a rescue with a
+    // fixed band, 0:00 or within 10 s) is not a moment.
+    if (peak && peak.n >= 5 && !isEscort() && peak.t - rep.frames[0].tick > 10 * tps && !(battle && Math.abs(peak.t - battle.t) < 20 * tps))
       out.push({ t: peak.t, x: peak.x, y: peak.y, label: live ? 'Your army at its largest' : 'Largest army', note: peak.n + ' strong' });
     // The last stand: the last building to fall near the end.
     var lb = null;
@@ -4909,6 +4911,14 @@
     if (!rep || !rep.end || $('endcard')) return;
     var r = result(rep.end.winner), S = matchStats(), np = rep.meta.players || 2;
     var mi = missionInfo();
+    // The status line was set when the end frame came in, maybe before
+    // the mission's own end (won or lost) arrived: say the same as the
+    // card. A mission's line is long, so just the title there (the top
+    // bar would wrap to two rows).
+    if (live && $('live-status')) {
+      $('live-status').textContent = mi ? r.title : gameOverText(rep.end.winner);
+      $('live-status').title = gameOverText(rep.end.winner);
+    }
     // A mission: only your column (the other side is the script's).
     var cols = [];
     for (var c = 1; c <= (mi ? 1 : np); c++) cols.push(c);
@@ -4937,6 +4947,18 @@
     var escort = isEscort() && cols.length === 1 ? escortStats(cols[0]) : null;
     if (escort) {
       rows = [['Bearers through', 'through'], ['Raiders felled', 'felled'], ['Escort lost', 'lost', 1]];
+    }
+    // A rescue (M7): who came over, who is still with you, who was
+    // taken; and the fighters lost (not counting the rescued).
+    var rescue = !escort && cols.length === 1 && cols[0] === 1 ? rescueTally() : null;
+    if (rescue && rescue.joined.size + rescue.taken.size > 0) {
+      var lastFr = rep.frames[rep.frames.length - 1], alive = 0, felled = 0;
+      rescue.joined.forEach(function (id) { if (lastFr.ents.has(id)) alive++; });
+      allKills().log.forEach(function (l) { if (l.owner === 1) felled++; });
+      escort = { joined: rescue.joined.size, alive: alive, taken: rescue.taken.size, felled: felled,
+                 lost: Math.max(0, ((S[1] || {}).lost || 0) - (rescue.joined.size - alive)) };
+      rows = [['Folk brought over', 'joined'], ['With you at the end', 'alive'], ['Taken by raiders', 'taken', 1],
+              ['Raiders felled', 'felled'], ['Fighters lost', 'lost', 1]];
     }
     var head = '<tr><th></th>';
     cols.forEach(function (p) {
@@ -5180,6 +5202,26 @@
   // live, a bark of thanks from one of them. Hook: RtsViewer.joins()
   // lists the last 10.
   var joins = [];
+  // Rescue tally for the end card (M7): civilians that came over to
+  // player 1, and those another side took. Live: the ledger counts it
+  // frame by frame; a replay: one pass over its frames when asked.
+  function newRescue() { return { joined: new Set(), taken: new Set() }; }
+  function rescueStep(a, b, R) {
+    b.ents.forEach(function (e) {
+      var o = a.ents.get(e.id);
+      if (o && o.owner !== e.owner && o.owner && e.owner && civil(o.owner)) (e.owner === 1 ? R.joined : R.taken).add(e.id);
+    });
+  }
+  var rescueScan = { rep: null, R: null };
+  function rescueTally() {
+    if (rep.ledger) { ledgerFeed(); return rep.ledger.rescue; }
+    if (rescueScan.rep !== rep) {
+      var R = newRescue();
+      for (var i = 1; i < rep.frames.length; i++) rescueStep(rep.frames[i - 1], rep.frames[i], R);
+      rescueScan = { rep: rep, R: R };
+    }
+    return rescueScan.R;
+  }
   function convertsIn(a, b) {
     var S = sub(), groups = [];
     b.ents.forEach(function (e) {
@@ -6434,6 +6476,7 @@
     // The last alert's place ({ x, y, raid, n } or null; tests).
     alert: function () { return lastAlert; },
     civil: function (p) { return civil(p); },
+    rescue: function () { var R = rep ? rescueTally() : newRescue(); return { joined: R.joined.size, taken: R.taken.size }; },
     fords: function () { return fordsState(); },
     coach: function () { return { selected: coach.selected, commanded: coach.commanded }; },
     bark: function () { return bark ? { id: bark.id, text: bark.text } : null; },
