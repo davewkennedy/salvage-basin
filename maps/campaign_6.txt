@@ -127,6 +127,11 @@ do mark market 21 23 The Drowned Market
 do mark north 39 11 North Ford
 do mark south 39 33 South Ford
 do mark landing 7 7 Raft landing
+// Boomhauer: show the fords before the first tide (they start in the
+// unexplored dark).
+do reveal 1 33 7 46 15 30
+do reveal 1 33 29 46 37 30
+do message Our scouts have marked the two fords, the only ways over. Watch them: at high water they go under.
 
 trigger rustgate
 when flag won_campaign_5

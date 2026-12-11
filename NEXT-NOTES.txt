@@ -275,6 +275,23 @@ WHAT'S NEW
    0/20. The bots lose the season: they carry scrap over the fords at
    any tide and walk into the guards. Judge M6 by the scripts, as with
    M1 and M4.
+24. Campaign mission 7: "The Drowned Fields" (maps/campaign_7.txt).
+   See THE SECOND ARC, item 7. Windows: the Reed Field is open until
+   4:30; the Willow Bottom 3:00-7:00; the Long Acre 4:30-8:30; the
+   Mill Meadow 6:30-10:30; the Old Mill (at the dyke's end) always,
+   but rafts land there at 2:30 and four guards bar the way. The
+   whole lowland is shown for 20 s at the start. Won mission 6: two
+   more riders. Mission 6 now shows both fords for 30 s at the start
+   (Boomhauer: they began in the dark).
+   Engine: "do convert", "do flood", "do drain" (SDD 12).
+   Rates: the plain plan (foot soldiers to the Willow Bottom, the Long
+   Acre and the Mill Meadow in turn; riders to the Reed Field, the Old
+   Mill, then the dyke) wins 10/10 in 5:16-5:18 with four groups
+   saved. The rash plan (everyone to the Old Mill first) loses at 7:46
+   on 5/5 ("too few left"). Bots in our seat: 0/20 hard, 0/20 normal
+   (they do not rescue). Judge it by the scripts.
+   A first version needed 12 with every field open from the start, and
+   the plan won in 2:00. The windows and 14 make it a real triage.
 
 THE SECOND ARC: "THE WET SEASON" (missions 6-10)
 ------------------------------------------------------------------------------
@@ -300,13 +317,16 @@ Each mission has its own mechanic:
    forward Salvage Yard (quick, but alone at high water). Burning the
    raft landing (optional) stops the raids.
    Engine: "ford", "tide", "when flooded", "when gathered".
-7  THE DROWNED FIELDS (next). A rescue. Farm families are stranded on
-   knolls across the flooded lowlands. They are a neutral player, and
-   each group joins us when one of our soldiers reaches it. Then we
-   walk them home. The water rises once over each low field, on a
-   schedule the map shows, so the order of the rescues matters. The
-   Iron Ferry's rafts take a group if they get there first. Win: bring
-   home 12 of 20 people. Lose: fewer than 12 are left to save.
+7  THE DROWNED FIELDS (built). A rescue. Twenty field folk are
+   stranded on five knolls across the flooded lowlands. They are a
+   neutral player, and a group joins us when one of our soldiers
+   reaches its knoll; then it walks home to the Ridge on its own. The
+   low fields start under water. Each drains for a window of a few
+   minutes, then floods again, and the objectives count the window
+   down, so the order of the rescues matters. Iron Ferry guards hold
+   the dyke road, and rafts land by the knolls (each told 25 s
+   ahead). Win: bring 14 of the 20 home by 13:00. Lose: too few left
+   to save, nobody left to fetch them, or 13:00.
    Engine: "do convert <from> <to> <x0> <y0> <x1> <y1> [<what>]" (a
    group changes sides) and "do flood <ford>" / "do drain <ford>"
    (scripted water with no tide).
@@ -353,9 +373,10 @@ HOW TO TRY IT
 
 TESTS
 ------------------------------------------------------------------------------
-116 unit tests (mission 6 added 3: the fords and tide, its plain
-plan and its rash plan; missions 4 and 5 added 7: a scripted win and a
-rash plan for each, the ai-none leash, the new scenario lines, night; the FFA
+119 unit tests (missions 6 and 7 added 6: the fords and tide,
+convert/flood/drain, and a plain plan and a rash plan for each;
+missions 4 and 5 added 7: a scripted win and a rash plan for each, the
+ai-none leash, the new scenario lines, night; the FFA
 fix added 2; playtest 3 added the convoy lines, clan names and the
 mission 5 plain plan), plus
 CTest 8/8 (mapgen_check is new; live verify now
@@ -536,9 +557,11 @@ KNOWN GAPS / NEXT
   now fight on with soldiers when the hall and workers are gone, but
   frozen normal still has no mop-up (23 draws in 160 normal mirrors).
 - The unit counter proposal (JUDGEMENT CALLS) waits on David.
-- Missions 7-10 (THE SECOND ARC has the plan). Mission 6 is built.
-- Mission 6 wants a hand-played try (Bill): the tide's timing, the
-  20 s warning and whether 800 scrap by 20:00 is fair for a person.
+- Missions 8-10 (THE SECOND ARC has the plan). 6 and 7 are built.
+- Missions 6 and 7 want a hand-played try (Bill). Mission 6: the
+  tide's timing, the 20 s warning and whether 800 scrap by 20:00 is
+  fair for a person. Mission 7: whether the windows read clearly from
+  the objectives, and whether 14 of 20 is fair.
 - Intro and outro cards for missions 4 and 5: Hank holds the story
   beats for Boomhauer.
 - Bill has played mission 4 and mission 5 (playtest 3). The mission 5
