@@ -100,6 +100,7 @@ player 2 stock 0 0 0 0 ai none
 player 3 stock 0 0 0 0 ai none
 player 2 name Iron Ferry
 player 3 name Field folk
+player 3 civil
 
 title Mission 7: The Drowned Fields
 victory none
