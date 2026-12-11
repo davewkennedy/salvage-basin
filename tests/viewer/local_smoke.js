@@ -280,6 +280,24 @@ const newLines = async (n0, re) => (await evalJs(SENT)).slice(n0).filter((l) => 
     const card = (await B.cdp('Runtime.evaluate', { expression: 'RtsViewer.shareCard({ url: true }).then((o) => o && Object.assign({}, o, { url: o.url.slice(0, 22), len: o.url.length }))', awaitPromise: true, returnByValue: true })).result.value;
     check(card && card.w === 1500 && card.h === 1000 && /^Conceded at \d+:\d\d$/.test(card.res) && card.url === 'data:image/png;base64,' && card.len > 100000 && /^\d{4}-\d\d-\d\d$/.test(card.day),
       'the share card draws the finished match (' + JSON.stringify(card) + ')');
+    // The journal kept that postcard for its album, as data (no
+    // picture in storage), and it opens drawn again.
+    let pcs = [];
+    for (let i = 0; i < 20 && !pcs.length; i++) {
+      pcs = await evalJs('RtsViewer.postcards()').catch(() => []);
+      if (!pcs.length) await sleep(250);
+    }
+    const pc = pcs[pcs.length - 1];
+    check(pc && /^Conceded at/.test(pc.res) && pc.bytes > 200 && pc.bytes < 8000 && pc.ents > 0, 'the journal keeps a postcard as data (' + JSON.stringify(pcs) + ')');
+    await evalJs('RtsViewer.postcards({ open: ' + (pcs.length - 1) + ' }); 1');
+    let opened = null;
+    for (let i = 0; i < 20 && !opened; i++) {
+      await sleep(250);
+      opened = await evalJs(`(() => { const c = document.querySelector('#jr-card canvas'); return c ? [c.width, c.height] : null; })()`).catch(() => null);
+    }
+    check(opened && opened[0] === 1500 && opened[1] === 1000, 'a postcard opens, drawn again from its data (' + JSON.stringify(opened) + ')');
+    await shot('web-5b-postcard.png');
+    await evalJs("document.getElementById('pc-back').click(); 1");
     // View menu: Reduce motion and Text size (kept; put back after).
     const acc = await evalJs(`(() => { const h = document.documentElement, o = {};
       RtsViewer.camera({ motion: true, text: 3 }); o.on = [h.classList.contains('calm-ui'), h.classList.contains('bigger-ui'),

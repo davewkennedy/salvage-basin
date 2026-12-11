@@ -5095,10 +5095,100 @@
     j.push(entry);
     while (j.length > JOURNAL_MAX) j.shift();
     try { localStorage.setItem(JOURNAL_KEY, JSON.stringify(j)); } catch (e) { /* no storage */ }
+    if (!mi) keepPostcard(entry.at);
+  }
+  // The postcard album: every match but a mission leaves its postcard
+  // in the journal as data, not a picture (localStorage rts.cards, the
+  // last 60, oldest dropped first): what the card says, the map packed
+  // as runs, and where things stood at the end. About 1 to 3 KB each.
+  // The card is drawn again from it when it is opened. A full or
+  // missing storage is quietly skipped.
+  var CARDS_KEY = 'rts.cards', CARDS_MAX = 60;
+  function cardsLoad() {
+    try {
+      var a = JSON.parse(localStorage.getItem(CARDS_KEY) || '[]');
+      return Array.isArray(a) ? a.filter(function (d) { return d && typeof d === 'object' && d.w > 0 && d.h > 0 && typeof d.t === 'string'; }) : [];
+    } catch (e) { return []; }
+  }
+  function keepPostcard(at) {
+    try {
+      var D = cardData();
+      if (!D) return;
+      D.at = at;
+      var a = cardsLoad();
+      a.push(D);
+      while (a.length > CARDS_MAX) a.shift();
+      for (var tries = 0; tries < 8 && a.length; tries++) {
+        try { localStorage.setItem(CARDS_KEY, JSON.stringify(a)); return; } catch (e) { a.splice(0, Math.max(1, a.length >> 3)); }
+      }
+    } catch (e) { if (window.console) console.warn('postcard: ' + e.message); }
+  }
+  // A postcard from the album, drawn again big, with Save picture.
+  function showPostcard(k) {
+    var D = cardsLoad()[k];
+    if (!D) return;
+    var lb = el('div', { id: 'jr-card', role: 'dialog', 'aria-label': 'Postcard: ' + D.where },
+      '<div class="pc-inner"><div class="pc-img"></div>' +
+      '<div class="pr-btns"><button id="pc-save" class="primary">Save picture</button><button id="pc-back">Back</button></div></div>');
+    ($('journal') || document.body).appendChild(lb);
+    var close = function () { lb.remove(); window.removeEventListener('keydown', esc1, true); var b = document.querySelector('.jr-pc[data-k="' + k + '"]'); if (b) b.focus(); };
+    var esc1 = function (ev) { if (ev.key === 'Escape') { ev.stopPropagation(); ev.preventDefault(); close(); } };
+    window.addEventListener('keydown', esc1, true);
+    $('pc-back').onclick = close;
+    lb.onclick = function (ev) { if (ev.target === lb) close(); };
+    var cv = null;
+    drawCard(D).then(function (c) {
+      if (!c || !lb.isConnected) return;
+      cv = c;
+      c.setAttribute('role', 'img');
+      c.setAttribute('aria-label', 'Postcard: ' + D.where + ', ' + D.res);
+      lb.querySelector('.pc-img').appendChild(c);
+    }).catch(function (e) { if (window.console) console.warn('postcard: ' + e.message); });
+    $('pc-save').onclick = function () { if (cv) saveCanvas(cv, cardFile(D)); };
+    $('pc-save').focus();
+    Sfx.play('ui');
+  }
+  // A small picture of a postcard's map for the album strip: one pixel
+  // per half tile, buildings in their side's colour.
+  var thumbMemo = {};
+  function cardThumb(D) {
+    var key = D.at + ':' + D.w + 'x' + D.h;
+    if (thumbMemo[key]) return thumbMemo[key];
+    var T = unpackTerrain(D.t, D.w * D.h), c = document.createElement('canvas');
+    c.width = D.w * 2; c.height = D.h * 2;
+    var g = c.getContext('2d'), col = ['#c4a274', '#6e5440', '#3f7c9a'];
+    for (var y = 0; y < D.h; y++) for (var x = 0; x < D.w; x++) { g.fillStyle = col[T[y * D.w + x]] || col[0]; g.fillRect(x * 2, y * 2, 2, 2); }
+    (D.e || []).forEach(function (e) {
+      if (e[0] !== 1) return;
+      var z = Math.max(3, (e[4] || 2) * 2);
+      g.fillStyle = COLORS.p[e[1]] || '#888';
+      g.fillRect(e[2] - z / 2, e[3] - z / 2, z, z);
+    });
+    thumbMemo[key] = c.toDataURL();
+    return thumbMemo[key];
   }
   function jTime(e) {
     var s = Math.floor(e.ticks / (e.tps || 20));
     return Math.floor(s / 60) + ':' + ('0' + (s % 60)).slice(-2);
+  }
+  // The journal's album: the postcards, newest first, a little askew.
+  // Never stops the journal opening: a bad entry is skipped.
+  function albumHtml() {
+    var a;
+    try { a = cardsLoad(); } catch (e) { return ''; }
+    if (!a.length) return '';
+    var out = [];
+    a.forEach(function (D, k) {
+      try {
+        var tilt = ((k * 37) % 7 - 3) * 0.8;
+        out.push('<button class="jr-pc ' + (D.won ? 'won' : 'lost') + '" data-k="' + k + '" style="transform:rotate(' + tilt.toFixed(1) + 'deg)" title="' +
+          esc(D.where + ' \u00b7 ' + D.res + ' \u00b7 ' + D.day) + '"><img alt="' + esc(D.where) + '" src="' + cardThumb(D) + '">' +
+          '<small>' + esc(String(D.day).slice(5).replace('-', '/')) + '</small></button>');
+      } catch (e) { /* skip it */ }
+    });
+    if (!out.length) return '';
+    return '<div class="jr-album" aria-label="Postcards"><span>Postcards (' + out.length + ') &middot; click one to open it</span><div>' +
+      out.reverse().join('') + '</div></div>';
   }
   function showJournal() {
     if ($('journal')) { $('journal').remove(); return; }
@@ -5157,7 +5247,7 @@
         '</b><span>won</span></div><div><b>' + run + '</b><span>win run now</span></div><div><b>' + best + '</b><span>best run</span></div>' +
         (chDays ? '<div class="jr-chs" title="Daily challenges won on days in a row; best ' + cst.best + '"><b>' + cst.now +
           '</b><span>challenge streak</span></div>' : '') + '</div>' +
-        chStrip +
+        chStrip + albumHtml() +
         '<table class="jr-ai"><tr><th></th><th>Easy</th><th>Normal</th><th>Hard</th></tr><tr><td>Won</td>' + byAi + '</tr></table>' +
         '<div class="jr-recs">' +
         rec('Fastest win', fast, jTime) +
@@ -5173,9 +5263,12 @@
     var opener = document.activeElement && document.activeElement !== document.body ? document.activeElement : null;
     var shut = function () { p.remove(); var b = opener && opener.isConnected ? opener : $('title-journal'); if (b) b.focus(); };
     $('jr-close').onclick = shut;
+    Array.prototype.forEach.call(p.querySelectorAll('.jr-pc'), function (b) {
+      b.onclick = function () { showPostcard(+b.dataset.k); };
+    });
     if ($('jr-clear')) $('jr-clear').onclick = function () {
       if (!confirm('Clear the journal? This cannot be undone.')) return;
-      try { localStorage.removeItem(JOURNAL_KEY); localStorage.removeItem(CH_KEY); } catch (e) { /* */ }
+      try { localStorage.removeItem(JOURNAL_KEY); localStorage.removeItem(CH_KEY); localStorage.removeItem(CARDS_KEY); } catch (e) { /* */ }
       p.remove(); showJournal();
     };
     p.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') { ev.stopPropagation(); shut(); } });
@@ -5798,11 +5891,33 @@
   // the match is over), on the right the stamp (the day's twist, or a
   // crop of the basin), a postmark with the date, and the result
   // written on the lines: where, what, how long, against whom, the
-  // challenge streak and the medals. Resolves to the canvas.
+  // challenge streak and the medals. cardData() is everything the card
+  // needs (the journal keeps it); drawCard(D) resolves to the canvas.
   var SC_W = 1500, SC_H = 1000;
   var SC_HAND = '"Segoe Print", "Bradley Hand", "Comic Sans MS", cursive';
   var SC_TYPE = 'Bahnschrift, "Segoe UI", sans-serif';
-  function shareInfo() {
+  // The map as runs: "<kind><count base 36>," (0 sand, 1 rock, 2 water).
+  function packTerrain(t) {
+    var out = '', i = 0;
+    while (i < t.length) {
+      var v = t[i], n = 1;
+      while (i + n < t.length && t[i + n] === v) n++;
+      out += v + n.toString(36) + ',';
+      i += n;
+    }
+    return out;
+  }
+  function unpackTerrain(str, len) {
+    var t = new Uint8Array(len), i = 0;
+    String(str).split(',').forEach(function (r) {
+      if (!r) return;
+      var v = +r[0], n = parseInt(r.slice(1), 36) || 0;
+      for (var k = 0; k < n && i < len; k++) t[i++] = v > 2 ? 0 : v;
+    });
+    return t;
+  }
+  function cardData() {
+    if (!rep || !rep.end || !rep.terrain) return null;
     var L = window.RTS_LOCAL || {}, np = rep.meta.players || 2, w = rep.end.winner, t = fmtTime(rep.end.tick);
     var place = placeName(rep.meta.map), mod = mapMod(), ch = challengeMatch();
     var daily = false;
@@ -5811,7 +5926,6 @@
     var res = w === 1 ? 'Won in ' + t : w > 1 ? (conceded(1) ? 'Conceded at ' + t : 'Lost at ' + t) : 'No winner at ' + t;
     var what = ch ? 'Daily challenge' : daily ? 'Today\'s map' : /^random:/.test(rep.meta.map || '') ?
       (np > 2 ? np + '-way free-for-all' : 'Random map') : 'Skirmish';
-    var foe = (np > 2 ? (np - 1) + ' rivals' : 'the AI') + (ai ? ', ' + ai : '');
     var day = ch ? ch.date : '';
     if (!day) {
       var d = new Date();
@@ -5819,9 +5933,27 @@
     }
     var medals = [];
     try { medals = earnMedals(1); } catch (e) { medals = []; }
-    return { won: w === 1, res: res, what: what, foe: foe, day: day, mod: mod, place: place,
-             where: place ? place.name : mapTitle(), sub: place ? place.sub : '',
-             streak: ch ? chStreak(ch.date).now : 0, medals: medals.slice(0, 5) };
+    // Where things stood: [cat (0 resource, 1 building, 2 unit), owner
+    // or resource, x and y in half tiles, size]; at most 160 people.
+    var fr = rep.frames[rep.frames.length - 1], S = sub(), ents = [], units = [];
+    fr.ents.forEach(function (e) {
+      var k = rep.kinds[e.kind];
+      if (!k) return;
+      var x = Math.round(e.x / S * 2), y = Math.round(e.y / S * 2);
+      if (k.cat === 'n') ents.push([0, k.resource | 0, x, y]);
+      else if (k.cat === 'b') ents.push([1, e.owner, x, y, k.size || 2]);
+      else units.push([2, e.owner, x, y]);
+    });
+    var step = Math.max(1, units.length / 160);
+    for (var u = 0; u < units.length; u += step) ents.push(units[Math.floor(u)]);
+    return { v: 1, where: place ? place.name : mapTitle(), sub: place ? place.sub : '', what: what,
+             mod: mod ? mod.id : '', modName: mod ? mod.name : '', res: res, won: w === 1,
+             foe: (np > 2 ? (np - 1) + ' rivals' : 'the AI') + (ai ? ', ' + ai : ''), day: day,
+             streak: ch ? chStreak(ch.date).now : 0, medals: medals.slice(0, 5).map(function (m) { return m[0]; }),
+             seed: (rep.end.tick * 31 + (rep.meta.seed || 7)) >>> 0, w: rep.w, h: rep.h, t: packTerrain(rep.terrain), e: ents };
+  }
+  function cardFile(D) {
+    return 'salvage-basin-' + D.day + '-' + String(D.where).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') + '.png';
   }
   function scLoad(src) {
     return new Promise(function (ok) {
@@ -5836,23 +5968,25 @@
     var s = seed >>> 0 || 1;
     return function () { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
   }
-  function shareCard() {
-    if (!rep || !rep.end || !rep.terrain) return Promise.resolve(null);
-    var I = shareInfo();
-    var srcs = [I.mod ? modIcon(I.mod.id) : ''].concat(I.medals.map(function (m) { return medalIcon(m[0]); }));
+  function shareCard() { return drawCard(cardData()); }
+  function drawCard(D) {
+    if (!D) return Promise.resolve(null);
+    var medals = (D.medals || []).filter(function (k) { return MEDALS[k]; });
+    var srcs = [D.mod ? modIcon(D.mod) : ''].concat(medals.map(function (k) { return medalIcon(k); }));
     return Promise.all(srcs.map(function (s) { return s ? scLoad(s) : null; })).then(function (ims) {
       var c = document.createElement('canvas');
       c.width = SC_W; c.height = SC_H;
-      var g = c.getContext('2d'), rnd = scRand(rep.end.tick * 31 + (rep.meta.seed || 7));
+      var g = c.getContext('2d'), rnd = scRand(D.seed || 7);
+      var tr = Art.buildTerrain(D.w, D.h, unpackTerrain(D.t, D.w * D.h));
       g.lineCap = 'round'; g.lineJoin = 'round';
       scPaper(g, rnd);
-      scPrint(g);
+      scPrint(g, D, tr);
       // The divider down the back of the card, as on a real postcard.
       g.strokeStyle = 'rgba(90,60,30,.35)'; g.lineWidth = 2;
       g.beginPath(); g.moveTo(930, 120); g.lineTo(930, 900); g.stroke();
-      scStamp(g, ims[0], I);
-      scPostmark(g, I);
-      scWriting(g, I, ims.slice(1));
+      scStamp(g, ims[0], D, tr);
+      scPostmark(g, D);
+      scWriting(g, D, medals, ims.slice(1));
       return c;
     });
   }
@@ -5877,8 +6011,8 @@
   }
   // The basin at the end of the match, on a print with a white border,
   // a little askew, taped at two corners.
-  function scPrint(g) {
-    var W = rep.w, H = rep.h, S = sub();
+  function scPrint(g, D, tr) {
+    var W = D.w, H = D.h;
     var box = { w: 790, h: 680 }, s = Math.min(box.w / W, box.h / H);
     var iw = Math.round(W * s), ih = Math.round(H * s), bd = 24;
     var cx = 80 + box.w / 2, cy = 100 + box.h / 2 + 10;
@@ -5893,37 +6027,34 @@
     g.save();
     g.beginPath(); g.rect(-iw / 2, -ih / 2, iw, ih); g.clip();
     g.translate(-iw / 2, -ih / 2);
-    var tr = terrain && terrain.canvas ? terrain : Art.buildTerrain(W, H, rep.terrain);
     g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
     g.drawImage(tr.canvas, 0, 0, iw, ih);
-    var fr = rep.frames[rep.frames.length - 1];
     var dot = function (x, y, r, fill) {
       g.fillStyle = fill; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
       g.strokeStyle = 'rgba(20,12,6,.75)'; g.lineWidth = Math.max(1, r * 0.35); g.stroke();
     };
     // Resources first, then buildings, then people on top.
-    ['n', 'b', 'u'].forEach(function (cat) {
-      fr.ents.forEach(function (e) {
-        var k = rep.kinds[e.kind];
-        if (!k || (k.cat === 'n' ? 'n' : k.cat === 'b' ? 'b' : 'u') !== cat) return;
-        var x = (e.x / S) * s, y = (e.y / S) * s;
-        if (cat === 'n') {
+    [0, 1, 2].forEach(function (cat) {
+      (D.e || []).forEach(function (e) {
+        if (e[0] !== cat) return;
+        var x = e[2] / 2 * s, y = e[3] / 2 * s;
+        if (cat === 0) {
           var rr = Math.max(3, s * 0.5);
-          g.fillStyle = COLORS.res[k.resource] || '#ccc';
+          g.fillStyle = COLORS.res[e[1]] || '#ccc';
           g.strokeStyle = 'rgba(20,12,6,.6)'; g.lineWidth = 1.2;
           g.beginPath(); g.moveTo(x, y - rr); g.lineTo(x + rr, y); g.lineTo(x, y + rr); g.lineTo(x - rr, y); g.closePath();
           g.fill(); g.stroke();
-        } else if (cat === 'b') {
-          var z = Math.max(8, (k.size || 2) * s);
+        } else if (cat === 1) {
+          var z = Math.max(8, (e[4] || 2) * s);
           g.fillStyle = 'rgba(20,12,6,.35)'; g.fillRect(x - z / 2 + 3, y - z / 2 + 4, z, z);
-          g.fillStyle = COLORS.p[e.owner] || '#888';
+          g.fillStyle = COLORS.p[e[1]] || '#888';
           g.strokeStyle = 'rgba(20,12,6,.9)'; g.lineWidth = 2;
           g.fillRect(x - z / 2, y - z / 2, z, z); g.strokeRect(x - z / 2, y - z / 2, z, z);
           // A roof ridge, lit from the upper left.
           g.strokeStyle = 'rgba(255,240,210,.45)'; g.lineWidth = 1.5;
           g.beginPath(); g.moveTo(x - z / 2 + 3, y - z / 2 + 3); g.lineTo(x + z / 2 - 3, y - z / 2 + 3); g.stroke();
         } else {
-          dot(x, y, Math.max(2.4, s * 0.3), COLORS.p[e.owner] || '#888');
+          dot(x, y, Math.max(2.4, s * 0.3), COLORS.p[e[1]] || '#888');
         }
       });
     });
@@ -5946,8 +6077,9 @@
   }
   // The stamp: perforated, the twist's badge (or a crop of the basin)
   // in a dark frame, the twist's name below.
-  function scStamp(g, badge, I) {
+  function scStamp(g, badge, D, tr) {
     var x = 1210, y = 70, w = 200, h = 240, r = 7;
+    var modName = D.modName || (MOD_NAMES[D.mod] ? MOD_NAMES[D.mod][0] : D.mod);
     g.save();
     g.translate(x + w / 2, y + h / 2); g.rotate(0.03); g.translate(-w / 2, -h / 2);
     g.shadowColor = 'rgba(40,25,10,.3)'; g.shadowBlur = 6; g.shadowOffsetY = 2;
@@ -5965,21 +6097,20 @@
       g.drawImage(badge, ix + iw / 2 - 64, iy + ih / 2 - 64, 128, 128);
     } else {
       // No twist: a crop from the middle of the basin.
-      var tr = terrain && terrain.canvas ? terrain : Art.buildTerrain(rep.w, rep.h, rep.terrain);
       var cw = tr.canvas.width * 0.3, chh = cw * ih / iw;
       g.drawImage(tr.canvas, (tr.canvas.width - cw) / 2, (tr.canvas.height - chh) / 2, cw, chh, ix, iy, iw, ih);
     }
     g.strokeStyle = '#c48a3c'; g.lineWidth = 3; g.strokeRect(ix, iy, iw, ih);
     g.fillStyle = '#5a3a20'; g.textAlign = 'center'; g.textBaseline = 'middle';
     g.font = '600 19px ' + SC_TYPE;
-    g.fillText((I.mod ? I.mod.name : 'Salvage Basin').toUpperCase(), w / 2, h - 38, w - 30);
+    g.fillText((D.mod ? modName : 'Salvage Basin').toUpperCase(), w / 2, h - 38, w - 30);
     g.font = '15px ' + SC_TYPE;
-    g.fillText(I.mod ? 'today\'s twist' : 'basin post', w / 2, h - 17);
+    g.fillText(D.mod ? 'the day\'s twist' : 'basin post', w / 2, h - 17);
     g.restore();
   }
   // A round postmark with the date, over the stamp's corner, and wavy
   // cancellation lines running off to the left.
-  function scPostmark(g, I) {
+  function scPostmark(g, D) {
     var x = 1185, y = 300, R = 78;
     var ink = 'rgba(52,30,70,.62)';
     g.save();
@@ -5989,13 +6120,13 @@
     g.lineWidth = 2; g.beginPath(); g.arc(0, 0, R - 24, 0, Math.PI * 2); g.stroke();
     // The name around the ring.
     g.font = '600 17px ' + SC_TYPE; g.textAlign = 'center'; g.textBaseline = 'middle';
-    var ring = 'SALVAGE BASIN  •  BASIN POST  •  ';
+    var ring = 'SALVAGE BASIN  \u2022  BASIN POST  \u2022  ';
     var step = (Math.PI * 2) / ring.length;
     for (var i = 0; i < ring.length; i++) {
       g.save(); g.rotate(-Math.PI / 2 + i * step); g.translate(0, -(R - 12)); g.fillText(ring[i], 0, 0); g.restore();
     }
     var MON = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
-    var dt = I.day.split('-');
+    var dt = String(D.day).split('-');
     g.font = '700 22px ' + SC_TYPE; g.fillText(+dt[2] + ' ' + (MON[+dt[1] - 1] || ''), 0, -9);
     g.font = '600 18px ' + SC_TYPE; g.fillText(dt[0], 0, 15);
     g.restore();
@@ -6014,8 +6145,8 @@
   }
   // The writing on the right: the place, what it was, the result, the
   // rivals, the streak, and the medals pinned along the bottom.
-  function scWriting(g, I, medals) {
-    var x = 975, w = 450;
+  function scWriting(g, D, keys, medals) {
+    var x = 975, w = 450, modName = D.modName || (MOD_NAMES[D.mod] ? MOD_NAMES[D.mod][0] : D.mod);
     g.save();
     g.textAlign = 'left'; g.textBaseline = 'alphabetic';
     // Ruled lines to write on.
@@ -6030,12 +6161,12 @@
       g.fillStyle = col || ink;
       g.fillText(text, x + 4, y - 9);
     };
-    fit(I.where, 44, '700', lines[0]);
-    fit(I.what + (I.mod ? ' · ' + I.mod.name : ''), 26, '', lines[1]);
-    fit(I.res, 34, '700', lines[2], I.won ? '#1f5a2a' : '#7a2a1c');
-    fit('against ' + I.foe, 26, '', lines[3]);
-    if (I.streak) fit('Challenge streak: ' + streakText(I.streak), 26, '', lines[4]);
-    else if (I.sub) { g.font = '18px ' + SC_TYPE; g.fillStyle = 'rgba(60,40,25,.7)'; g.fillText(I.sub, x + 4, lines[4] - 10, w); }
+    fit(String(D.where), 44, '700', lines[0]);
+    fit(D.what + (D.mod ? ' \u00b7 ' + modName : ''), 26, '', lines[1]);
+    fit(String(D.res), 34, '700', lines[2], D.won ? '#1f5a2a' : '#7a2a1c');
+    fit('against ' + D.foe, 26, '', lines[3]);
+    if (D.streak) fit('Challenge streak: ' + streakText(D.streak), 26, '', lines[4]);
+    else if (D.sub) { g.font = '18px ' + SC_TYPE; g.fillStyle = 'rgba(60,40,25,.7)'; g.fillText(D.sub, x + 4, lines[4] - 10, w); }
     // Medals in a row, ribbons up.
     medals.forEach(function (im, i) {
       if (!im) return;
@@ -6045,35 +6176,40 @@
       g.drawImage(im, mx, my, 60, 84);
       g.restore();
       g.font = '600 13px ' + SC_TYPE; g.fillStyle = '#4a3420'; g.textAlign = 'center';
-      g.fillText(MEDALS[I.medals[i][0]].name, mx + 30, my + 102, 84);
+      g.fillText(MEDALS[keys[i]].name, mx + 30, my + 102, 84);
       g.textAlign = 'left';
     });
     // Along the bottom edge.
     g.font = '600 16px ' + SC_TYPE; g.fillStyle = 'rgba(70,45,25,.6)';
-    g.fillText('SALVAGE BASIN · FIELD POSTCARD', 80, 930);
+    g.fillText('SALVAGE BASIN \u00b7 FIELD POSTCARD', 80, 930);
     g.textAlign = 'right';
-    g.fillText(I.day, SC_W - 80, 930);
+    g.fillText(String(D.day), SC_W - 80, 930);
     g.restore();
   }
+  function saveCanvas(c, name, done) {
+    c.toBlob(function (b) {
+      if (!b) { toast('Could not make the card', 'info'); return; }
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(b);
+      a.download = name;
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+      if (done) done();
+    }, 'image/png');
+    Sfx.play('ui');
+  }
   function saveShareCard(btn) {
-    shareCard().then(function (c) {
+    var D = cardData();
+    drawCard(D).then(function (c) {
       if (!c) return;
-      c.toBlob(function (b) {
-        if (!b) { toast('Could not make the card', 'info'); return; }
-        var I = shareInfo();
-        var a = document.createElement('a');
-        a.href = URL.createObjectURL(b);
-        a.download = 'salvage-basin-' + I.day + '-' + String(I.where).toLowerCase().replace(/[^a-z]+/g, '-').replace(/^-|-$/g, '') + '.png';
-        document.body.appendChild(a);
-        a.click();
-        setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+      saveCanvas(c, cardFile(D), function () {
         if (btn && btn.isConnected) {
           btn.textContent = 'Card saved';
           setTimeout(function () { if (btn.isConnected) btn.textContent = 'Save card'; }, 2000);
         }
-      }, 'image/png');
+      });
     });
-    Sfx.play('ui');
   }
   // Scores or Timeline on the end card (the timeline is built the
   // first time it is asked for).
@@ -7703,14 +7839,20 @@
     },
     perf: function () { return perf.ms.slice(); },
     titleSky: function () { return titleSkyNow; },
+    // The album (test hook): each postcard's size in storage; { open: k }
+    // opens one as the journal does.
+    postcards: function (o) {
+      if (o && o.open !== undefined) showPostcard(o.open);
+      return cardsLoad().map(function (c) { return { at: c.at, where: c.where, res: c.res, day: c.day, bytes: JSON.stringify(c).length, ents: (c.e || []).length }; });
+    },
     // The end card's postcard (test hook): its size, what it says, and
     // a data URL when asked ({ url: true }).
     shareCard: function (o) {
       return shareCard().then(function (c) {
         if (!c) return null;
-        var I = shareInfo();
+        var I = cardData();
         return { w: c.width, h: c.height, where: I.where, what: I.what, res: I.res, foe: I.foe, day: I.day,
-                 streak: I.streak, mod: I.mod ? I.mod.id : '', medals: I.medals.map(function (m) { return m[0]; }),
+                 streak: I.streak, mod: I.mod, medals: I.medals, bytes: JSON.stringify(I).length,
                  url: o && o.url ? c.toDataURL('image/png') : '' };
       });
     },

@@ -898,6 +898,23 @@ body.photo #mod-chip, #stage:has(#endcard) #mod-chip { visibility: hidden !impor
 #journal .jr-day.won::after { content: '\2713'; position: absolute; right: 2px; top: 0; color: #2f6a1e; font-weight: 700; }
 #journal .jr-day.today { outline: 2px solid #d98a3a; outline-offset: -1px; }
 #journal .jr-day b { color: #2a1d12; font-size: 11px; }
+/* Journal: the postcard album (each match's card, drawn again from
+   its data when opened). */
+#journal .jr-album { margin: 0 0 12px; }
+#journal .jr-album > span { display: block; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: #6b5640; margin-bottom: 4px; }
+#journal .jr-album > div { display: flex; gap: 8px; overflow-x: auto; padding: 4px 4px 8px; }
+#journal .jr-pc { flex: 0 0 auto; width: 96px; padding: 3px 3px 0; border: 0; background: #fbf8f0; cursor: zoom-in;
+  box-shadow: 0 3px 8px rgba(40,25,10,.35); transition: transform .15s ease-out; }
+#journal .jr-pc img { display: block; width: 96px; height: 64px; object-fit: cover; image-rendering: pixelated; }
+#journal .jr-pc small { display: block; font-size: 10px; color: #5a4630; background: #fbf8f0; padding: 1px 0 2px; text-align: center; }
+#journal .jr-pc.won small { color: #2f6a1e; }
+#journal .jr-pc:hover, #journal .jr-pc:focus-visible { transform: rotate(0deg) scale(1.08) !important; }
+#journal .jr-pc:focus-visible { outline: 2px solid #d98a3a; outline-offset: 2px; }
+#jr-card { position: fixed; inset: 0; z-index: 120; display: flex; align-items: center; justify-content: center;
+  background: rgba(8,6,4,.86); padding: 18px; box-sizing: border-box; }
+#jr-card .pc-inner { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+#jr-card .pc-img canvas { display: block; width: min(94vw, calc((100vh - 90px) * 1.5)); height: auto; box-shadow: 0 12px 40px rgba(0,0,0,.7); }
+#jr-card .pr-btns { display: flex; gap: 8px; }
 /* Short screens (1366x768): the end card fits without a scrollbar when
    it can (Bill r5: M10's card, 5 medals and 6 frames, was 1180 px). */
 @media (max-height: 880px) {

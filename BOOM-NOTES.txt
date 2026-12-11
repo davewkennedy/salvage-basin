@@ -1248,7 +1248,9 @@ Merged next 800be11 (already in boom-next but for Dale's last few).
   seeded random, so one match always gives the same card. The date is
   the challenge's own date, else today. End card buttons wrap now.
   Hook: RtsViewer.shareCard({ url }) -> Promise of { w, h, where,
-  what, res, foe, day, streak, mod, medals, url }. local_smoke checks
+  what, res, foe, day, streak, mod, medals, bytes, url }. The card is
+  drawn from cardData() alone (drawCard(D)), so the journal can draw
+  it again later (see the album below). local_smoke checks
   it on the conceded match. Scratch: boom/sc1.json, sc1.sh (shows the
   card as an image at 1500 x 1000).
 - View menu, Reduce motion (rts.motion: auto follows the system's
@@ -1281,3 +1283,23 @@ Merged next 800be11 (already in boom-next but for Dale's last few).
   Hook RtsViewer.titleSky(); local_smoke opens the title with squalls
   at night and checks it. Cost: squalls adds 14 small gradients a
   frame on the title only. Scratch: boom/tw1.json, tw1.sh.
+- Postcard album (Journal): every live match but a mission leaves its
+  postcard as DATA, never a picture (Hank, Peggy: images would blow
+  the 5 MB quota). localStorage rts.cards, the last 60, oldest dropped
+  first: the card's words, medal keys, the seed for the paper grain,
+  the map as runs ("<0|1|2><count base 36>,") and where things stood
+  at the end ([cat, owner or resource, x2, y2, size], half tiles, at
+  most 160 people). Measured: 2.2 KB for a 72 x 56 map with 109
+  things, so 60 cards are about 130 KB. A full quota drops an eighth
+  of the oldest and tries again (8 tries), then gives up quietly;
+  cardsLoad() skips bad entries and albumHtml() skips any it cannot
+  draw, so the journal always opens. The journal shows "Postcards (n)"
+  under the challenge strip: a scrolling row of little prints (the map
+  in tile colours with buildings in team colours, the date under it,
+  green when won), newest first, a little askew. Click one: the card
+  is drawn again full size with Save picture (a PNG) and Back (Esc);
+  focus goes back to the print. Tear out the pages clears the album.
+  Hooks: RtsViewer.postcards({ open: k }) -> [{ at, where, res, day,
+  bytes, ents }]. local_smoke checks the conceded match is kept as
+  data (200 to 8000 bytes) and opens at 1500 x 1000. Scratch:
+  boom/sc2.json, sc2.sh (nine fake days).
