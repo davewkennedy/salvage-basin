@@ -94,6 +94,15 @@ async function go(url) {
         'a cut-short link (?map=' + cut + ') plays and says so (' + bad.n + ')');
     }
     await leave();
+    // Bill CHECK 2-12: a shared link carries the skills (&ai=), and the
+    // page plays against them without saving them as the player's own.
+    // (Two players: conceding a free-for-all leaves the AIs playing.)
+    await go(base + '?map=random:basin:3:rot&ai=1');
+    st = await waitState((s) => s.map === 'random:basin:3:rot');
+    const la = await evalJs('({ ais: RTS_LOCAL.ais, ai: RTS_LOCAL.ai, saved: localStorage.getItem("rts.ai") })');
+    check(la.ais[0] === 1 && la.ai === 1 && la.saved !== '1',
+      'a shared &ai=1 link sets the opponent for that match (' + JSON.stringify(la) + ')');
+    await leave();
     await go(base + '?map=random:canyon:42');
     st = await waitState();
 
@@ -110,7 +119,7 @@ async function go(url) {
       const s = document.getElementById('mm-seed'); s.value = '77'; s.dispatchEvent(new Event('input'));
       return 1; })()`);
     const link = await evalJs(`document.getElementById('mm-link').textContent`);
-    check(/\?map=random:lakes:77:mirror/.test(link), 'the menu shows a link to the map (' + link + ')');
+    check(/\?map=random:lakes:77:mirror&ai=[1-3]$/.test(link), 'the menu shows a link to the map, with the skill (' + link + ')');
     await evalJs(`document.getElementById('mm-start').click(); 1`);
     await sleep(800);
     st = await waitState((s) => s.spec !== 'random:canyon:42:rot');

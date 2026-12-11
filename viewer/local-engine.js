@@ -148,6 +148,19 @@
         'lakes; seed 0 to 4294967295). Playing ';
     }
     if (mapSpec.indexOf('maps/') !== 0) mission = null;
+    // &ai=2 (one opponent) or &ai=3,1,2 (free-for-all, players 2..n):
+    // the skills the sharer played against (Bill CHECK 2-12). For this
+    // match only: the player's own saved choice is not changed.
+    var ua = /[?&]ai=([1-3](?:,[1-3]){0,2})(?:[&#]|$)/.exec(location.search);
+    if (ua && !mission) {
+      ua[1].split(',').forEach(function (v, i) { aiList[i] = +v; });
+      aiLevel = aiList[0];
+    }
+  }
+  // The &ai= part of a share link for a map spec.
+  function aiParam(spec, ais) {
+    var n = ffaPlayers(spec);
+    return '&ai=' + (n > 2 ? ais.slice(0, n - 1).join(',') : String(ais[0]));
   }
   function aiTag(spec) {
     var n = ffaPlayers(spec);
@@ -370,6 +383,10 @@
     }
     if (tag === '@E') {
       g.ended = true;
+      // Bill CHECK 2-6: no storm countdown over the end card.
+      if (stormEl) { stormEl.chip.hidden = true; clearInterval(stormTimer); }
+      stormState = { phase: 'off', untilTick: 0 };
+      api.storm = 'off';
       g.endLine = text;
       // The mission's own last words, for the end card: the message its
       // win or lose trigger gave as it ended. An end with no such words
@@ -872,9 +889,10 @@
   }
 
   function dropUrlMap() {
-    if (!/[?&]map=/.test(location.search)) return;
+    if (!/[?&](map|ai)=/.test(location.search)) return;
     try {
-      var q = location.search.replace(/([?&])map=[^&#]*&?/, '$1').replace(/[?&]$/, '');
+      var q = location.search.replace(/([?&])map=[^&#]*&?/, '$1').replace(/([?&])ai=[^&#]*&?/, '$1')
+        .replace(/[?&]$/, '');
       history.replaceState(null, '', location.pathname + q + location.hash);
     } catch (e) { /* old browser: the link keeps its map */ }
   }
@@ -966,11 +984,12 @@
       var spec = c.kind === 'random' && c.seed >= 0 ? specFor(c, c.seed) : '';
       if (c.kind === 'daily') {
         q('mm-link').textContent = 'Map: ' + mapLabel(dailyMap().spec) + '. Link: ' +
-          location.origin + location.pathname + '?map=daily';
+          location.origin + location.pathname + '?map=daily' + aiParam(dailyMap().spec, c.ais);
         return;
       }
       q('mm-link').textContent = c.kind !== 'random' ? '' : spec ?
-        'Map: ' + mapLabel(spec) + '. Link: ' + location.origin + location.pathname + '?map=' + spec :
+        'Map: ' + mapLabel(spec) + '. Link: ' + location.origin + location.pathname + '?map=' + spec +
+        aiParam(spec, c.ais) :
         'The map seed is a whole number, 0 to 4294967295.';
     };
     p.onchange = function (ev) {
