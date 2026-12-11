@@ -78,6 +78,21 @@ async function go(url) {
     }
     check(/not understood \(random:canyon:-5\)/.test(bad.n) && / instead\.$/.test(bad.n) &&
       bad.t.some((t) => /not understood/.test(t)), 'a bad map link shows a message (' + bad.n + ')');
+    // A cut-short percent escape (Bill S1) used to throw in
+    // decodeURIComponent and leave a blank map: it is a bad link too.
+    for (const cut of ['%', '%E0%A4%A']) {
+      await leave();
+      await go(base + '?map=' + cut);
+      st = await waitState();
+      for (let i = 0; i < 20; i++) {
+        await sleep(250);
+        bad = await evalJs(`({ local: !!window.RTS_LOCAL, n: (window.RTS_LOCAL && RTS_LOCAL.urlNotice) || '',
+          t: RtsViewer.state().toasts, ok: !!(RtsViewer.state().rep) })`);
+        if (bad.t.some((t) => /not understood/.test(t))) break;
+      }
+      check(bad.local && bad.ok && bad.t.some((t) => /not understood/.test(t)),
+        'a cut-short link (?map=' + cut + ') plays and says so (' + bad.n + ')');
+    }
     await leave();
     await go(base + '?map=random:canyon:42');
     st = await waitState();
