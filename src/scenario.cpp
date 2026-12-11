@@ -109,6 +109,12 @@ bool parseScenarioLine(const std::vector<std::string>& w, const std::string& raw
         sc.leashes.push_back(l);
         return true;
     }
+    if (k == "night") {
+        sc.present = true;
+        if (w.size() != 1) return bad("expected 'night'");
+        sc.night = true;
+        return true;
+    }
     if (k == "victory") {
         sc.present = true;
         if (w.size() != 2 || (w[1] != "standard" && w[1] != "none"))
@@ -249,10 +255,12 @@ bool parseScenarioLine(const std::vector<std::string>& w, const std::string& raw
             a.player = v[0];
         } else if (t == "send") {
             a.type = ActType::Send;
-            if (w.size() != 5 || !ints(2, 3)) return bad("expected 'do send <player> <x> <y>'");
+            if ((w.size() != 5 && w.size() != 6) || !ints(2, 3))
+                return bad("expected 'do send <player> <x> <y> [<what>]'");
             a.player = v[0];
             a.x0 = v[1];
             a.y0 = v[2];
+            a.kind = w.size() == 6 ? w[5] : "army";
         } else if (t == "mark") {
             a.type = ActType::Mark;
             if (w.size() < 5 || !toInt(w[3], v[0]) || !toInt(w[4], v[1]))
@@ -261,6 +269,12 @@ bool parseScenarioLine(const std::vector<std::string>& w, const std::string& raw
             a.x0 = v[0];
             a.y0 = v[1];
             a.text = restAfter(raw, 5);
+        } else if (t == "stop") {
+            a.type = ActType::Stop;
+            if (w.size() != 3 && w.size() != 4) return bad("expected 'do stop <player> [<what>]'");
+            if (!toInt(w[2], v[0])) return bad("expected 'do stop <player> [<what>]'");
+            a.player = v[0];
+            a.kind = w.size() == 4 ? w[3] : "army";
         } else if (t == "storm") {
             a.type = ActType::Storm;
             if (w.size() != 4 || !ints(2, 2) || v[0] < 0 || v[0] > 600 || v[1] < 1 || v[1] > 600)
@@ -320,6 +334,7 @@ bool World::resolveScenario(std::string& err) {
         for (auto& a : t.acts) {
             bool needsPlayer = a.type == ActType::Spawn || a.type == ActType::Reveal ||
                                a.type == ActType::Give || a.type == ActType::Send ||
+                               a.type == ActType::Stop ||
                                a.type == ActType::Win || a.type == ActType::Lose;
             if (needsPlayer && (a.player < 1 || a.player > np))
                 return fail(t, "no player " + std::to_string(a.player));
@@ -329,6 +344,8 @@ bool World::resolveScenario(std::string& err) {
                 if (D.kinds[size_t(a.kindIndex)].isNode())
                     return fail(t, "cannot spawn a resource node");
             }
+            if ((a.type == ActType::Send || a.type == ActType::Stop) && !what(a.kind, a.kindIndex))
+                return fail(t, "unknown kind '" + a.kind + "'");
         }
     }
     return true;
@@ -379,7 +396,8 @@ bool World::condHolds(const TrigCond& c) const {
             return cmpHolds(players_[size_t(c.player)].stock[c.res], c.cmp, c.n);
         case CondType::Fired: {
             uint32_t at = firedAt_[size_t(c.refIndex)];
-            if (c.neg) return at == NEVER || tick_ >= at + uint32_t(c.n);
+            // "!id" alone: never fired; "!id <s>": not in the last <s>.
+            if (c.neg) return at == NEVER || (c.n > 0 && tick_ >= at + uint32_t(c.n));
             return at != NEVER && tick_ >= at + uint32_t(c.n);
         }
         case CondType::Flag: {
@@ -473,9 +491,27 @@ void World::doAction(const TrigAct& a) {
             o.x = std::clamp(a.x0, 0, grid_.w - 1);
             o.y = std::clamp(a.y0, 0, grid_.h - 1);
             for (auto& e : ents_)
-                if (e.alive && e.owner == a.player && whatMatches(WHAT_ARMY, e)) assignOrder(e, o, false);
+                if (e.alive && e.owner == a.player && data_->kinds[e.kind].isUnit() &&
+                    whatMatches(a.kindIndex, e)) {
+                    // Already on its way there: leave it be (a trigger
+                    // that repeats its send does not restart the walk).
+                    if (e.order.type == OrderType::Move && e.order.x == o.x && e.order.y == o.y &&
+                        (e.moving || e.needPath))
+                        continue;
+                    assignOrder(e, o, false);
+                }
             break;
         }
+        case ActType::Stop:
+            for (auto& e : ents_)
+                if (e.alive && e.owner == a.player && data_->kinds[e.kind].isUnit() &&
+                    whatMatches(a.kindIndex, e) && e.order.type != OrderType::Idle) {
+                    e.queue.clear();
+                    stopMoving(e);
+                    e.order = Order{};
+                    e.moveGroup = 0;
+                }
+            break;
         case ActType::Mark: {
             StoryLine m;
             m.type = StoryType::Mark;
@@ -513,8 +549,42 @@ void World::doAction(const TrigAct& a) {
     }
 }
 
+// "leash" for a player with no computer player ("ai none"): what
+// BasicAi does for its own army (src/ai.cpp), done by the sim. Every 8
+// ticks, a soldier that chases a target out of the rectangle (2 tiles
+// of slack), or idles outside it, walks back to the nearest tile inside.
+// Moves given by "do send" are left alone. Mission 4: the ambushers
+// stay by the road instead of following the escort off it.
+void World::holdLeashes() {
+    if (tick_ % 8 != 0) return;
+    for (auto& L : scen_.leashes) {
+        if (aiLevel(L.player) > 0) continue;  // BasicAi holds its own
+        auto inside = [&](Vec2 p) {
+            const int tx = tileOf(p.x), ty = tileOf(p.y);
+            return tx >= L.x0 - 2 && tx <= L.x1 + 2 && ty >= L.y0 - 2 && ty <= L.y1 + 2;
+        };
+        for (auto& e : ents_) {
+            if (!e.alive || e.owner != L.player || !whatMatches(WHAT_ARMY, e)) continue;
+            bool back = false;
+            if (e.order.type == OrderType::Attack) {
+                const Entity* t = find(e.order.target);
+                back = t && !inside(t->pos);
+            } else if (e.order.type == OrderType::Idle) {
+                back = !inside(e.pos);
+            }
+            if (!back) continue;
+            Order o;
+            o.type = OrderType::Move;
+            o.x = std::clamp(tileOf(e.pos.x), L.x0, L.x1);
+            o.y = std::clamp(tileOf(e.pos.y), L.y0, L.y1);
+            assignOrder(e, o, false);
+        }
+    }
+}
+
 void World::runTriggers() {
     if (winner_ >= 0) return;
+    if (!scen_.leashes.empty()) holdLeashes();
     reveals_.erase(std::remove_if(reveals_.begin(), reveals_.end(),
                                   [&](const Reveal& r) { return r.until <= tick_; }),
                    reveals_.end());

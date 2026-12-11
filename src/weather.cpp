@@ -17,8 +17,11 @@
 namespace rts {
 
 int32_t World::sightOf(const KindDef& kd) const {
-    if (stormPhase_ != 2) return kd.sight;
-    return std::max(std::min<int32_t>(kd.sight, 2), kd.sight * 2 / 5);
+    // Never under 2 tiles (or the normal sight, if that is less).
+    const int32_t floor = std::min<int32_t>(kd.sight, 2);
+    if (stormPhase_ == 2) return std::max(floor, kd.sight * 2 / 5);
+    if (scen_.night) return std::max(floor, kd.sight * 3 / 5);
+    return kd.sight;
 }
 
 int32_t World::speedOf(const KindDef& kd) const {
