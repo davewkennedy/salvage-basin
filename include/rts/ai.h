@@ -138,8 +138,23 @@ private:
     uint32_t raidFrom_ = 0;
     bool stream_ = false;        // rusher: after the first attack, small groups
     int rebalance_ = 2;          // hard: workers moved off a surplus every 30 s
+    int32_t surplus_ = 600;      // ... a stock of at least this (2 x PLENTY)
     uint32_t leanUntil_ = 0;     // boomer: until this tick, at most
     int leanArmy_ = 0;           // ... this many soldiers (greed)
+    // Bill round 6. A hit on the camp: alarmAt_ or more enemy soldiers in
+    // view within 14 tiles of our buildings. It lifts the lean cap for
+    // alarmTicks_ (hard boomer), and while they outnumber the soldiers at
+    // home, pullWorkers_ workers per raider join in (hard boomer and
+    // turtle; 0 = never).
+    uint32_t alarmTicks_ = 0;
+    uint32_t alarmUntil_ = 0;
+    int pullWorkers_ = 0;
+    int alarmAt_ = 1;
+    // Hard rusher (Bill round 6): each raid sent makes the next group
+    // streamGrow_ bigger, up to streamCap_ (0 = the old half groups).
+    int streamGrow_ = 0;
+    int streamCap_ = 0;
+    int raidsSent_ = 0;
     std::vector<EntityId> raidGroup_;  // rusher and turtle: soldiers out raiding
 };
 

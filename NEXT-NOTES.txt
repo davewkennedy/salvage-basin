@@ -873,6 +873,73 @@ WHAT'S NEW
      as do 1-3; and &ai= (and &aistyle=) with no &map= apply to the
      saved map instead of being ignored. modes_smoke checks ?ai=hard
      and RTS_LOCAL.conceded after a concede.
+40. Bill's playtest round 6, the rest (via Hank, 12-11 afternoon). All
+   on the fair engine with the new unit counters.
+   - 6-6: native play takes the AI's skill, plan and mop-up.
+     tools/live_server.js --ai 1|2|3|easy|normal|hard, --style
+     plain|rusher|boomer|turtle|auto, --mopup, passed to rts_live (so
+     they ride in the meta line and pstyle); New match keeps them.
+     play.sh passes anything after its token on; play.ps1 has -Ai,
+     -Style and -MopUp. viewer_smoke checks the stream's meta
+     ("ai=3 style=turtle mopup=1") and pstyle lines, and that --ai
+     super is refused.
+   - Boomhauer: rts_headless replays had conceded= on the end line all
+     along (ReplayWriter::end, since e009ae7); his build was older. The
+     printed final_tick line now carries it too, and live_replay_verify
+     part 10 checks both on a mop-up concede (seed 1, hard v normal).
+   - 6-2 (tuning): hard Builders and hard Raiders gave in to anyone who
+     follows the plan line. Changes, all hard only (easy and normal
+     untouched; the normal hash stays e32895540d78856a, asserted):
+     Builders: a home guard of 4 (was 3) while lean until 7:00, and a
+       hit on the camp (5+ enemy soldiers in view within 14 tiles of a
+       building) lifts the lean cap for 90 s; while such a hit
+       outnumbers the soldiers at home, workers join in (2 per raider,
+       the nearest within 10 tiles; workers chasing past 16 tiles
+       stop).
+     Raiders: the stream grows by one with each raid (the old half
+       groups of 3-4, then 4, 5, ... up to 8), and up to 6 workers a
+       half-minute leave a stock of 300 (was 2 off 600), so raids are
+       not starved of water and scrap by a salt pile.
+     Wall-keepers: workers join the home guard too (2 per raider, once
+       2+ raiders outnumber it), so the bigger raid stream does not
+       turn rusher > turtle around.
+   Scripted person plans (tests/test_ai_style.cpp playPlan; sweep with
+   RTS_PLAN_SWEEP=1, 3 seeds x 4 maps = 12 matches a row). HIT: 5+
+   soldiers attack-move on their hall at 5:40, every idle one follows.
+   GUARD: soldiers stay home and fight what comes within 14 tiles,
+   then push with 12 from 8:00. Won (of 12), won before 15:00, and our
+   units lost, mean of the wins:
+                           before            after
+     HIT   v Builders      12, 10 early,  9  12, 4 early, 26
+     HIT   v Raiders       12, 12 early,  3  12, 11 early, 6
+     HIT   v Wall-keepers  10,  2 early, 37  11, 0 early, 46
+     GUARD v Builders      10,  4 early, 28  11, 1 early, 37
+     GUARD v Raiders       12, 12 early,  2  12, 12 early, 4
+     GUARD v Wall-keepers   9,  0 early, 41   9, 0 early, 40
+   The early hit no longer wins outright: on seed 1 of the four maps
+   it won three of four before 15:00 losing 2-4 units; now none (14:44
+   losing 15 at best). Test ai_hard_builders_answer_an_early_hit.
+   Raiders against a guard did not move: the guard plan still wins all
+   12 by 11-15 minutes. Making the rusher strong enough to hurt it
+   (14-16 workers, more on water and scrap) made it beat the
+   Wall-keepers too (81-77 to 95-65 for the rusher, three tries), which
+   breaks the rock-paper-scissors of item 33, and still did not move
+   the guard plan. I kept the growing stream (raids of 5-8 instead of
+   2-4 later on) and left the rest.
+   The lever, if David wants hard Raiders harder for people even at
+   the cost of the triangle: the rusher's worker count (12) and
+   gather weights.
+   AI v AI (tools/ai_levels.sh 20 45, 160 matches a row, row first):
+                           before            after
+     rusher v normal       158-2,   0        158-2,   0
+     boomer v normal       153-4,   3        146-7,   7
+     turtle v normal       156-2,   2        156-3,   1
+     rusher v boomer        92-67,  1         94-63,  3
+     turtle v rusher       126-34,  0         96-64,  0
+     boomer v turtle       122-34,  4        131-11, 18
+   Hard is no stronger against normal (boomer a little weaker), and
+   rusher > boomer > turtle > rusher still holds. Turtle beats rusher
+   by less than before; boomer v turtle draws more (18 of 160).
 
 THE SECOND ARC: "THE WET SEASON" (missions 6-10)
 ------------------------------------------------------------------------------
@@ -955,8 +1022,9 @@ HOW TO TRY IT
 
 TESTS
 ------------------------------------------------------------------------------
-137 unit tests, --skip-perf (normal hash asserted, mop-up, M10 fords
-and raid line, M9 zone,
+139 unit tests, --skip-perf (normal hash asserted, the early hit on
+hard Builders, a plan sweep that runs only with RTS_PLAN_SWEEP=1,
+mop-up, M10 fords and raid line, M9 zone,
 attack-move, the M6 tide lines, the three
 ai_style tests,
 campaign_5_other_clan_razes_a_hall,
