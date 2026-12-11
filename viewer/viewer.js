@@ -57,11 +57,22 @@
   var TEAM_STD = COLORS.p.slice();
   var TEAM_CB = [null, '#e69f00', '#56b4e9', '#009e73', '#cc79a7', '#f0e442', '#0072b2', '#d55e00', '#999999'];
   var TEAM_WORD_STD = [null, 'red', 'blue', 'green', 'purple'], TEAM_WORD_CB = [null, 'orange', 'sky blue', 'green', 'pink'];
+  // Civilians (M7's "Field folk"): a side a mission names as folk is
+  // not an enemy, so it wears a plain undyed cream instead of a team
+  // colour, the pointer does not offer to attack it and a right-click
+  // on it walks there. Hook for later: RTS_LOCAL.civilSides ({ 3: 1 }).
+  var CIVIL_COL = '#e4dcc8';
+  function civil(p) {
+    if (!(p > 1) || !rep) return false;
+    var L = window.RTS_LOCAL;
+    if (live && L && L.civilSides && L.civilSides[p]) return true;
+    return /\b(folk|families|villagers)\b/i.test(pName(p));
+  }
   function teamWord(p) { return (opts.cb ? TEAM_WORD_CB : TEAM_WORD_STD)[p] || ''; }
   function applyTeamColours() {
     var src = opts.cb ? TEAM_CB : TEAM_STD;
-    for (var i = 1; i < src.length; i++) COLORS.p[i] = src[i];
-    for (var j = 1; j <= 4; j++) document.documentElement.style.setProperty('--p' + j, src[j]);
+    for (var i = 1; i < src.length; i++) COLORS.p[i] = civil(i) ? CIVIL_COL : src[i];
+    for (var j = 1; j <= 4; j++) document.documentElement.style.setProperty('--p' + j, COLORS.p[j]);
     document.documentElement.classList.toggle('big-ui', opts.big);
     hudKey = '';  // redraw the panels
     if (rep) buildLegend();
@@ -210,7 +221,7 @@
     for (var p = 2; p <= np; p++) k += pName(p) + '|';
     if (k === namesKey) return;
     namesKey = k;
-    buildLegend();
+    applyTeamColours();
     for (var q = 2; q <= np; q++) {
       var o = $('fog').querySelector('option[value="' + q + '"]');
       if (o) o.textContent = pName(q) + ' view';
@@ -2051,7 +2062,7 @@
         if (!best) return;
         var c = (K.n.get(best.id) || 0) + 1;
         K.n.set(best.id, c);
-        K.log.push({ id: best.id, kind: best.kind, owner: best.owner, t: a.tick, x: v.x / S, y: v.y / S, n: c });
+        K.log.push({ id: best.id, kind: best.kind, owner: best.owner, t: a.tick, x: v.x / S, y: v.y / S, kx: best.x / S, ky: best.y / S, n: c });
       });
     }
   }
@@ -2157,16 +2168,18 @@
   var RANK_NAMES = ['', 'Blooded', 'Veteran', 'Hero of the basin'];
   // A unit of yours that goes up a rank (2, 5, 9 kills) says so in
   // live play: gold words rising off it and a short brass call. Kills
-  // caught up after a jump or a reset are not called out.
-  var rankSeen = { k: null, n: 0 };
+  // caught up after a jump or a reset, or more than 4 s of game time
+  // old (a hidden tab catching up), are not called out.
+  var rankSeen = { k: null, n: 0, last: null };
   function rankCallouts() {
-    if (rankSeen.k !== kills) { rankSeen = { k: kills, n: kills.log.length }; return; }
-    var log = kills.log;
-    if (!live || log.length - rankSeen.n > 6) { rankSeen.n = log.length; return; }
+    if (rankSeen.k !== kills) { rankSeen.k = kills; rankSeen.n = kills.log.length; return; }
+    var log = kills.log, old = headTick - 4 * (rep.meta.tps || 20);
+    if (!live) { rankSeen.n = log.length; return; }
     for (; rankSeen.n < log.length; rankSeen.n++) {
       var l = log[rankSeen.n];
-      if (l.owner !== 1 || rankOf(l.n) <= rankOf(l.n - 1)) continue;
-      fx.text(l.x, l.y - 0.4, kindName(l.kind) + ': ' + RANK_NAMES[rankOf(l.n)] + '!', '#ffd36a');
+      if (l.owner !== 1 || l.t < old || rankOf(l.n) <= rankOf(l.n - 1)) continue;
+      fx.text(l.kx, l.ky - 1.0, kindName(l.kind) + ': ' + RANK_NAMES[rankOf(l.n)] + '!', '#ffd36a', 2.6);
+      rankSeen.last = { id: l.id, rank: rankOf(l.n), t: l.t, x: l.kx, y: l.ky };
       cuePlay('rankUp', 0.8);
     }
   }
@@ -2230,7 +2243,7 @@
     show.forEach(function (id) {
       var d = byId.get(id), e = d.e, k = rep.kinds[e.kind], hover = selected.indexOf(id) < 0;
       var col = k.cat === 'n' ? '#f4f1ea' : (live ? e.owner === 1 : true) ? '#ffe14d' : '#ff6b5a';
-      if (live && e.owner && e.owner !== 1) col = '#ff6b5a';
+      if (live && e.owner && e.owner !== 1) col = civil(e.owner) ? CIVIL_COL : '#ff6b5a';
       var x = d.x / sub(), y = d.y / sub();
       proj.at(ctx, x, y, 0);
       ctx.globalAlpha = hover ? 0.45 : 1;
@@ -3713,6 +3726,8 @@
     fast:   { move: ['Riding!', 'Swift as dust.', 'On the wind.'],
               attack: ['Run them down!', 'Hooves and fury!', 'After them!'] },
     other:  { move: ['Moving.'], attack: ['Attacking.'] },
+    // Folk who have just joined you (M7).
+    join: ["We're with you!", 'Take us home!', 'Thank the rain you came!', 'Lead on, we follow.'],
     // Clicked on alone (now and then): a word back.
     select: { worker: ['Yes?', 'Need a hand?', 'Sacks are empty.', 'What wants doing?'],
               melee: ['Ready.', 'Point me at them.', 'Waiting on you.'],
@@ -3727,7 +3742,7 @@
     if (now - barkAt < 2000 && !(bark && bark.sel && order !== 'select')) return;
     var u = units[Math.floor(Math.random() * units.length)], k = rep.kinds[u.kind] || {};
     var key = String(k.key || '').replace(/_.*$/, ''), set = BARKS[key] || BARKS.other;
-    var lines = order === 'select' ? BARKS.select[key] : set[order] || set.move;
+    var lines = order === 'select' ? BARKS.select[key] : order === 'join' ? BARKS.join : set[order] || set.move;
     if (!lines) return;
     var line = lines[Math.floor(Math.random() * lines.length)];
     if (line === barkLast && lines.length > 1) line = lines[(lines.indexOf(line) + 1) % lines.length];
@@ -3870,6 +3885,12 @@
         if (others.length) send({ type: 'move', units: others.map(function (e) { return e.id; }), x: tx, y: ty, queue: queue });
         barkFor(gatherers.length ? gatherers : others, gatherers.length ? 'gather' : 'move');
         cmdMark('190,230,255', t.x / sub(), t.y / sub());
+        return;
+      }
+      if (t.owner && t.owner !== 1 && civil(t.owner)) {
+        send({ type: 'move', units: ids, x: Math.floor(t.x / sub()), y: Math.floor(t.y / sub()), queue: queue });
+        barkFor(units, 'move');
+        cmdMark('228,220,200', t.x / sub(), t.y / sub());
         return;
       }
       if (t.owner && t.owner !== 1) {
@@ -5082,8 +5103,44 @@
       var b = rep.frames[i + 1];
       info.see = function (e) { return canSee(b, fogView, e); };
       fx.observe(rep.frames[i], b, info);
+      convertsIn(rep.frames[i], b);
     }
     observedIdx = fi;
+  }
+  // A group changing sides (M7's "do convert": folk joining you, or
+  // taken by the raiders): a soft ring and dust on each one that you
+  // can see, and per group (within 6 tiles) one line rising from under
+  // the group, clear of the bark ("Field folk join us!"), a chime and,
+  // live, a bark of thanks from one of them. Hook: RtsViewer.joins()
+  // lists the last 10.
+  var joins = [];
+  function convertsIn(a, b) {
+    var S = sub(), groups = [];
+    b.ents.forEach(function (e) {
+      var o = a.ents.get(e.id);
+      if (!o || o.owner === e.owner || !o.owner || !e.owner) return;
+      if (!canSee(b, fogView, e) && !canSee(a, fogView, o)) return;
+      var x = e.x / S, y = e.y / S, g = null;
+      for (var i = 0; i < groups.length && !g; i++) {
+        var q = groups[i];
+        if (q.from === o.owner && q.to === e.owner && Math.abs(q.x / q.n - x) < 6 && Math.abs(q.y / q.n - y) < 6) g = q;
+      }
+      if (!g) groups.push(g = { from: o.owner, to: e.owner, x: 0, y: 0, n: 0, ymax: -1e9, ents: [] });
+      g.x += x; g.y += y; g.n++; g.ents.push(e); g.ymax = Math.max(g.ymax, y);
+      fx.ring(x, y, 0.8, e.owner === 1 ? '240,230,190' : '255,140,120', 0.9);
+      fx.dust(x, y, 4, 0.5);
+    });
+    groups.forEach(function (g) {
+      var x = g.x / g.n, y = g.y / g.n, mineNow = g.to === (live ? 1 : fogView || 1);
+      var who = pName(g.from), line = mineNow ? who + (g.n > 1 ? ' join us!' : ' joins us!')
+        : g.from === (live ? 1 : fogView || 1) ? who + ' lost to ' + pName(g.to) : 'Taken by ' + pName(g.to);
+      if (/^Player \d+$/.test(who) && mineNow) line = (g.n > 1 ? g.n + ' join us!' : 'One joins us!');
+      fx.text(x, g.ymax + 0.9, line, mineNow ? '#c8f0a0' : '#ff9b84', 2.6);
+      joins.push({ from: g.from, to: g.to, n: g.n, t: b.tick, x: x, y: y, line: line });
+      if (joins.length > 10) joins.shift();
+      if (live || (playing && speed <= 8)) cuePlay(mineNow ? 'join' : 'taken', 0.85);
+      if (live && g.to === 1) { barkAt = 0; barkFor(g.ents, 'join'); }
+    });
   }
 
   // Sounds for what fx saw, louder near the middle of the view and
@@ -6286,6 +6343,10 @@
       return rollLoad().length;
     },
     cues: function () { return cue.heard.slice(); },
+    // The last rank-up called out live: { id, rank, t, x, y } (tests).
+    rankUp: function () { return rankSeen.last || null; },
+    joins: function () { return joins.slice(); },
+    civil: function (p) { return civil(p); },
     fords: function () { return fordsState(); },
     coach: function () { return { selected: coach.selected, commanded: coach.commanded }; },
     bark: function () { return bark ? { id: bark.id, text: bark.text } : null; },

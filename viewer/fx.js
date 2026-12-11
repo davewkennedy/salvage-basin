@@ -98,8 +98,8 @@
   Fx.prototype.marker = function (x, y, col) {
     this.add({ k: 'marker', x: x, y: y, z: 0, life: 0.55, col: col });
   };
-  Fx.prototype.text = function (x, y, s, col) {
-    this.add({ k: 'text', x: x, y: y, z: 0.6, vz: 0.6, vx: 0, vy: 0, life: 1.4, s: s, col: col });
+  Fx.prototype.text = function (x, y, s, col, life) {
+    this.add({ k: 'text', x: x, y: y, z: 0.6, vz: life ? 0.35 : 0.6, vx: 0, vy: 0, life: life || 1.4, s: s, col: col });
   };
   Fx.prototype.slash = function (x, y, ang, col) {
     this.add({ k: 'slash', x: x, y: y, z: 0.25, ang: ang, life: 0.22, col: col || '255,245,220' });

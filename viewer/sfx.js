@@ -183,6 +183,10 @@
     tideWarn: [4.0,  function (t, o) { [0, 0.9].forEach(function (d) { tone('sine', 196, 194, t + d, 1.6, 0.22, o); tone('sine', 294, 291, t + d, 1.2, 0.1, o); tone('sine', 523, 518, t + d, 0.7, 0.05, o); }); }],
     // A unit of yours going up a rank: a short brass call.
     rankUp:   [0.6,  function (t, o) { horn(392, t, 0.16, 0.12, o); horn(523, t + 0.15, 0.32, 0.14, o); }],
+    // Stranded folk joining your side: a warm rising three-note chime;
+    // taken by another side: a falling pair.
+    join:     [1.0,  function (t, o) { [392, 494, 587].forEach(function (f, i) { tone('triangle', f, f, t + i * 0.12, 0.7 - i * 0.1, 0.12, o); tone('sine', f * 2, f * 2, t + i * 0.12, 0.4, 0.03, o); }); }],
+    taken:    [0.8,  function (t, o) { tone('triangle', 330, 326, t, 0.35, 0.12, o); tone('triangle', 262, 247, t + 0.2, 0.6, 0.12, o); }],
     // A unit answering an order (barks): a little three-syllable
     // mumble, square waves through a vowel-ish bandpass, at the
     // speaker's pitch.
