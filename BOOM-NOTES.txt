@@ -1269,3 +1269,15 @@ Merged next 800be11 (already in boom-next but for Dale's last few).
 - Hook: RtsViewer.camera({ motion, text }) returns motion and text.
   local_smoke checks both switch the page (classes, zoom, storage) and
   puts them back. Scratch: boom/tx1.json, tx1.sh.
+- Title weather: the title scene takes today's twist (Art
+  drawTitleScene o.weather). Squall season: a brown dust-storm wall
+  rolls in behind the far dunes from the left, its top boiling in slow
+  billows, twice the grit blowing faster, a brown cast. Still air: no
+  haze bands, no blowing dust. Drought: a white-hot sky and heat
+  shimmer wavering over the far crest. Other twists: the usual scene.
+  After dark on your own clock (21:00 to 5:00) it is the moonlit scene
+  (stars, moon, lanterns), the twist's weather too. Reduce motion
+  holds the scene still. ?titlewx=<twist>&titlenight=0|1 force it.
+  Hook RtsViewer.titleSky(); local_smoke opens the title with squalls
+  at night and checks it. Cost: squalls adds 14 small gradients a
+  frame on the title only. Scratch: boom/tw1.json, tw1.sh.

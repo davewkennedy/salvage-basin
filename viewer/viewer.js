@@ -7214,7 +7214,7 @@
     firstRunHint(tuts);
     titleTips();
     if (daily) todayPreview(daily);
-    var bg = $('title-bg'), g = bg.getContext('2d'), wellOn = { well: camp.length > 0 && arcDone(1) };
+    var bg = $('title-bg'), g = bg.getContext('2d'), wellOn = titleSky(camp.length > 0 && arcDone(1), chal);
     (function frame(now) {
       if (!titleOpen) return;
       var r = bg.getBoundingClientRect(), d = window.devicePixelRatio || 1;
@@ -7222,10 +7222,26 @@
         bg.width = Math.round(r.width * d);
         bg.height = Math.round(r.height * d);
       }
-      Art.drawTitleScene(g, bg.width, bg.height, now / 1000, wellOn);
+      // Reduce motion: the scene holds still (one moment of it).
+      Art.drawTitleScene(g, bg.width, bg.height, reduceMotion ? 40 : now / 1000, wellOn);
       requestAnimationFrame(frame);
     })(performance.now());
     $('title-skirmish').focus();
+  }
+  // The title's sky: today's twist sets the weather (a dust storm
+  // coming for squalls, still air for calm, a white-hot sky for
+  // drought), and after dark on your clock (21:00 to 5:00) it is the
+  // moonlit scene. ?titlewx=<twist>&titlenight=0|1 for screenshots.
+  var titleSkyNow = null;
+  function titleSky(well, chal) {
+    var o = { well: !!well, weather: chal && chal.mod ? chal.mod.id : '', night: false };
+    var hr = new Date().getHours();
+    o.night = hr >= 21 || hr < 5;
+    var m = /[?&]titlewx=(\w*)/.exec(location.search), n = /[?&]titlenight=([01])/.exec(location.search);
+    if (m) o.weather = m[1];
+    if (n) o.night = n[1] === '1';
+    titleSkyNow = o;
+    return o;
   }
   // A tip under the title menu, a new one every 8 seconds.
   var TIPS = [
@@ -7686,6 +7702,7 @@
       return earnMedals(p || 1);
     },
     perf: function () { return perf.ms.slice(); },
+    titleSky: function () { return titleSkyNow; },
     // The end card's postcard (test hook): its size, what it says, and
     // a data URL when asked ({ url: true }).
     shareCard: function (o) {

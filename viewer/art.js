@@ -1794,8 +1794,12 @@
   // o.well: the Long Well on the near ridge. o.night: the same dunes by
   // moonlight (a night mission's intro): stars, a moon, cold light, and
   // a file of lanterns walking the middle ridge.
+  // o.weather: today's twist on the title. 'squalls' a dust storm
+  // rolling in behind the far dunes and more grit in the air; 'calm'
+  // still, clear air (no haze bands, no blowing dust); 'drought' a
+  // bleached sky and heat shimmer over the far ridge.
   function drawTitleScene(ctx, w, h, t, o) {
-    var night = !!(o && o.night), midPts = null;
+    var night = !!(o && o.night), midPts = null, wx = (o && o.weather) || '';
     var sky = ctx.createLinearGradient(0, 0, 0, h * 0.75);
     if (night) {
       sky.addColorStop(0, '#070a18');
@@ -1843,8 +1847,14 @@
     circle(ctx, sx, sy, sr); ctx.fill();
     // Haze bands across the sun.
     ctx.fillStyle = 'rgba(200,120,80,.25)';
-    for (var b = 0; b < 3; b++) ctx.fillRect(0, sy - sr * 0.2 + b * sr * 0.35, w, sr * 0.08);
+    if (wx !== 'calm') for (var b = 0; b < 3; b++) ctx.fillRect(0, sy - sr * 0.2 + b * sr * 0.35, w, sr * 0.08);
+    if (wx === 'drought') {
+      // A white-hot sky: the colour burnt out of it.
+      ctx.fillStyle = 'rgba(255,236,200,.22)';
+      ctx.fillRect(0, 0, w, h * 0.7);
     }
+    }
+    if (wx === 'squalls') titleStorm(ctx, w, h, t, night);
     // Dunes: far, middle (with the tower), near.
     function ridge(base, amp, speed, col, seed, extra) {
       ctx.fillStyle = col;
@@ -1873,7 +1883,19 @@
       }
       if (extra) extra(pts);
     }
-    ridge(h * 0.66, h * 0.05, 0.004, '#b77a4e', 1.3);
+    ridge(h * 0.66, h * 0.05, 0.004, '#b77a4e', 1.3, wx === 'drought' && !night ? function (pts) {
+      // Heat shimmer: thin bright lines that waver over the far crest.
+      ctx.lineWidth = Math.max(1, h * 0.002);
+      for (var hb = 0; hb < 5; hb++) {
+        ctx.strokeStyle = 'rgba(255,240,210,' + (0.16 - hb * 0.025).toFixed(3) + ')';
+        ctx.beginPath();
+        for (var k = 0; k < pts.length; k += 2) {
+          var yy = pts[k + 1] - h * (0.012 + hb * 0.011) + Math.sin(pts[k] * 0.05 + t * (2.4 + hb * 0.5) + hb) * h * 0.003;
+          if (k) ctx.lineTo(pts[k], yy); else ctx.moveTo(pts[k], yy);
+        }
+        ctx.stroke();
+      }
+    } : null);
     ridge(h * 0.74, h * 0.06, 0.009, '#8f5a3b', 2.1, function (pts) {
       midPts = pts;
       // The tower stands on the middle ridge, a third of the way across.
@@ -1949,12 +1971,20 @@
       var R = rng(77);
       for (var i = 0; i < 90; i++) titleDust.push([R(), R(), 0.3 + R() * 0.9, R()]);
     }
-    titleDust.forEach(function (d) {
-      var x = ((d[0] + t * 0.05 * d[2]) % 1) * w, y = d[1] * h + Math.sin(t * d[2] + d[3] * 9) * h * 0.02;
-      ctx.strokeStyle = 'rgba(255,225,180,' + ((0.12 + 0.2 * d[3]) * (night ? 0.35 : 1)).toFixed(3) + ')';
+    // Squalls: the same grit twice over, faster and longer; calm: none.
+    var gusts = wx === 'squalls' ? 2 : wx === 'calm' ? 0 : 1;
+    for (var gp = 0; gp < gusts; gp++) titleDust.forEach(function (d) {
+      var sp = gusts > 1 ? 2.6 + gp * 0.8 : 1, d0 = gp ? (d[0] + 0.37) % 1 : d[0], d1 = gp ? (d[1] + 0.21) % 1 : d[1];
+      var x = ((d0 + t * 0.05 * d[2] * sp) % 1) * w, y = d1 * h + Math.sin(t * d[2] + d[3] * 9) * h * 0.02;
+      ctx.strokeStyle = (gusts > 1 ? 'rgba(235,190,130,' : 'rgba(255,225,180,') + ((0.12 + 0.2 * d[3]) * (night ? 0.35 : 1)).toFixed(3) + ')';
       ctx.lineWidth = 1 + d[2];
-      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - 10 - d[2] * 20, y + 2); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - (10 + d[2] * 20) * sp, y + 2 * sp); ctx.stroke();
     });
+    if (wx === 'squalls') {
+      // The air goes brown as the storm nears.
+      ctx.fillStyle = night ? 'rgba(60,50,60,.16)' : 'rgba(150,95,50,.14)';
+      ctx.fillRect(0, 0, w, h);
+    }
     if (night && midPts) {
       // Six lanterns walking the middle ridge, a little apart, each
       // bobbing with its bearer's step.
@@ -1972,6 +2002,44 @@
         circle(ctx, lx, ly, Math.max(1.5, h * 0.006)); ctx.fill();
       }
     }
+  }
+
+  // A dust storm rolling in behind the far dunes on the title: a dark
+  // brown wall from the left, its top boiling in slow billows, lit warm
+  // where the sun catches it. Drawn before the dunes, so they stand in
+  // front of it.
+  function titleStorm(ctx, w, h, t, night) {
+    var base = h * 0.7, top = h * 0.36;
+    ctx.save();
+    var wall = ctx.createLinearGradient(0, top, 0, base);
+    wall.addColorStop(0, night ? 'rgba(70,62,78,.0)' : 'rgba(150,90,52,.0)');
+    wall.addColorStop(0.25, night ? 'rgba(62,56,72,.75)' : 'rgba(132,78,44,.82)');
+    wall.addColorStop(1, night ? 'rgba(40,36,50,.95)' : 'rgba(96,56,34,.95)');
+    // The wall thins out to the right, where the sun still shows.
+    ctx.beginPath();
+    ctx.moveTo(0, base);
+    for (var x = 0; x <= w + 10; x += 10) {
+      var u = x / w, fade = Math.max(0, 1 - u * 1.25);
+      var y = base - (base - top) * fade * (0.8 + 0.2 * Math.sin(u * 7 + t * 0.15));
+      ctx.lineTo(x, y);
+    }
+    ctx.lineTo(w, base);
+    ctx.closePath();
+    ctx.fillStyle = wall;
+    ctx.fill();
+    // Billows along the top edge, turning slowly.
+    for (var i = 0; i < 14; i++) {
+      var bu = (i + 0.5) / 14 * 0.8, bx = bu * w + Math.sin(t * 0.2 + i * 1.7) * w * 0.01;
+      var bf = Math.max(0, 1 - bu * 1.25), by = base - (base - top) * bf * 0.9;
+      var br = h * (0.035 + 0.05 * bf) * (1 + 0.08 * Math.sin(t * 0.5 + i));
+      if (bf <= 0.05) continue;
+      var bg = ctx.createRadialGradient(bx - br * 0.3, by - br * 0.4, br * 0.1, bx, by, br);
+      bg.addColorStop(0, night ? 'rgba(120,112,130,.5)' : 'rgba(214,150,96,.55)');
+      bg.addColorStop(1, night ? 'rgba(60,54,70,0)' : 'rgba(132,78,44,0)');
+      ctx.fillStyle = bg;
+      ctx.fillRect(bx - br, by - br, br * 2, br * 2);
+    }
+    ctx.restore();
   }
 
   // ===================================================== campaign done

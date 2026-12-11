@@ -290,6 +290,26 @@ const newLines = async (n0, re) => (await evalJs(SENT)).slice(n0).filter((l) => 
     check(acc && acc.on[0] && acc.on[1] && Math.abs(acc.on[2] - 1.34) < 0.01 && acc.on[3] === '3' && !acc.off[0] && !acc.off[1] && !acc.off[2],
       'Reduce motion and Text size switch the page (' + JSON.stringify(acc) + ')');
 
+    // The title's sky: a dust storm for the squalls twist, at night.
+    await cdp('Page.navigate', { url: base + '?title=1&titlewx=squalls&titlenight=1' });
+    let sky = null;
+    for (let i = 0; i < 40 && !sky; i++) {
+      await sleep(250);
+      sky = await evalJs('window.RtsViewer && RtsViewer.titleSky() && document.getElementById("title-bg") ? RtsViewer.titleSky() : null').catch(() => null);
+    }
+    check(sky && sky.weather === 'squalls' && sky.night === true, 'the title sky takes the twist and the night (' + JSON.stringify(sky) + ')');
+    await sleep(500);
+    await shot('web-6-title-squalls.png');
+    // Start the match waiting behind the title and end it, so leaving
+    // does not ask (a held match does not take the concede).
+    await evalJs("document.getElementById('title-skirmish').click(); 1").catch(() => null);
+    await sleep(1500);
+    await evalJs("RTS_LOCAL.post('cmd', { type: 'concede' }); 1").catch(() => null);
+    for (let i = 0; i < 40; i++) {
+      await sleep(150);
+      if (await evalJs('!!(RtsViewer.state().rep && RtsViewer.state().rep.end)').catch(() => false)) break;
+    }
+
     // Phones get the "not available on mobile yet" page; tablets play.
     const visit = async (ua, w, h) => {
       await cdp('Emulation.setUserAgentOverride', { userAgent: ua });
