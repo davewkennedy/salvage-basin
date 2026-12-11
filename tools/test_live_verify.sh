@@ -66,8 +66,11 @@ head -1 "$c1" | grep -q '^RTSC 1$' || { echo "compact file has no RTSC header"; 
 "$bin/rts_live" --verify "$c1" > /dev/null || { echo "compact replay does not verify"; fail=1; }
 "$bin/rts_live" --expand "$c1" "$x1" > /dev/null || { echo "expand failed"; fail=1; }
 cmp -s "$out1" "$x1" || { echo "expanded replay differs from the original"; fail=1; }
-sed -i '0,/^C .* 30 20 /s/ 30 20 / 31 20 /' "$c1"   # the first move, one tile off
-grep -q ' 31 20 ' "$c1" || { echo "test did not edit the compact replay"; fail=1; }
+# The first move, sent to the far corner instead: one tile off was not
+# enough on a loaded machine, where the stop can come a tick or two
+# after the move and the first steps toward 31,20 and 30,20 agree.
+sed -i '0,/^C .* 30 20 /s/ 30 20 / 2 45 /' "$c1"
+grep -q ' 2 45 ' "$c1" || { echo "test did not edit the compact replay"; fail=1; }
 "$bin/rts_live" --verify "$c1" > /dev/null 2>&1 && { echo "an edited compact replay still verifies"; fail=1; }
 
 # 5. Free-for-all (SRS-FFA): four players, one skill per computer

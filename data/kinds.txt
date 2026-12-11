@@ -19,7 +19,7 @@ names = worker melee ranged fast structure
 [counters]
 melee fast = 200
 fast ranged = 200
-ranged melee = 150
+ranged melee = 200
 melee structure = 150
 ranged structure = 50
 
@@ -68,7 +68,7 @@ hp = 80
 sight = 6
 radius = 30
 speed = 160
-cost = 80 0 0 60
+cost = 60 0 0 50
 train_time = 25
 attack = 8
 reload_ms = 1800

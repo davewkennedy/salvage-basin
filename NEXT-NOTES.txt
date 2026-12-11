@@ -15,7 +15,8 @@ merge (Dale):
 - the two saved-match fixtures (tests/fixtures/normal-2p-quiet-a and
   -b) are re-recorded on the fair engine from the same seeds (11454,
   11459) and the same one command at tick 556; saved_matches_verify
-  expects MATCH again (they end at 9:34 and 8:37; player 2 wins both);
+  expects MATCH again (they end at 9:34 and 8:37; player 2 wins both;
+  re-recorded again after the counter change: see JUDGEMENT CALLS);
 - the sample replays are remade (tools/regen_samples.sh): seed 1 goes
   60 minutes with no winner, seed 4 ends at 36:00, player 1 winning.
 What follows is the case as it was put to David.
@@ -362,9 +363,8 @@ WHAT'S NEW
    so they never travel; judge M4 by the escort plan. Normal-seat M2
    and M3 match exactly, because normal is frozen. The hard-seat gains
    there come from the hard AI changes.
-   Unit counters (tools/counter_sweep): see JUDGEMENT CALLS. There is a
-   proposal for data/kinds.txt but no change, because it would change
-   every hash.
+   Unit counters (tools/counter_sweep): see JUDGEMENT CALLS. The
+   proposal for data/kinds.txt was applied on 2026-12-11.
 22. Bill's playtest 3, the rest (from Hank):
    - 3-4 Mission 5 for a plain human plan. Two starting lean-tos (13
      people had room for 5). A feud: at the start the Ash Wind sees
@@ -990,8 +990,13 @@ the 6 older ones mismatched before this run too (the 12-08 build gives
 the same split). (12-11, Peggy: for a while this was 4 and 8, because
 the hunt mode reached normal in real matches; item 37.)
 
-JUDGEMENT CALLS (David: change any of these)
+JUDGEMENT CALLS: ACCEPTED by David, 2026-12-11
 ------------------------------------------------------------------------------
+David accepted every default below as it stands (Hank's list included
+M4 dawn 8:00 / deadline 10:00, the M6 flood killing anyone in a ford,
+M6 counting scrap brought home, olive / purple for players 3 / 4 and
+the M1 comeback pause). The unit counter proposal is APPROVED and
+APPLIED (below).
 - FFA stalemate: the winner is the player still in the match whose
   units and buildings cost the most in total. A tie is no winner.
   Hunt mode knows where the last stragglers are (no fog) once their
@@ -1102,17 +1107,27 @@ JUDGEMENT CALLS (David: change any of these)
   from 0/5 to 4/5. The lever, if it should be harder, is the 20 s
   feud reveal. A home scrap field also made the rash plan win 1 of 5,
   and an Ash Wind leash left draws, so I took neither.
-- Unit counters are off at the army sizes the AI fields. Equal cost
-  1120 (counter_sweep, 60 fights a row): melee x14 v ranged x16 28-32;
-  melee v fast x8 60-0; ranged v fast 20-40. At 560, melee beats
-  ranged 43-17. Only at 2240 does ranged beat melee (50-10). So the
-  melee-ranged leg works only above about 1500 cost. Proposal (not
-  made, since it changes every hash): in data/kinds.txt, "ranged
-  melee = 150" becomes 200, and fast_a's cost "80 0 0 60" becomes
-  "60 0 0 50". Then ranged beats melee 44-16 / 57-3 / 57-3 at 560 /
-  1120 / 2240, fast beats ranged 60-0 / 60-0 / 52-8, and melee beats
-  fast 60-0 throughout. It would pair well with dale-fair, which
-  changes the hashes anyway.
+- Unit counters: APPROVED and APPLIED (David, 2026-12-11). In
+  data/kinds.txt "ranged melee" is 200 (was 150) and fast_a costs
+  "60 0 0 50" (was "80 0 0 60"). Before, the melee-ranged leg worked
+  only above about 1500 cost. counter_sweep on the fair engine (10
+  seeds x 3 styles x both sides = 60 fights a row; row side first):
+                         before                  after
+    budget               560   1120  2240        560   1120  2240
+    melee v ranged       41-19 25-35  7-53       17-43  3-57  2-58
+    melee v fast         60-0  60-0  60-0        60-0  60-0  60-0
+    ranged v fast         9-51 18-42 29-31        2-58  2-58 12-48
+  (fast is x4 / x8 / x16 before and x5 / x10 / x20 after, at the
+  same cost.) The triangle now holds at every army size: ranged beats
+  melee, fast beats ranged, melee beats fast. The hash test's first 5
+  minutes buy no Outrider and fire no Slinger at a Breaker, so its
+  hash stays e32895540d78856a; the saved-match fixtures (a: 18:26, b:
+  11:05 now) and the sample replays (seed 1: 60:00, no winner; seed
+  4: 21:36, player 1) were re-recorded. Two scripted plans felt it:
+  mission 10's plain plan ran out the clock on one seed in 10, so it
+  now trains two Slingers to a Breaker (all 10 win, 7-11 min); mission
+  5's plain plan won 1 of seeds 1-5, but 9 of 20 (10 before), so the
+  test now plays seeds 1-10 and needs 3 (it gets 3).
 - Carry-over is a bonus, never a requirement: every mission can be
   won fresh. Winning a tutorial does nothing in the campaign yet.
 - Mission 3 counts three "watches" 30 s apart, not a continuous
@@ -1166,7 +1181,6 @@ KNOWN GAPS / NEXT
   now fight on with soldiers when the hall and workers are gone, but
   frozen normal has no mop-up unless asked (item 36: 59 draws in 160
   normal mirrors, 10 with it).
-- The unit counter proposal (JUDGEMENT CALLS) waits on David.
 - The second arc is built (6-10). Missions 8-10 want a hand-played try.
 - Mission 8 wants a hand-played try: whether a person can find the
   quiet way in the dark, and whether 5 s is fair for a watcher.
