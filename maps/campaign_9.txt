@@ -1,0 +1,287 @@
+map 1
+// Campaign mission 9: Turncoats. Three camps: ours (west), the Iron
+// Ferry ashore (east) and the Rust Gate on its terrace (north). The
+// Rust Gate goes with whoever holds the Market Stones (middle) alone at
+// the third watch ("when held"): their units and buildings change
+// sides ("do convert"). The Iron Ferry is scripted (no computer
+// player): waves to the Stones, then at our hall if it wins them.
+// Made by a one-off script; the file is the source now.
+size 80 50
+rows
+################################################################################
+#..........................##.......................##.........................#
+#..........................##.......................##.........................#
+#..........................##.......................##.........................#
+#..........................##.......................##.........................#
+#..........................##.......................##.........................#
+#..........................##.......................##.........................#
+#..........................##.......................##.........................#
+#.................~~~~~....##.......................##....~~~~~................#
+#.................~~~~~....##.......................##....~~~~~................#
+#.................~~~~~....##.......................##....~~~~~................#
+#.................~~~~~....##.......................##....~~~~~................#
+#..........................##.......................##.........................#
+#..........................############...############.........................#
+#..........................############...############.........................#
+#..............................................................................#
+#..............................................................................#
+#..............................................................................#
+#.......................###....................................................#
+#.......................###....................................................#
+#.......................###....................................................#
+#.......................###....................................................#
+#.......................###..........#.....#...................................#
+#.......................###....................................................#
+#..............................................................................#
+#..............................................................................#
+#..............................................................................#
+#.....................................................###......................#
+#....................................#.....#..........###......................#
+#.....................................................###......................#
+#.....................................................###......................#
+#.....................................................###......................#
+#.....................................................###......................#
+#..............................................................................#
+#..............................................................................#
+#..............................................................................#
+#..................~~~~~~~.............................~~~~~~~.................#
+#..................~~~~~~~.............................~~~~~~~.................#
+#..................~~~~~~~.............................~~~~~~~.................#
+#..................~~~~~~~.............................~~~~~~~.................#
+#..................~~~~~~~.............................~~~~~~~.................#
+#..................~~~~~~~.............................~~~~~~~.................#
+#.............................#####...........#####............................#
+#.............................#####...........#####............................#
+#.............................#####...........#####............................#
+#..............................................................................#
+#..............................................................................#
+#..............................................................................#
+#..............................................................................#
+################################################################################
+end
+// Our camp.
+entity hq 1 8 25
+entity trainer_a 1 13 31
+entity shelter 1 13 19
+entity shelter 1 17 16
+entity shelter 1 17 34
+entity shelter 1 13 37
+entity worker 1 11 22
+entity worker 1 11 23
+entity worker 1 11 24
+entity worker 1 11 26
+entity worker 1 11 27
+entity worker 1 11 28
+entity melee_a 1 16 24
+entity melee_a 1 16 25
+entity melee_a 1 16 26
+entity melee_a 1 16 27
+entity ranged_a 1 17 25
+entity ranged_a 1 17 26
+entity node_a 0 3 20
+entity node_a 0 3 21
+entity node_a 0 3 29
+entity node_a 0 3 30
+entity node_b 0 5 38
+entity node_b 0 6 38
+entity node_b 0 7 38
+entity node_b 0 5 39
+entity node_b 0 6 39
+entity node_b 0 7 39
+entity node_b 0 5 40
+entity node_b 0 6 40
+entity node_b 0 7 40
+entity node_b 0 5 12
+entity node_b 0 6 12
+entity node_b 0 7 12
+entity node_b 0 5 13
+entity node_b 0 6 13
+entity node_b 0 7 13
+// Old trade goods round the Market Stones.
+entity node_b 0 39 31
+entity node_b 0 40 31
+entity node_b 0 41 31
+entity node_b 0 39 19
+entity node_b 0 40 19
+entity node_b 0 41 19
+// The Iron Ferry ashore: a hall, a yard, and ten slingers that guard
+// them (the waves are foot soldiers and riders, sent by kind).
+entity hq 2 71 25
+entity trainer_a 2 67 31
+entity ranged_a 2 68 21
+entity ranged_a 2 74 21
+entity ranged_a 2 68 29
+entity ranged_a 2 74 29
+entity ranged_a 2 69 23
+entity ranged_a 2 73 23
+entity ranged_a 2 69 27
+entity ranged_a 2 75 28
+entity ranged_a 2 66 22
+entity ranged_a 2 66 28
+// The Rust Gate on its terrace.
+entity hq 3 40 6
+entity shelter 3 34 4
+entity shelter 3 46 4
+entity melee_a 3 36 9
+entity melee_a 3 38 9
+entity melee_a 3 40 9
+entity melee_a 3 42 9
+entity melee_a 3 44 9
+entity melee_a 3 46 9
+entity ranged_a 3 37 10
+entity ranged_a 3 39 10
+entity ranged_a 3 41 10
+entity ranged_a 3 43 10
+player 1 stock 200 200 0 0
+player 2 stock 0 0 0 0 ai none
+player 3 stock 0 0 0 0 ai none
+player 2 name Iron Ferry
+player 3 name Rust Gate
+
+title Mission 9: Turncoats
+victory none
+// The Rust Gate stays on its terrace until it picks a side.
+leash 3 29 1 51 12
+
+trigger intro
+do message The Iron Ferry lost its rafts, but not its nerve. They have come ashore at the Market Stones, the old trading ground of the basin.
+do message The Rust Gate sits on its terrace above and watches. Its young chiefs owe nobody anything since the Long Well. They will go with whoever holds the Stones when the third watch is called.
+do message Hold the Market Stones alone at the third watch, and the Rust Gate is ours. Let the Iron Ferry hold them, and the Rust Gate marches with the Iron Ferry.
+do objective stones Hold the Market Stones alone at the third watch {until 540}
+do objective hall Burn the Iron Ferry's {hq}
+do mark stones 40 25 The Market Stones
+do mark rust 40 6 Rust Gate
+do mark iron 71 25 Iron Ferry
+
+trigger band
+when flag won_campaign_8
+do message The band from the Pump House is with us again: two {melee_a}s and an {fast_a}.
+do spawn melee_a 1 16 22 2
+do spawn fast_a 1 17 22 1
+
+trigger tip
+when time >= 20
+do message Tip: "alone" means no one else's people on the Stones, not even one. The watches are at 6:00, 7:30 and 9:00; only the third decides.
+
+// The Iron Ferry's waves: to the Stones while the Rust Gate waits, and
+// on to our hall if the Rust Gate joins them.
+trigger wave every 60
+when time >= 60
+when fired !decide_if
+do spawn melee_a 2 64 25 1
+do spawn fast_a 2 64 26 1
+do send 2 40 25 melee_a
+do send 2 40 25 fast_a
+
+trigger wave2 every 60
+when time >= 300
+when fired !decide_if
+do spawn melee_a 2 64 24 1
+
+// The watches. Exactly one of each set fires: the Stones are ours,
+// theirs, or nobody's (empty, or both of us there).
+trigger w1_us
+when time >= 360
+when fired !w1_if
+when fired !w1_none
+when held 1 36 21 44 29
+do message The first watch. The Rust Gate sees our people alone on the Market Stones, and sends down a cart of water.
+do give 1 res_a 100
+
+trigger w1_if
+when time >= 360
+when fired !w1_us
+when fired !w1_none
+when held 2 36 21 44 29
+do message The first watch. The Rust Gate sees the Iron Ferry alone on the Market Stones. Two watches to go.
+
+trigger w1_none
+when time >= 360
+when fired !w1_us
+when fired !w1_if
+when held 0 36 21 44 29
+do message The first watch. Nobody holds the Market Stones alone. Two watches to go.
+
+trigger w2_us
+when time >= 450
+when fired !w2_if
+when fired !w2_none
+when held 1 36 21 44 29
+do message The second watch. The Stones are ours, and the Rust Gate sends down more water. One watch to go: it decides.
+do give 1 res_a 100
+
+trigger w2_if
+when time >= 450
+when fired !w2_us
+when fired !w2_none
+when held 2 36 21 44 29
+do message The second watch. The Iron Ferry holds the Stones. One watch to go: it decides.
+
+trigger w2_none
+when time >= 450
+when fired !w2_us
+when fired !w2_if
+when held 0 36 21 44 29
+do message The second watch. Nobody holds the Stones alone. One watch to go: it decides.
+
+trigger w3_wait
+when time >= 540
+when held 0 36 21 44 29
+when fired !decide_us
+when fired !decide_if
+do message The third watch, and nobody holds the Market Stones alone. The Rust Gate waits for whoever holds them first.
+
+// The third watch decides (or the first moment after it that someone
+// holds the Stones alone).
+trigger decide_us
+when time >= 540
+when fired !decide_if
+when held 1 36 21 44 29
+do convert 3 1 1 1 78 48
+do complete stones
+do unmark stones
+do unmark rust
+do message The Rust Gate comes down from its terrace under our banner. Their chiefs say the Stones chose for them. Now burn the Iron Ferry's hall.
+
+trigger decide_if
+when time >= 540
+when fired !decide_us
+when held 2 36 21 44 29
+do convert 3 2 1 1 78 48
+do fail stones
+do unmark stones
+do unmark rust
+do message The Rust Gate goes over to the Iron Ferry. Their whole host comes down from the terrace, and the Iron Ferry turns on our hall.
+
+// After the Rust Gate picks the Iron Ferry: everyone at our hall, and
+// fresh waves, every 45 s.
+trigger push every 45
+when fired decide_if
+do spawn melee_a 2 64 25 2
+do spawn fast_a 2 64 26 1
+do send 2 8 25 army
+
+// After the Rust Gate picks us: the Iron Ferry tries to take the
+// Stones back, two at a time.
+trigger guard every 60
+when fired decide_us
+do spawn melee_a 2 64 25 2
+do send 2 40 25 melee_a
+
+trigger won
+when buildings 2 hq == 0
+do complete hall
+do message The Iron Ferry's hall burns on the shore. They go back to the river on foot, and the Market Stones are a market again.
+do win 1
+
+trigger fallen
+when buildings 1 hq == 0
+do fail hall
+do message Our {hq} has fallen. The Iron Ferry and its new friends hold the basin from the Stones to the river.
+do lose 1
+
+trigger season
+when time >= 1800
+do fail hall
+do message The rains come back, and the Iron Ferry has new rafts. The season is over, and the Stones are still in their hands.
+do lose 1
