@@ -866,10 +866,13 @@
       }
     });
     var ur = Math.max(1.6 * md, s * 0.5);
-    units.forEach(function (u) {
-      mctx.fillStyle = u[2];
+    // One path per team colour (hundreds of dots in a big match).
+    var byCol = {};
+    units.forEach(function (u) { (byCol[u[2]] || (byCol[u[2]] = [])).push(u); });
+    Object.keys(byCol).forEach(function (col) {
+      mctx.fillStyle = col;
       mctx.beginPath();
-      mctx.arc(u[0], u[1], ur, 0, Math.PI * 2);
+      byCol[col].forEach(function (u) { mctx.moveTo(u[0] + ur, u[1]); mctx.arc(u[0], u[1], ur, 0, Math.PI * 2); });
       mctx.fill();
       mctx.stroke();
     });
@@ -1108,7 +1111,16 @@
     return e.built ? h : h * Math.max(0.06, e.progress / Math.max(1, k.buildTicks));
   }
 
+  // Section timings for draw() (test hook; off unless asked for).
+  var prof = null, lapT = 0;
+  function lap(name) {
+    if (!prof) return;
+    var t = performance.now();
+    if (name) prof.ms[name] = (prof.ms[name] || 0) + (t - lapT);
+    lapT = t;
+  }
   function draw() {
+    if (prof) { prof.frames++; lap(''); }
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = '#1c1611';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
@@ -1124,10 +1136,14 @@
     proj.ground(ctx);
     ctx.imageSmoothingEnabled = true;
     ctx.drawImage(terrain.canvas, 0, 0, rep.w, rep.h);
+    lap('prep+terrain');
     if (!lowFx()) Art.drawWater(ctx, terrain.waterTiles, animT, rect);
+    lap('water');
+
     fx.low = lowFx();
     fx.drawGround(ctx, proj);
     if (!proj.isTop()) drawStandingRocks(rect);
+    lap('decals+rocks');
     // Resource nodes lie on the ground, under the fog; buildings and
     // units stand above it.
     var things = [];
@@ -1138,6 +1154,7 @@
       if (k.cat === 'n') drawNode(d, k);
       else things.push(d);
     });
+    lap('nodes');
     updateMemory(frame);
     memList(frame).forEach(function (d) {
       var k = rep.kinds[d.e.kind], x = d.x / sub(), y = d.y / sub(), m = k.size / 2 + 2;
@@ -1145,7 +1162,9 @@
       things.push(d);
     });
     if (fogView) drawFog(frame);
+    lap('memory+fog');
     drawRings(byId, frame);
+    lap('rings');
     // Back to front: top-down, buildings first, then units by row;
     // tilted, by depth into the screen.
     if (proj.isTop()) {
@@ -1168,16 +1187,22 @@
       else if (k.cat === 'b') drawBuilding(d, k);
       else drawUnit(d, k, byId);
     });
+    lap('sort+things');
     fx.drawAir(ctx, proj, view.dpr);
+    lap('particles');
     if (opts.life) fx.drawAmbient(ctx, proj, view.dpr);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
+    lap('ambient');
     drawDayTint(things);
+    lap('daytint');
     drawStorm();
+    lap('storm');
     things.forEach(function (d) { if (!d.mem) drawBar(d, rep.kinds[d.e.kind]); });
     drawOrders(byId);
     if (live) drawIdleMarks(byId);
     drawRallies(byId, frame);
     drawMarks();
+    lap('bars+orders+marks');
     if (placing >= 0 && mouse.in) drawGhost();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     if (drag) {
@@ -1189,7 +1214,9 @@
       ctx.strokeRect(Math.min(drag.x0, drag.x1), Math.min(drag.y0, drag.y1),
                      Math.abs(drag.x1 - drag.x0), Math.abs(drag.y1 - drag.y0));
     }
-    drawMinimap(frame, cur.list);
+    miniWait -= drawDt;
+    if (miniWait <= 0 || !spritesOn) { miniWait = 1 / 15; drawMinimap(frame, cur.list); }
+    lap('minimap');
     if (rep.end && Math.floor(headTick) >= rep.end.tick) drawBanner(result(rep.end.winner));
     else if (live && livePaused) drawPaused();
   }
@@ -1233,8 +1260,31 @@
 
   // Tilt view: rock tiles stand up as low rubble mesas, their tops
   // the same terrain picture lifted. Drawn back to front, before fog.
+  var rockLayer = null, rockKey = '', miniWait = 0;
   function drawStandingRocks(rect) {
     if (view.tile < 10 * view.dpr) return;
+    if (spritesOn) {
+      var key = [proj.a, proj.b, proj.c, proj.d, proj.e, proj.f, proj.h, canvas.width, canvas.height].map(function (n) { return n.toFixed(3); }).join(',');
+      if (!rockLayer || rockLayer.width !== canvas.width || rockLayer.height !== canvas.height) {
+        rockLayer = document.createElement('canvas');
+        rockLayer.width = canvas.width; rockLayer.height = canvas.height;
+        rockKey = '';
+      }
+      if (key !== rockKey) {
+        rockKey = key;
+        var g = rockLayer.getContext('2d'), keep = ctx;
+        g.setTransform(1, 0, 0, 1, 0, 0);
+        g.clearRect(0, 0, rockLayer.width, rockLayer.height);
+        ctx = g;
+        try { drawRocksNow(rect); } finally { ctx = keep; }
+      }
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.drawImage(rockLayer, 0, 0);
+      return;
+    }
+    drawRocksNow(rect);
+  }
+  function drawRocksNow(rect) {
     var T = terrain.T, cells = [];
     for (var y = Math.max(0, Math.floor(rect.y0)); y < Math.min(rep.h, Math.ceil(rect.y1)); y++) {
       for (var x = Math.max(0, Math.floor(rect.x0)); x < Math.min(rep.w, Math.ceil(rect.x1)); x++) {
@@ -1251,11 +1301,51 @@
     }
   }
 
+  // ------------------------------------------------------ sprite cache
+  // Units, standing figures and resource nodes are drawn once into a
+  // small offscreen canvas per look (kind, team, pose, animation step)
+  // at the current zoom, then stamped with drawImage: one call instead
+  // of dozens of paths each frame. Animation is quantised into steps
+  // (walk 12, swing 6, idle motion 16 per 2 s), fine at game speed.
+  // The cache empties when the zoom changes, and when it grows large.
+  var sprites = new Map(), spriteTile = 0, SPRITE_MAX = 3000, spritesOn = true;
+  // key: string; E: half size in units; ppu: pixels per unit;
+  // paint(g): draws centred on (0, 0) in units.
+  function sprite(key, E, ppu, paint) {
+    if (spriteTile !== view.tile) { sprites.clear(); spriteTile = view.tile; }
+    var s = sprites.get(key);
+    if (prof) prof.ms[s ? 'hits' : 'misses'] = (prof.ms[s ? 'hits' : 'misses'] || 0) + 1;
+    if (s) return s;
+    if (sprites.size >= SPRITE_MAX) {  // drop the oldest fifth
+      var drop = SPRITE_MAX / 5, it = sprites.keys();
+      while (drop-- > 0) sprites.delete(it.next().value);
+    }
+    var px = Math.max(2, Math.ceil(2 * E * ppu));
+    s = document.createElement('canvas');
+    s.width = s.height = px;
+    var g = s.getContext('2d');
+    g.setTransform(px / (2 * E), 0, 0, px / (2 * E), px / 2, px / 2);
+    paint(g);
+    sprites.set(key, s);
+    return s;
+  }
+  var TAU = Math.PI * 2;
+  function qWrap(v, n) { var u = ((v % TAU) + TAU) % TAU; return Math.round(u / TAU * n) % n; }
   function drawNode(d, k) {
     var e = d.e, m = nodeMax.get(e.id) || 0;
     if (e.amount > m) { m = e.amount; nodeMax.set(e.id, m); }
     proj.at(ctx, d.x / sub(), d.y / sub(), 0);
-    Art.drawNode(ctx, k.resource, k.size, m ? e.amount / m : 1, animT, e.id);
+    var frac = m ? e.amount / m : 1;
+    if (!spritesOn) { Art.drawNode(ctx, k.resource, k.size, frac, animT, e.id); return; }
+    // Scrap heaps and gardens hold still; springs and salt pans keep
+    // 8 steps of their 2 s ripple / glint cycle.
+    var res = k.resource, fq = Math.round(frac * 12) / 12;
+    var tq = (res === 0 || res === 2) ? Math.floor((animT % 2) * 4) / 4 : 0;
+    var E = k.size * 0.75;
+    var img = sprite('n' + e.id + '|' + fq + '|' + tq, E, view.tile, function (g) {
+      Art.drawNode(g, res, k.size, fq, tq, e.id);
+    });
+    ctx.drawImage(img, -E, -E, 2 * E, 2 * E);
   }
 
   function drawBuilding(d, k) {
@@ -1328,20 +1418,64 @@
       var H = figureH(k);
       if (H * view.tile >= 14 * view.dpr) {
         proj.at(ctx, x, y, 0);
-        Art.shadowEllipse(ctx, 0, 0, rT * 0.95, rT * 0.95, 0.3);
-        ctx.strokeStyle = o.team; ctx.lineWidth = 0.05;
-        ctx.beginPath(); ctx.arc(0, 0, rT * (role === 'rider' ? 1.1 : 0.85), 0, Math.PI * 2); ctx.stroke();
+        var paintFoot = function (g) {
+          Art.shadowEllipse(g, 0, 0, rT * 0.95, rT * 0.95, 0.3);
+          g.strokeStyle = o.team; g.lineWidth = 0.05;
+          g.beginPath(); g.arc(0, 0, rT * (role === 'rider' ? 1.1 : 0.85), 0, Math.PI * 2); g.stroke();
+        };
+        if (spritesOn) {
+          var GE = rT * 1.3;
+          ctx.drawImage(sprite('g' + role + '|' + o.team + '|' + rT.toFixed(4), GE, view.tile, paintFoot), -GE, -GE, 2 * GE, 2 * GE);
+        } else paintFoot(ctx);
         proj.billboard(ctx, x, y, 0);
         var sx = proj.a * Math.cos(a.facing) + proj.c * Math.sin(a.facing);
-        if (sx < 0) ctx.scale(-1, 1);
-        Art.drawFigure(ctx, role, H, o);
+        if (!spritesOn) {
+          if (sx < 0) ctx.scale(-1, 1);
+          Art.drawFigure(ctx, role, H, o);
+          return;
+        }
+        var q = poseKey(o, role), flip = sx < 0;
+        // The figure stands on its feet at (0, 0), about H tall; the
+        // box is H * 1.3 each way (riders' lances reach far).
+        var FE = H * 1.3;
+        var fimg = sprite('f' + role + '|' + o.team + '|' + H.toFixed(3) + '|' + flip + '|' + q.key, FE, view.tile, function (g) {
+          if (flip) g.scale(-1, 1);
+          Art.drawFigure(g, role, H, q.o);
+        });
+        ctx.drawImage(fimg, -FE, -FE, 2 * FE, 2 * FE);
         return;
       }
     }
     var bob = a.moving ? Math.abs(Math.sin(a.walk)) : 0;
     proj.at(ctx, x, y, unitLift() + bob * 0.05);
     if (bob) ctx.scale(1 + bob * 0.05, 1 + bob * 0.05);
-    Art.drawUnit(ctx, role, rT, o);
+    if (!spritesOn) { Art.drawUnit(ctx, role, rT, o); return; }
+    var uq = poseKey(o, role), fb = Math.round(((o.facing || 0) % TAU + TAU) % TAU / TAU * 16) % 16;
+    uq.o.facing = fb / 16 * TAU;
+    var UE = rT * 2.4;
+    var uimg = sprite('u' + role + '|' + o.team + '|' + rT.toFixed(4) + '|' + fb + '|' + o.lod + '|' + uq.key, UE, view.tile, function (g) {
+      Art.drawUnit(g, role, rT, uq.o);
+    });
+    ctx.drawImage(uimg, -UE, -UE, 2 * UE, 2 * UE);
+  }
+  // A unit's look, quantised for the sprite cache: the steps that show
+  // and a copy of o with exactly those values (so the sprite matches
+  // its key). Idle motion (cloak, tools, sling) runs on o.t + o.id;
+  // those are folded into one 2 s cycle of 16 steps.
+  function poseKey(o, role) {
+    var walk = o.moving ? qWrap(o.walk, 8) : -1;
+    var swing = o.swing > 0 ? Math.min(4, Math.ceil(o.swing * 4)) : 0;
+    // Idle motion: 8 steps; while walking it follows the steps (a
+    // cloak flaps with the stride), which keeps the number of looks down.
+    var anim = role === 'slinger' || o.working || o.aiming;
+    var tq = !anim ? 0 : walk >= 0 ? walk : qWrap(o.t * Math.PI + o.id * 0.7, 8);
+    var carry = o.carry > 0 ? Math.max(1, Math.round(o.carry * 4)) : 0;
+    var q = {
+      team: o.team, facing: o.facing, walk: walk < 0 ? 0 : walk / 8 * TAU, moving: walk >= 0,
+      carry: carry / 4, carryRes: o.carryRes, swing: swing / 4, aiming: o.aiming, working: o.working,
+      t: tq / 8 * 2, id: 0, lod: o.lod
+    };
+    return { o: q, key: walk + '|' + swing + '|' + tq + '|' + carry + '|' + o.carryRes + '|' + (o.aiming ? 1 : 0) + (o.working ? 1 : 0) };
   }
 
   // Health bars, upright over the thing, in screen space.
@@ -3226,6 +3360,8 @@
       if (o.life !== undefined) opts.life = !!o.life;
       if (o.phase !== undefined) phaseTest = o.phase;
       if (o.fx !== undefined) opts.fx = o.fx;
+      if (o.sprites !== undefined) { spritesOn = !!o.sprites; sprites.clear(); rockKey = ''; }
+      if (o.prof !== undefined) prof = o.prof ? { frames: 0, ms: {} } : null;
       if (o.cb !== undefined) { opts.cb = !!o.cb; applyTeamColours(); }
       if (o.big !== undefined) { opts.big = !!o.big; applyTeamColours(); resize(); }
       if (o.birds) fx.feedBirds(o.birds[0], o.birds[1]);
@@ -3233,6 +3369,12 @@
       return { zoom: cam.zoom, cx: cam.cx, cy: cam.cy, angle: cam.angle, mode: proj.mode };
     },
     perf: function () { return perf.ms.slice(); },
+    laps: function () {
+      if (!prof) return null;
+      var o = { frames: prof.frames };
+      Object.keys(prof.ms).forEach(function (k) { o[k] = +(prof.ms[k] / Math.max(1, prof.frames)).toFixed(2); });
+      return o;
+    },
     memory: function () { return Array.from(memB.keys()); },
     fxCounts: function () { return { parts: fx.parts.length, shots: fx.shots.length, decals: fx.decals.length, anim: fx.anim.size,
       devils: fx.devils.map(function (d) { return [+d.x.toFixed(1), +d.y.toFixed(1)]; }),
