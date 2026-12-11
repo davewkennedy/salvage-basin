@@ -70,6 +70,22 @@ sed -i '0,/^C .* 30 20 /s/ 30 20 / 31 20 /' "$c1"   # the first move, one tile o
 grep -q ' 31 20 ' "$c1" || { echo "test did not edit the compact replay"; fail=1; }
 "$bin/rts_live" --verify "$c1" > /dev/null 2>&1 && { echo "an edited compact replay still verifies"; fail=1; }
 
-rm -f "$out1" "$out2" "$out3" "$c1" "$x1"
+# 5. Free-for-all (SRS-FFA): four players, one skill per computer
+# player. The meta line keeps the list; verify re-runs with it (a
+# different list does not verify), and compact/expand round-trips.
+out5="$bin/test-live-5.rtsr"
+c5="$bin/test-live-5.rtsc"
+x5="$bin/test-live-5x.rtsr"
+{ echo go; for i in $(seq 1 900); do echo tick; done; echo quit; echo tick; } |
+    "$bin/rts_live" --lockstep --map random:canyon:9:ffa4 --ai 3,1,2 --out "$out5" > /dev/null || fail=1
+grep -q '^meta .*players=4 mode=live ai=3,1,2$' "$out5" || { echo "ffa meta: $(grep '^meta' "$out5")"; fail=1; }
+"$bin/rts_live" --verify "$out5" > /dev/null || { echo "ffa replay does not verify"; fail=1; }
+sed '/^meta /s/ai=3,1,2/ai=3,3,3/' "$out5" > "$out3"
+"$bin/rts_live" --verify "$out3" > /dev/null 2>&1 && { echo "ffa replay verifies with other skills"; fail=1; }
+"$bin/rts_live" --compact "$out5" "$c5" > /dev/null || fail=1
+"$bin/rts_live" --expand "$c5" "$x5" > /dev/null || fail=1
+cmp -s "$out5" "$x5" || { echo "ffa compact round trip differs"; fail=1; }
+
+rm -f "$out1" "$out2" "$out3" "$c1" "$x1" "$out5" "$c5" "$x5"
 [ $fail = 0 ] && echo "live replay verify: OK" || echo "live replay verify: FAILED"
 exit $fail

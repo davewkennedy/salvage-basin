@@ -47,6 +47,7 @@ std::string g_conv;     // what rts_compact / rts_expand returned last
 const char* kExpandPath = "/expand.rtsr";
 int g_aiLevel = 0;      // rts_set_ai: for the next match
 std::string g_flags;    // rts_set_flags: for the next match
+std::vector<int> g_aiLevels;  // rts_set_ai_list: for the next match
 
 void endMatch() {
     g_match.reset();
@@ -69,6 +70,7 @@ EMSCRIPTEN_KEEPALIVE int rts_start_map(unsigned seed, const char* map) {
     if (map && *map) s.mapPath = map;
     s.aiLevel = g_aiLevel;
     s.flags = g_flags;
+    s.aiLevels = g_aiLevels;
     g_rf = std::fopen(kReplayPath, "wb");
     if (!g_rf) return 2;
     auto m = std::make_unique<LiveMatch>();
@@ -88,6 +90,12 @@ EMSCRIPTEN_KEEPALIVE int rts_start(unsigned seed) { return rts_start_map(seed, n
 // The computer players' skill for the matches started after it: 1 easy,
 // 2 normal, 3 hard, 0 = the map's (the default).
 EMSCRIPTEN_KEEPALIVE void rts_set_ai(int level) { g_aiLevel = level >= 0 && level <= 3 ? level : 0; }
+// One skill per computer player (players 2, 3, ...) for the next match:
+// "3,1,2"; "" = back to rts_set_ai's one level for all.
+EMSCRIPTEN_KEEPALIVE void rts_set_ai_list(const char* list) {
+    g_aiLevels.clear();
+    if (list && *list) g_aiLevels = parseAiLevels(list);
+}
 // Match flags for the next rts_start / rts_start_map ("a,b"; "" = none).
 EMSCRIPTEN_KEEPALIVE void rts_set_flags(const char* flags) {
     g_flags.clear();

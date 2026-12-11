@@ -61,6 +61,11 @@ INTERFACE (extern "C", all exported)
       Match flags for the next start ("won_campaign_1,won_campaign_2";
       "" = none): scenarios test them with "when flag". Letters,
       digits, '_' and ',' only. Recorded in the replay ("flags=...").
+  void rts_set_ai_list(const char* list)    (added 12-11)
+      One skill per computer player for the next start, players 2,
+      3, ... ("3,1,2"; "" = rts_set_ai's one level for all). For a
+      free-for-all map ("random:basin:7:ffa4"). Recorded in the
+      replay ("mode=live ai=3,1,2").
   const char* rts_compact()    (added 12-10)
       The current match as a commands-only replay ("RTSC 1", a few
       KB; docs/REPLAY-FORMAT.txt). "" when there is no match.

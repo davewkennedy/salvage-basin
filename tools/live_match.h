@@ -26,6 +26,9 @@ struct LiveSetup {
     // 0 = what the map says (MapPlayer::ai). Saved in the replay's meta
     // line as ai=N (only when set), so --verify replays it the same.
     int aiLevel = 0;
+    // Per computer player, players 2, 3, ... (free-for-all: each its own
+    // skill); overrides aiLevel where given. Meta line: ai=3,1,2.
+    std::vector<int> aiLevels;
     // Match flags for the scenario ("when flag"), comma-separated, e.g.
     // "won_campaign_1,won_campaign_2". Saved in the meta line as flags=.
     std::string flags;
@@ -36,7 +39,10 @@ bool parseLiveCmd(const std::string& line, Command& c);
 
 // The computer players of a match: players 2+ whose map slot has an AI
 // (MapPlayer::ai; "ai none" in a scenario leaves a slot idle).
-std::vector<BasicAi> makeLiveAis(const World& w, uint64_t seed, int aiLevel = 0);
+std::vector<BasicAi> makeLiveAis(const World& w, uint64_t seed, int aiLevel = 0,
+                                 const std::vector<int>& aiLevels = {});
+// "3,1,2" -> {3, 1, 2}; values outside 1..3 become 0 (the map's).
+std::vector<int> parseAiLevels(const std::string& s);
 
 // Scenario lines for the @T block (see tools/rts_live.cpp): the last
 // step's story lines, or with all = true the whole state ("reset", the

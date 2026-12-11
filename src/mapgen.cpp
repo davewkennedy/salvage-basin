@@ -43,6 +43,7 @@ struct Gen {
     int idx(int x, int y) const { return y * W + x; }
     bool inside(int x, int y) const { return x >= 0 && y >= 0 && x < W && y < H; }
     bool inA(int x, int y) const {
+        if (quad()) return x < W / 2 && y < H / 2;
         return p.sym == MapSym::Rotate ? idx(x, y) < W * H / 2 : x < W / 2;
     }
     void img(int x, int y, int& ox, int& oy) const {
@@ -52,6 +53,33 @@ struct Gen {
     void imgFoot(int x, int y, int s, int& ox, int& oy) const {
         ox = W - x - s;
         oy = p.sym == MapSym::Rotate ? H - y - s : y;
+    }
+    bool quad() const { return p.sym == MapSym::Quad; }
+    // All images of a tile under the symmetry, itself first (2 or 4).
+    int imgs(int x, int y, int* ox, int* oy) const {
+        ox[0] = x;
+        oy[0] = y;
+        if (!quad()) {
+            img(x, y, ox[1], oy[1]);
+            return 2;
+        }
+        ox[1] = W - 1 - x, oy[1] = H - 1 - y;  // opposite corner (player 2)
+        ox[2] = W - 1 - x, oy[2] = y;          // right (player 3)
+        ox[3] = x, oy[3] = H - 1 - y;          // bottom (player 4)
+        return 4;
+    }
+    // Same for a s x s footprint's top-left corner.
+    int imgsFoot(int x, int y, int s, int* ox, int* oy) const {
+        ox[0] = x;
+        oy[0] = y;
+        if (!quad()) {
+            imgFoot(x, y, s, ox[1], oy[1]);
+            return 2;
+        }
+        ox[1] = W - x - s, oy[1] = H - y - s;
+        ox[2] = W - x - s, oy[2] = y;
+        ox[3] = x, oy[3] = H - y - s;
+        return 4;
     }
     int rnd(int lo, int hi) {  // inclusive
         return hi <= lo ? lo : lo + int(rng.below(uint32_t(hi - lo + 1)));
@@ -99,9 +127,8 @@ struct Gen {
         for (int y = 0; y < H; ++y)
             for (int x = 0; x < W; ++x) {
                 if (!inA(x, y)) continue;
-                int ix, iy;
-                img(x, y, ix, iy);
-                t[size_t(idx(ix, iy))] = t[size_t(idx(x, y))];
+                int ix[4], iy[4], n = imgs(x, y, ix, iy);
+                for (int k = 1; k < n; ++k) t[size_t(idx(ix[k], iy[k]))] = t[size_t(idx(x, y))];
             }
     }
 
@@ -163,19 +190,19 @@ struct Gen {
                 for (int xx = x - 1; xx <= x + cols && ok; ++xx) {
                     bool core = xx >= x && xx < x + cols && yy >= y && yy < y + rows;
                     if (!inside(xx, yy)) { ok = !core; continue; }
-                    int ix, iy;
-                    img(xx, yy, ix, iy);
-                    if (core && (!inA(xx, yy) || !freeTile(xx, yy) || !freeTile(ix, iy))) ok = false;
-                    if (!core && (occ[size_t(idx(xx, yy))] || occ[size_t(idx(ix, iy))])) ok = false;
+                    int ix[4], iy[4], n = imgs(xx, yy, ix, iy);
+                    if (core && !inA(xx, yy)) ok = false;
+                    for (int k = 0; k < n && ok; ++k) {
+                        if (core && !freeTile(ix[k], iy[k])) ok = false;
+                        if (!core && occ[size_t(idx(ix[k], iy[k]))]) ok = false;
+                    }
                 }
             if (!ok) continue;
             for (int yy = y; yy < y + rows; ++yy)
                 for (int xx = x; xx < x + cols; ++xx) {
-                    int ix, iy;
-                    img(xx, yy, ix, iy);
-                    occ[size_t(idx(xx, yy))] = occ[size_t(idx(ix, iy))] = 1;
-                    ents.push_back({kNodeKind[res], 0, xx, yy, 0});
-                    ents.push_back({kNodeKind[res], 0, ix, iy, 0});
+                    int ix[4], iy[4], n = imgs(xx, yy, ix, iy);
+                    for (int k = 0; k < n; ++k) occ[size_t(idx(ix[k], iy[k]))] = 1;
+                    for (int k = 0; k < n; ++k) ents.push_back({kNodeKind[res], 0, ix[k], iy[k], 0});
                 }
             return true;
         }
@@ -190,32 +217,31 @@ struct Gen {
         ents.clear();
         // Player 1's base: the left side; with rotation, the upper left.
         hx = rnd(5, 8);
-        hy = p.sym == MapSym::Rotate ? rnd(5, H / 2 - 10) : rnd(8, H - 11);
+        hy = quad() ? rnd(5, H / 2 - 14) : p.sym == MapSym::Rotate ? rnd(5, H / 2 - 10) : rnd(8, H - 11);
         int cx = hx + 1, cy = hy + 1;
         disk(cx, cy, 7, T_OPEN);
         symmetrize();
-        int qx, qy;
-        imgFoot(hx, hy, HQ_SIZE, qx, qy);
+        // Owner of each image slot: 1, 2 (opposite), 3, 4; ffa3 leaves
+        // slot 4 (bottom left) empty.
+        const int owners[4] = {1, 2, 3, p.players >= 4 ? 4 : 0};
         for (int y = hy - 2; y < hy + HQ_SIZE + 2; ++y)
             for (int x = hx - 2; x < hx + HQ_SIZE + 2; ++x) {
-                int ix, iy;
-                img(x, y, ix, iy);
-                keep[size_t(idx(x, y))] = keep[size_t(idx(ix, iy))] = 1;
+                int ix[4], iy[4], n = imgs(x, y, ix, iy);
+                for (int k = 0; k < n; ++k) keep[size_t(idx(ix[k], iy[k]))] = 1;
             }
-        for (int y = hy; y < hy + HQ_SIZE; ++y)
-            for (int x = hx; x < hx + HQ_SIZE; ++x) {
-                int ix, iy;
-                img(x, y, ix, iy);
-                occ[size_t(idx(x, y))] = occ[size_t(idx(ix, iy))] = 1;
-            }
-        ents.push_back({"hq", 1, hx, hy, 0});
-        ents.push_back({"hq", 2, qx, qy, 0});
+        int fx[4], fy[4], nf = imgsFoot(hx, hy, HQ_SIZE, fx, fy);
+        for (int k = 0; k < nf; ++k) {
+            if (!owners[k]) continue;
+            for (int y = fy[k]; y < fy[k] + HQ_SIZE; ++y)
+                for (int x = fx[k]; x < fx[k] + HQ_SIZE; ++x) occ[size_t(idx(x, y))] = 1;
+            ents.push_back({"hq", owners[k], fx[k], fy[k], 0});
+        }
         for (int i = 0; i < 3; ++i) {
-            int x = hx + HQ_SIZE + 1, y = hy + i, ix, iy;
-            img(x, y, ix, iy);
-            keep[size_t(idx(x, y))] = keep[size_t(idx(ix, iy))] = 1;
-            ents.push_back({"worker", 1, x, y, 0});
-            ents.push_back({"worker", 2, ix, iy, 0});
+            int x = hx + HQ_SIZE + 1, y = hy + i, ix[4], iy[4], n = imgs(x, y, ix, iy);
+            for (int k = 0; k < n; ++k) {
+                keep[size_t(idx(ix[k], iy[k]))] = 1;
+                if (owners[k]) ents.push_back({"worker", owners[k], ix[k], iy[k], 0});
+            }
         }
         // Near each base: a water hole, scrap, crops and salt.
         bool ok = cluster(0, 2, 2, cx, cy, 5, 8) && cluster(1, 3, 3, cx, cy, 7, 10) &&
@@ -308,18 +334,19 @@ struct Gen {
         g.h = H;
         g.terrain = t;
         g.occ = occ;
-        int ax, ay, bx, by, qx, qy, ix, iy;
-        imgFoot(hx, hy, HQ_SIZE, qx, qy);
-        if (!trainSpawnTile(g, hx, hy, HQ_SIZE, ax, ay) ||
-            !trainSpawnTile(g, qx, qy, HQ_SIZE, bx, by)) {
-            why = "an HQ has no open side";
-            return false;
-        }
-        img(ax, ay, ix, iy);
-        if (ix != bx || iy != by) {
-            why = "the HQs would train units on unequal tiles";
-            return false;
-        }
+        int fx[4], fy[4], nf = imgsFoot(hx, hy, HQ_SIZE, fx, fy);
+        int sx[4], sy[4], tx[4], ty[4];
+        for (int k = 0; k < nf; ++k)
+            if (!trainSpawnTile(g, fx[k], fy[k], HQ_SIZE, sx[k], sy[k])) {
+                why = "an HQ has no open side";
+                return false;
+            }
+        imgs(sx[0], sy[0], tx, ty);
+        for (int k = 1; k < nf; ++k)
+            if (tx[k] != sx[k] || ty[k] != sy[k]) {
+                why = "the HQs would train units on unequal tiles";
+                return false;
+            }
         rep.reachable = true;
         return true;
     }
@@ -367,7 +394,12 @@ bool parseMapSpec(const std::string& specIn, MapGenParams& out) {
     if (part.size() == 4) {
         if (part[3] == "rot") p.sym = MapSym::Rotate;
         else if (part[3] == "mirror") p.sym = MapSym::Mirror;
-        else return false;
+        else if (part[3] == "ffa4" || part[3] == "ffa3") {
+            p.sym = MapSym::Quad;
+            p.players = part[3] == "ffa4" ? 4 : 3;
+            p.w = 88;
+            p.h = 72;
+        } else return false;
     }
     out = p;
     return true;
@@ -375,11 +407,13 @@ bool parseMapSpec(const std::string& specIn, MapGenParams& out) {
 
 std::string mapSpecName(const MapGenParams& p) {
     return std::string("random:") + mapStyleName(p.style) + ":" + std::to_string(p.seed) + ":" +
-           (p.sym == MapSym::Rotate ? "rot" : "mirror");
+           (p.sym == MapSym::Rotate ? "rot" : p.sym == MapSym::Mirror ? "mirror"
+            : p.players >= 4 ? "ffa4" : "ffa3");
 }
 
 bool generateMap(const MapGenParams& p, MapDef& out, std::string& err, MapGenReport* report) {
-    if (p.w < 48 || p.h < 40 || p.w > 160 || p.h > 160 || p.w % 2 || p.h % 2) {
+    if (p.w < 48 || p.h < 40 || p.w > 160 || p.h > 160 || p.w % 2 || p.h % 2 ||
+        (p.sym == MapSym::Quad && (p.players < 3 || p.players > 4))) {
         err = "random map size must be even, 48..160 x 40..160";
         return false;
     }
@@ -412,10 +446,11 @@ bool generateMap(const MapGenParams& p, MapDef& out, std::string& err, MapGenRep
     mp.stock[1] = 200;
     mp.stock[2] = 100;
     mp.stock[3] = 0;
-    mp.id = 1;
-    m.players.push_back(mp);
-    mp.id = 2;
-    m.players.push_back(mp);
+    const int np = p.sym == MapSym::Quad ? p.players : 2;
+    for (int i = 1; i <= np; ++i) {
+        mp.id = i;
+        m.players.push_back(mp);
+    }
     m.entities = g.ents;
     // Random maps have the basin's weather: dust storms, and springs
     // that refill (water is the resource that lasts).
@@ -423,8 +458,8 @@ bool generateMap(const MapGenParams& p, MapDef& out, std::string& err, MapGenRep
     m.refill = true;
     for (size_t i = 0; i < m.entities.size(); ++i) m.entities[i].line = int(i) + 1;
     if (report) {
-        rep.nearAmount.assign(2, std::vector<int32_t>(NUM_RES, 0));
-        int hq[2][2] = {{0, 0}, {0, 0}};
+        rep.nearAmount.assign(size_t(np), std::vector<int32_t>(NUM_RES, 0));
+        int hq[4][2] = {{0, 0}, {0, 0}, {0, 0}, {0, 0}};
         for (auto& e : m.entities)
             if (e.kind == "hq") {
                 hq[e.owner - 1][0] = 2 * e.x + HQ_SIZE - 1;
@@ -434,7 +469,7 @@ bool generateMap(const MapGenParams& p, MapDef& out, std::string& err, MapGenRep
         for (auto& e : m.entities) {
             int r = resOf(e.kind);
             if (r < 0) continue;
-            for (int pl = 0; pl < 2; ++pl) {
+            for (int pl = 0; pl < np; ++pl) {
                 int dx = 2 * e.x - hq[pl][0], dy = 2 * e.y - hq[pl][1];
                 if (dx * dx + dy * dy <= 4 * R * R) ++rep.nearAmount[size_t(pl)][size_t(r)];
             }

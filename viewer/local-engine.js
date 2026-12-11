@@ -28,7 +28,9 @@
   // ------------------------------------------------------ map choice
   // The player's choice (the Map menu) is remembered in localStorage:
   //   { kind: 'skirmish' | 'random', style: 'any' | 'basin' | 'canyon' |
-  //     'lakes', sym: 'any' | 'rot' | 'mirror' }
+  //     'lakes', sym: 'any' | 'rot' | 'mirror', players: 2 | 3 | 4 }
+  // 3 or 4 players: a free-for-all map (random:<style>:<seed>:ffa3|ffa4),
+  // you against 2 or 3 computer players, each with its own skill.
   // A random map's seed is the match seed, so "New match" (seed + 1) is
   // a new map too, and the map seed the player types is the match seed.
   // ?map=random:canyon:42[:rot|mirror] (a shared link) plays exactly that
@@ -36,18 +38,20 @@
   // map spec (rts/mapgen.h) or a file under maps/.
   var MAP_KEY = 'rts.map', STYLES = ['basin', 'canyon', 'lakes'];
   var STYLE_NAME = { basin: 'open basin', canyon: 'canyon', lakes: 'dry lakes' };
-  var choice = { kind: 'skirmish', style: 'any', sym: 'any' };
+  var choice = { kind: 'skirmish', style: 'any', sym: 'any', players: 2 };
   try {
     var saved = JSON.parse(localStorage.getItem(MAP_KEY) || 'null');
     if (saved && (saved.kind === 'random' || saved.kind === 'skirmish')) {
       choice.kind = saved.kind;
       if (saved.style === 'any' || STYLES.indexOf(saved.style) >= 0) choice.style = saved.style;
       if (saved.sym === 'any' || saved.sym === 'rot' || saved.sym === 'mirror') choice.sym = saved.sym;
+      if (saved.players === 3 || saved.players === 4) choice.players = saved.players;
     }
   } catch (e) { /* no storage */ }
   function specFor(c, s) {
     if (c.kind !== 'random') return '';
     var style = c.style === 'any' ? STYLES[s % 3] : c.style;
+    if (c.players === 3 || c.players === 4) return 'random:' + style + ':' + s + ':ffa' + c.players;
     var sym = c.sym === 'any' ? (Math.floor(s / 3) % 2 ? 'mirror' : 'rot') : c.sym;
     return 'random:' + style + ':' + s + ':' + sym;
   }
@@ -85,6 +89,17 @@
   var aiLevel = 2;
   try { aiLevel = +localStorage.getItem(AI_KEY) || 2; } catch (e) { /* no storage */ }
   if (!AI_NAMES[aiLevel]) aiLevel = 2;
+  // Free-for-all: the skills of players 2, 3 and 4 (the first is aiLevel).
+  var AI_LIST_KEY = 'rts.ai.list', aiList = [aiLevel, aiLevel, aiLevel];
+  try {
+    var al = (localStorage.getItem(AI_LIST_KEY) || '').split(',').map(Number);
+    if (al.length === 3 && al.every(function (v) { return AI_NAMES[v]; })) aiList = al;
+  } catch (e) { /* no storage */ }
+  aiList[0] = aiLevel;
+  function ffaPlayers(spec) {
+    var m = /:ffa([34])$/.exec(spec || '');
+    return m ? +m[1] : 2;
+  }
   function missionOf(id) {
     for (var i = 0; i < MISSIONS.length; i++) if (MISSIONS[i].id === id) return MISSIONS[i];
     return null;
@@ -95,7 +110,7 @@
   var urlMap = (/[?&]map=([^&#]*)/.exec(location.search) || [])[1];
   if (urlMap !== undefined) {
     urlMap = decodeURIComponent(urlMap);
-    var um = /^random:(basin|canyon|lakes):(\d{1,10})(?::(rot|mirror))?$/.exec(urlMap);
+    var um = /^random:(basin|canyon|lakes):(\d{1,10})(?::(rot|mirror|ffa3|ffa4))?$/.exec(urlMap);
     if (um && +um[2] < 4294967296) {
       seed = +um[2];
       mapSpec = 'random:' + um[1] + ':' + seed + ':' + (um[3] || 'rot');
@@ -110,14 +125,22 @@
     }
     if (mapSpec.indexOf('maps/') !== 0) mission = null;
   }
-  function aiTag() { return aiLevel === 2 ? '' : ' (' + AI_NAMES[aiLevel] + ' AI)'; }
+  function aiTag(spec) {
+    var n = ffaPlayers(spec);
+    if (n > 2) {
+      return ', ' + n + '-player free-for-all (' + aiList.slice(0, n - 1).map(function (v) {
+        return AI_NAMES[v];
+      }).join(', ') + ')';
+    }
+    return aiLevel === 2 ? '' : ' (' + AI_NAMES[aiLevel] + ' AI)';
+  }
   function mapLabel(spec) {
     var t = /^maps\/(\w+)\.txt$/.exec(spec || '');
     if (t && missionOf(t[1])) return missionOf(t[1]).title;
     var m = /^random:(\w+):(\d+):(\w+)$/.exec(spec || '');
     if (!m) return 'Skirmish (hand-made map)' + aiTag();
-    if (spec === dailyMap().spec) return "Today's map (" + dailyMap().date + ', ' + STYLE_NAME[m[1]] + ')' + aiTag();
-    return 'Random ' + STYLE_NAME[m[1]] + ' #' + m[2] + (m[3] === 'mirror' ? ', mirrored' : '') + aiTag();
+    if (spec === dailyMap().spec) return "Today's map (" + dailyMap().date + ', ' + STYLE_NAME[m[1]] + ')' + aiTag(spec);
+    return 'Random ' + STYLE_NAME[m[1]] + ' #' + m[2] + (m[3] === 'mirror' ? ', mirrored' : '') + aiTag(spec);
   }
 
   var worker = null;
@@ -145,8 +168,9 @@
     //                DOM flags here are hidden
     //   nextMission  the id of the next mission in play order ('' after
     //                the last; '' outside missions)
-    //   missionEnd   { won, text } once a mission ends (text: its last
-    //                message), else null
+    //   missionEnd   { won, text } once a mission ends (text: the
+    //                closing message of its win or lose trigger, or a
+    //                plain line on a concede), else null
     //   spawned      ids of units and buildings made by mission
     //                triggers (not trained)
     canvasMarks: false,
@@ -154,6 +178,8 @@
     missionEnd: null,
     spawned: [],
     ai: aiLevel,     // the AI skill for skirmish and random maps
+    ais: aiList.slice(),  // free-for-all: skills of players 2, 3, 4
+    players: ffaPlayers(mapSpec),  // 2, or 3-4 in a free-for-all
     events: events,
     post: post,
     replay: replay,
@@ -200,7 +226,9 @@
       return 'won_' + id;
     }).join(',') : '';
     api.flags = flags;
-    worker.postMessage({ type: 'start', seed: seed, gen: gen, map: mapSpec, ai: mission ? 0 : aiLevel, flags: flags });
+    var ais = ffaPlayers(mapSpec) > 2 ? aiList.slice(0, ffaPlayers(mapSpec) - 1).join(',') : '';
+    worker.postMessage({ type: 'start', seed: seed, gen: gen, map: mapSpec, ai: mission ? 0 : aiLevel,
+      flags: flags, ais: ais });
   }
 
   function fail(msg) {
@@ -293,9 +321,14 @@
     if (tag === '@E') {
       g.ended = true;
       g.endLine = text;
-      // The mission's own last words, for the end card.
+      // The mission's own last words, for the end card: the message its
+      // win or lose trigger gave as it ended. An end with no such words
+      // (a concede, say) gets a plain line, never an older briefing.
       if (mission) {
-        api.missionEnd = { won: / winner=1 /.test(text), text: lastMsg };
+        var won = / winner=1 /.test(text), et = /end tick=(\d+)/.exec(text);
+        var fresh = lastMsg && et && lastMsgTick >= +et[1] - 2;
+        api.missionEnd = { won: won, text: fresh ? lastMsg : won ? 'Mission complete.' :
+          'Mission failed. Try again from the Map menu, or pick another mission.' };
       }
       // A mission won by player 1 is remembered (SRS-CMP-002).
       if (mission && / winner=1 /.test(text)) {
@@ -408,7 +441,7 @@
   // (no viewer.js change; colours from viewer.css). Texts may name kinds
   // and resources as {key}: the header's display names replace them.
   var storyEl = null, objs = [], marks = {}, msgs = [], storyTitle = '';
-  var seenMarks = {}, lastMsg = '';
+  var seenMarks = {}, lastMsg = '', lastMsgTick = -1;
   // A new map flag: glide the camera to it (Bill, CHECK 6: the second
   // flag of tutorial 1 was off screen before panning is taught).
   function glideTo(x, y) {
@@ -591,6 +624,7 @@
         addMessage(rest);
         api.storyLog.push(storyText(rest));
         lastMsg = storyText(rest);
+        lastMsgTick = tick >= 0 ? tick : simTick;
       } else if (tag === 'obj') {
         hideGoal();
         var o = { id: f[0], state: +f[1], text: f.slice(2).join(' ') }, found = false;
@@ -698,6 +732,13 @@
     var lv = c.ai === undefined || c.ai === null ? aiLevel :
       ({ easy: 1, normal: 2, hard: 3 })[c.ai] || +c.ai;
     if (!AI_NAMES[lv]) return false;
+    var ais = (c.ais || [lv, aiList[1], aiList[2]]).map(function (v) {
+      return ({ easy: 1, normal: 2, hard: 3 })[v] || +v;
+    });
+    while (ais.length < 3) ais.push(lv);
+    if (!ais.slice(0, 3).every(function (v) { return AI_NAMES[v]; })) return false;
+    var players = c.players === undefined ? 2 : +c.players;
+    if (players !== 2 && players !== 3 && players !== 4) return false;
     if (kind === 'daily') {
       // A link, so the address bar shows what to share.
       try { localStorage.setItem(AI_KEY, String(lv)); sessionStorage.removeItem(MISSION_KEY); } catch (e) { /* no storage */ }
@@ -710,9 +751,9 @@
       var style = c.style || 'any', sym = c.sym || 'any';
       if (style !== 'any' && STYLES.indexOf(style) < 0) return false;
       if (sym !== 'any' && sym !== 'rot' && sym !== 'mirror') return false;
-      choice = { kind: 'random', style: style, sym: sym };
+      choice = { kind: 'random', style: style, sym: sym, players: players };
     } else if (kind === 'skirmish') {
-      choice = { kind: 'skirmish', style: choice.style, sym: choice.sym };
+      choice = { kind: 'skirmish', style: choice.style, sym: choice.sym, players: choice.players };
     } else {
       return false;
     }
@@ -723,6 +764,7 @@
         sessionStorage.removeItem(MISSION_KEY);
         localStorage.setItem(MAP_KEY, JSON.stringify(choice));
         localStorage.setItem(AI_KEY, String(lv));
+        localStorage.setItem(AI_LIST_KEY, [lv, ais[1], ais[2]].join(','));
       }
       sessionStorage.setItem(SEED_KEY, String(kind === 'random' ? s : seed + 1));
     } catch (e) { /* no storage: the default map */ }
@@ -759,7 +801,15 @@
     // otherwise the player's remembered choice (which may be "Any").
     var fromLink = cur && urlMap !== undefined;
     var curStyle = fromLink ? cur[1] : choice.style;
-    var curSym = fromLink ? cur[3] : choice.sym;
+    var curSym = fromLink && !/^ffa/.test(cur[3]) ? cur[3] : choice.sym;
+    var curPlayers = String(cur ? ffaPlayers(mapSpec) : choice.players || 2);
+    var aiSel = function (id, label, v, color) {
+      return '<label id="' + id + '-row" style="display:block;margin:2px 0">' +
+        '<span style="display:inline-block;width:10px;height:10px;margin-right:6px;' +
+        'background:var(' + color + ')"></span>' + label + ' <select id="' + id + '">' +
+        opt('1', 'Easy', String(v)) + opt('2', 'Normal', String(v)) + opt('3', 'Hard', String(v)) +
+        '</select></label>';
+    };
     p.innerHTML =
       '<div style="' + HEAD_CSS + 'margin-bottom:8px">Choose a map</div>' +
       '<label style="display:block;margin:4px 0"><input type="radio" name="mm-kind" value="random"' +
@@ -769,7 +819,10 @@
       '<label>Style <select id="mm-style">' + opt('any', 'Any', curStyle) +
       opt('basin', 'Open basin', curStyle) + opt('canyon', 'Canyon', curStyle) +
       opt('lakes', 'Dry lakes', curStyle) + '</select></label><br>' +
-      '<label>Layout <select id="mm-sym">' + opt('any', 'Any', curSym) +
+      '<label>Players <select id="mm-players">' + opt('2', '2: you and one rival', curPlayers) +
+      opt('3', '3: free-for-all', curPlayers) + opt('4', '4: free-for-all', curPlayers) +
+      '</select></label><br>' +
+      '<label id="mm-sym-row">Layout <select id="mm-sym">' + opt('any', 'Any', curSym) +
       opt('rot', 'Corners (rotated)', curSym) + opt('mirror', 'Sides (mirrored)', curSym) +
       '</select></label><br>' +
       '<label>Map seed <input id="mm-seed" type="text" inputmode="numeric" size="10" value="' +
@@ -786,9 +839,10 @@
         return opt(m.id, m.title + (missionsDone()[m.id] ? ' ✓' : ''), mission ? mission.id : '');
       }).join('') +
       '</select></label>' +
-      '<label style="display:block;margin:8px 0 2px">Opponent <select id="mm-ai">' +
-      opt('1', 'Easy', String(aiLevel)) + opt('2', 'Normal', String(aiLevel)) +
-      opt('3', 'Hard', String(aiLevel)) + '</select></label>' +
+      '<div style="margin:8px 0 2px">' +
+      aiSel('mm-ai', 'Opponent', aiLevel, '--p2,#c0563b') +
+      aiSel('mm-ai3', 'Opponent 3', aiList[1], '--p3,#7d9a3b') +
+      aiSel('mm-ai4', 'Opponent 4', aiList[2], '--p4,#9b59b6') + '</div>' +
       '<div id="mm-link" style="font-size:12px;margin:8px 0;word-break:break-all;opacity:.85"></div>' +
       '<div style="text-align:right;margin-top:8px"><button id="mm-cancel">Cancel</button> ' +
       '<button id="mm-start" style="font-weight:bold">Start match</button></div>';
@@ -797,8 +851,18 @@
     var read = function () {
       var kind = (p.querySelector('input[name=mm-kind]:checked') || {}).value || 'skirmish';
       var s = parseInt(q('mm-seed').value, 10);
+      var n = +q('mm-players').value;
       return { kind: kind, style: q('mm-style').value, sym: q('mm-sym').value,
-        seed: s >= 0 && s < 4294967296 ? s : -1, mission: q('mm-mission').value, ai: +q('mm-ai').value };
+        seed: s >= 0 && s < 4294967296 ? s : -1, mission: q('mm-mission').value, ai: +q('mm-ai').value,
+        players: kind === 'random' ? n : 2, ais: [+q('mm-ai').value, +q('mm-ai3').value, +q('mm-ai4').value] };
+    };
+    // Free-for-all rows: shown for a random map with 3 or 4 players.
+    var showRows = function () {
+      var c = read(), n = c.kind === 'random' ? +q('mm-players').value : 2;
+      q('mm-sym-row').hidden = n > 2;
+      q('mm-ai3-row').hidden = n < 3;
+      q('mm-ai4-row').hidden = n < 4;
+      q('mm-ai-row').firstChild.nextSibling.textContent = n > 2 ? 'Opponent 2 ' : 'Opponent ';
     };
     var showLink = function () {
       var c = read();
@@ -812,7 +876,11 @@
         'Map: ' + mapLabel(spec) + '. Link: ' + location.origin + location.pathname + '?map=' + spec :
         'The map seed is a whole number, 0 to 4294967295.';
     };
-    p.onchange = showLink;
+    p.onchange = function (ev) {
+      if (ev && ev.target && ev.target.id === 'mm-players') p.querySelector('input[value=random]').checked = true;
+      showRows();
+      showLink();
+    };
     q('mm-seed').oninput = function () {
       p.querySelector('input[value=random]').checked = true;
       showLink();
@@ -834,6 +902,7 @@
       if (game && game.started && !game.ended && !confirm('Start a new match? This one ends.')) return;
       startMatch(c);
     };
+    showRows();
     showLink();
   }
 })();
