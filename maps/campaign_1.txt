@@ -146,7 +146,7 @@ do complete hollow
 do unmark hollow
 do message The springs run sweet. Fill the cisterns before the dry season sets in.
 do objective water Store 300 {res_a}
-do message Tip: build a {depot} next to the springs. Your {worker}s drop their {res_a} there instead of walking home.
+do message Tip: {res_a} goes home to the {hq} ({depot}s take only {res_b}, {res_c} and {res_d}). Train more {worker}s for the walk, and keep soldiers at the springs.
 do message The Rust Gate has seen us. Their raiders will come for the Hollow.
 do reveal 1 48 1 63 16 6
 
