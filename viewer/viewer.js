@@ -1468,11 +1468,13 @@
       mctx.beginPath();
       mctx.rect(ox, oy, s * rep.w, s * rep.h);
       mctx.clip();
-      mctx.fillStyle = 'rgba(150,100,52,' + (0.5 * Math.min(1, sl * 1.4)).toFixed(3) + ')';
+      // The same night lean as the main view (grey-blue after dark).
+      var mnt = stormNight();
+      mctx.fillStyle = 'rgba(' + stormRgb([150, 100, 52], [70, 80, 100], mnt) + ',' + (0.5 * Math.min(1, sl * 1.4) * (1 - 0.3 * mnt)).toFixed(3) + ')';
       mctx.fillRect(ox, oy, s * rep.w, s * rep.h);
       for (var sb = 0; sb < 3; sb++) {
         var bx = ox + ((storm.t * 18 * md + sb * W / 3) % (W + 60 * md)) - 30 * md;
-        mctx.fillStyle = 'rgba(205,160,100,' + (0.3 * sl).toFixed(3) + ')';
+        mctx.fillStyle = 'rgba(' + stormRgb([205, 160, 100], [120, 132, 156], mnt) + ',' + (0.3 * sl).toFixed(3) + ')';
         mctx.beginPath();
         mctx.moveTo(bx, oy); mctx.lineTo(bx + 14 * md, oy);
         mctx.lineTo(bx - 10 * md, oy + H); mctx.lineTo(bx - 24 * md, oy + H);
@@ -2817,6 +2819,12 @@
     if (window.RTS_STORM_TEST) s = window.RTS_STORM_TEST;  // screenshots
     return s === 'on' ? 1 : s === 'warn' ? 0.25 : 0;
   }
+  // How far the storm's colours lean to the night's grey-blue (0..1),
+  // and a day colour mixed toward its night colour by that much.
+  function stormNight() { return opts.day && lastTint ? Math.max(0, Math.min(1, lastTint.night || 0)) : 0; }
+  function stormRgb(day, night, nt) {
+    return day.map(function (v, i) { return Math.round(v + (night[i] - v) * nt); }).join(',');
+  }
   function drawStorm() {
     var dt = drawDt, goal = stormTarget();
     var paused = live ? livePaused : !playing;
@@ -2830,9 +2838,9 @@
     // night storm turned the screen daytime brown): every colour leans
     // to a grey-blue with the night, and the wash is thinner, so the
     // night tint under it still shows.
-    var nt = opts.day && lastTint ? Math.max(0, Math.min(1, lastTint.night || 0)) : 0;
+    var nt = stormNight();
     var nc = function (day, night) { return Math.round(day + (night - day) * nt); };
-    var rgb = function (a, b) { return nc(a[0], b[0]) + ',' + nc(a[1], b[1]) + ',' + nc(a[2], b[2]); };
+    var rgb = function (a, b) { return stormRgb(a, b, nt); };
     // Brown-out.
     if (L > 0.3) {
       var heavy = (L - 0.3) / 0.7;
@@ -4776,13 +4784,30 @@
         '</td><td>' + RES[e.res] + '</td><td>' + jTime(e) + '</td></tr>';
     }).join('');
     var tc = todayChallenge(), cst = chStreak(tc ? tc.date : '');
-    var chDays = Object.keys(chLoad()).length;
+    var chAll = chLoad(), chDays = Object.keys(chAll).length;
+    // The last two weeks of challenges: a strip of days, each with its
+    // twist's badge, a tick when won, a ring when only tried; today last.
+    var chStrip = '';
+    if (chDays && tc) {
+      var WD = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
+      for (var di = 13; di >= 0; di--) {
+        var day = isoBack(tc.date, di), cr = chAll[day], pd = day.split('-').map(Number);
+        var wd = WD[new Date(pd[0], pd[1] - 1, pd[2]).getDay()];
+        var st2 = cr ? (cr.won ? 'won' : 'tried') : 'none';
+        var tip = day + ': ' + (cr ? (MOD_NAMES[cr.mod] ? MOD_NAMES[cr.mod][0] + ', ' : '') +
+          (cr.won ? 'won in ' + mmss(cr.best) : 'tried ' + cr.tries + (cr.tries === 1 ? ' time' : ' times')) : 'not played');
+        chStrip += '<div class="jr-day ' + st2 + (di === 0 ? ' today' : '') + '" title="' + esc(tip) + '"><small>' + wd + '</small>' +
+          (cr && cr.mod ? '<img alt="" src="' + modIcon(cr.mod) + '">' : '<i></i>') + '<b>' + pd[2] + '</b></div>';
+      }
+      chStrip = '<div class="jr-cal" aria-label="Daily challenges, the last two weeks"><span>Daily challenges</span><div>' + chStrip + '</div></div>';
+    }
     var p = el('div', { id: 'journal', role: 'dialog', 'aria-label': 'Field journal' },
       '<div class="jr-inner"><h3>Field journal</h3>' +
       (j.length ? '<div class="jr-tot"><div><b>' + matches.length + '</b><span>matches</span></div><div><b>' + wins.length +
         '</b><span>won</span></div><div><b>' + run + '</b><span>win run now</span></div><div><b>' + best + '</b><span>best run</span></div>' +
         (chDays ? '<div class="jr-chs" title="Daily challenges won on days in a row; best ' + cst.best + '"><b>' + cst.now +
           '</b><span>challenge streak</span></div>' : '') + '</div>' +
+        chStrip +
         '<table class="jr-ai"><tr><th></th><th>Easy</th><th>Normal</th><th>Hard</th></tr><tr><td>Won</td>' + byAi + '</tr></table>' +
         '<div class="jr-recs">' +
         rec('Fastest win', fast, jTime) +

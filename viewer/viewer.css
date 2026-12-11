@@ -846,3 +846,16 @@ body.photo #mod-chip, #stage:has(#endcard) #mod-chip { visibility: hidden !impor
   #title h1 { white-space: nowrap; font-size: clamp(34px, min(6.4vh, 5vw), 64px); }
 }
 #title-daily .td-date { display: block; }
+/* Journal: the last two weeks of daily challenges. */
+#journal .jr-cal { margin: 0 0 10px; }
+#journal .jr-cal > span { display: block; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: #6b5640; margin-bottom: 3px; }
+#journal .jr-cal > div { display: flex; gap: 3px; }
+#journal .jr-day { flex: 1; display: flex; flex-direction: column; align-items: center; padding: 2px 0 3px; border-radius: 3px;
+  border: 1px solid rgba(90,64,40,.2); background: rgba(255,250,238,.3); font-size: 10px; color: #6b5640; position: relative; }
+#journal .jr-day img, #journal .jr-day i { width: 20px; height: 20px; margin: 1px 0; display: block; }
+#journal .jr-day.none img, #journal .jr-day.none i { opacity: .25; }
+#journal .jr-day.tried { background: rgba(217,138,58,.12); }
+#journal .jr-day.won { background: rgba(143,191,106,.35); border-color: rgba(70,120,50,.5); }
+#journal .jr-day.won::after { content: '\2713'; position: absolute; right: 2px; top: 0; color: #2f6a1e; font-weight: 700; }
+#journal .jr-day.today { outline: 2px solid #d98a3a; outline-offset: -1px; }
+#journal .jr-day b { color: #2a1d12; font-size: 11px; }
