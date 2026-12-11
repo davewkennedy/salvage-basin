@@ -203,6 +203,22 @@ test('night and convoy T lines (mission 4)', () => {
   eq(R.parse(add(['T 0 night dawn=0'])).night.dawnTick, 0);
 });
 
+test('flood T lines (mission 6 fords)', () => {
+  eq(R.parse(tiny()).floods.length, 0);
+  const add = (lines) => tiny().replace('\nF 0\n', '\nF 0\n' + lines.join('\n') + '\n');
+  const r = R.parse(add(['T 0 flood north 0 38 10 41 14 next=3000 the North Ford',
+    'T 3000 flood north 1 38 10 41 14 next=4800 the North Ford', 'T 4800 flood north 0 38 10 41 14 next=0 the North Ford']));
+  eq(r.floods.length, 3);
+  eq(r.floods[0].id, 'north');
+  eq(r.floods[0].flooded, false);
+  eq(r.floods[1].flooded, true);
+  eq(r.floods[0].x0 + ',' + r.floods[0].y0 + ',' + r.floods[0].x1 + ',' + r.floods[0].y1, '38,10,41,14');
+  eq(r.floods[1].nextTick, 4800);
+  eq(r.floods[2].nextTick, 0);
+  eq(r.floods[0].name, 'the North Ford');
+  eq(r.warnings.length, 0);
+});
+
 test('pname lines name the sides', () => {
   eq(Object.keys(R.parse(tiny()).pnames).length, 0);
   const r = R.parse(tiny().replace('\nF 0\n', '\npname 2 Ash Wind\npname 3 Rust Gate\nF 0\n'));

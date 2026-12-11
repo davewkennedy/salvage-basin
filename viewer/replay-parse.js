@@ -80,6 +80,9 @@
       // night map, else null; convoy = [{ tick, ids } | { tick, halted,
       // since, pressOnAt, reason }] in file order.
       night: null, convoy: [],
+      // Fords that flood with the tide (mission 6): [{ tick, id,
+      // flooded, x0, y0, x1, y1, nextTick, name }] in file order.
+      floods: [],
       // Side names a mission gives ("pname <n> <name>"), by number.
       pnames: {},
       // Things this reader could not use, e.g. a command type from a
@@ -249,6 +252,12 @@
           }
           c.reason = f.slice(k).join(' ');
           r.convoy.push(c);
+        } else if (f[2] === 'flood' && f.length >= 10) {
+          // "T <tick> flood <id> <0|1> <x0> <y0> <x1> <y1> next=<tick> <name...>"
+          var nx = /^next=(\d+)$/.exec(f[9]);
+          r.floods.push({ tick: tt, id: f[3], flooded: f[4] === '1',
+            x0: parseInt(f[5], 10), y0: parseInt(f[6], 10), x1: parseInt(f[7], 10), y1: parseInt(f[8], 10),
+            nextTick: nx ? parseInt(nx[1], 10) : 0, name: f.slice(10).join(' ') });
         } else if (f[2] === 'convoy' && f[3] === 'moving') {
           r.convoy.push({ tick: tt, halted: false, since: 0, pressOnAt: 0, reason: '' });
         }

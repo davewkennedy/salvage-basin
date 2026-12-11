@@ -8,8 +8,12 @@
 <style>
   body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
     background: #1c1611; color: #f1e6d6; font: 17px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
-  main { max-width: 26rem; padding: 2rem 1.5rem; text-align: center; }
-  h1 { color: #e8a24a; font-size: 1.5rem; margin: 0 0 .75rem; }
+  main { position: relative; max-width: 26rem; margin: 1rem; padding: 1.6rem 1.5rem; text-align: center;
+    background: rgba(28,22,17,.82); border: 1px solid #4a3a2c; border-radius: 10px; }
+  #scene { position: fixed; left: 0; top: 0; width: 100%; height: 100%; display: block; }
+  .tag { color: #cdb89a; font-size: 15px; margin: -.4rem 0 1rem; }
+  h1 { color: #e8a24a; font-size: 1.6rem; margin: 0 0 .75rem; text-transform: uppercase; letter-spacing: .14em;
+    text-shadow: 0 2px 0 #5a3418, 0 0 18px rgba(232,162,74,.35); }
   p { margin: 0 0 1.25rem; }
   a { color: #e8a24a; }
   #go { display: none; margin: 0 0 1.25rem; }
@@ -20,8 +24,10 @@
 </style>
 </head>
 <body>
+<canvas id="scene" aria-hidden="true"></canvas>
 <main>
   <h1>Salvage Basin</h1>
+  <p class="tag">Water is power. Scrap is everything else.</p>
   <p>Sorry, not available on mobile yet. Please use a computer or tablet.</p>
   <div id="go">
     <p style="margin:0">Open this link on a computer:</p>
@@ -30,6 +36,7 @@
   </div>
 </main>
 <!-- No inline script (the CSP forbids it): phone-check.js fills the link. -->
+<script src="art.js"></script>
 <script src="phone-check.js"></script>
 </body>
 </html>
