@@ -67,13 +67,16 @@ grep -q '<script src="local-engine.js"></script>' "$out/index.html" || {
     echo "build_web: viewer/index.html changed; cannot place local-engine.js"; exit 1; }
 # replays.html: the replay viewer as is, plus a link back to play, and
 # replay-tools.js (opens commands-only .rtsc files by re-running them).
-sed -e "s#<link rel=\"stylesheet\" href=\"viewer.css\">#&\n$icon#" \
+# Phones go to mobile.html from here too (phone-check.js).
+sed -e "s#<link rel=\"stylesheet\" href=\"viewer.css\">#&\n$icon\n$phone#" \
     -e 's#<span id="live-status" hidden></span>#<a id="play-link" href="./">Play a match</a>\n  &#' \
     -e 's#<script src="viewer.js"></script>#<script src="replay-tools.js"></script>\n&#' \
     -e 's#accept=".rtsr,.txt"#accept=".rtsr,.rtsc,.txt"#' \
     viewer/index.html > "$out/replays.html"
 grep -q '<script src="replay-tools.js"></script>' "$out/replays.html" || {
     echo "build_web: viewer/index.html changed; cannot place replay-tools.js"; exit 1; }
+grep -q "$phone" "$out/replays.html" || {
+    echo "build_web: cannot place phone-check.js in replays.html"; exit 1; }
 
 cat > "$out/web.config" <<'EOF'
 <?xml version="1.0" encoding="utf-8"?>
