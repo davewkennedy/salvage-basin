@@ -98,7 +98,7 @@ async function go(url) {
 
       // Title-screen hooks: tutorials() and startMatch().
       const tl = await evalJs('RTS_LOCAL.tutorials()');
-      check(Array.isArray(tl) && tl.length >= 4 && tl.every((m) => m.id && m.title && m.blurb),
+      check(Array.isArray(tl) && tl.length >= 5 && tl.every((m) => m.id && m.title && m.blurb && typeof m.done === 'boolean'),
         'RTS_LOCAL.tutorials() lists the missions (' + (tl && tl.length) + ')');
       const bad = await evalJs(`RTS_LOCAL.startMatch({ kind: 'tutorial', mission: 'nope' })`);
       check(bad === false, 'startMatch refuses an unknown mission');

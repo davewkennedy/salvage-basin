@@ -62,6 +62,11 @@
     { id: 'campaign_1', title: 'Mission 1: The Dry Season', blurb: 'Race the Rust Gate clan to the springs of the Green Hollow. Dust storms.' }
   ];
   var MISSION_KEY = 'rts.mission';
+  // Missions won in this browser: { id: 1 }.
+  var DONE_KEY = 'rts.done';
+  function missionsDone() {
+    try { return JSON.parse(localStorage.getItem(DONE_KEY)) || {}; } catch (e) { return {}; }
+  }
   // The computer player's skill for skirmish and random maps (missions
   // use their own): 1 easy, 2 normal, 3 hard; remembered.
   var AI_KEY = 'rts.ai', AI_NAMES = { 1: 'Easy', 2: 'Normal', 3: 'Hard' };
@@ -132,10 +137,14 @@
     //     random): 'easy' | 'normal' | 'hard' or 1..3, remembered;
     //     missing = as before. Returns false (and does nothing) for a
     //     bad choice.
-    //   tutorials()  [{ id, title, blurb }] in play order
+    //   tutorials()  [{ id, title, blurb, done }] in play order; done =
+    //     won at least once in this browser (localStorage rts.done)
     startMatch: startMatch,
     tutorials: function () {
-      return MISSIONS.map(function (m) { return { id: m.id, title: m.title, blurb: m.blurb }; });
+      var done = missionsDone();
+      return MISSIONS.map(function (m) {
+        return { id: m.id, title: m.title, blurb: m.blurb, done: !!done[m.id] };
+      });
     }
   };
   window.RTS_LOCAL = api;
@@ -233,7 +242,16 @@
         sse(c, text);
       }
     }
-    if (tag === '@E') { g.ended = true; g.endLine = text; }
+    if (tag === '@E') {
+      g.ended = true;
+      g.endLine = text;
+      // A mission won by player 1 is remembered (SRS-CMP-002).
+      if (mission && / winner=1 /.test(text)) {
+        var done = missionsDone();
+        done[mission.id] = 1;
+        try { localStorage.setItem(DONE_KEY, JSON.stringify(done)); } catch (e) { /* no storage */ }
+      }
+    }
   }
 
   // One server-sent event. As in a browser's EventSource, an event
@@ -685,8 +703,10 @@
       '<label style="display:block;margin:4px 0"><input type="radio" name="mm-kind" value="skirmish"' +
       (!mapSpec && choice.kind !== 'random' ? ' checked' : '') + '> Skirmish: the hand-made map</label>' +
       '<label style="display:block;margin:4px 0"><input type="radio" name="mm-kind" value="tutorial"' +
-      (mission ? ' checked' : '') + '> Tutorial <select id="mm-mission">' +
-      MISSIONS.map(function (m) { return opt(m.id, m.title, mission ? mission.id : ''); }).join('') +
+      (mission ? ' checked' : '') + '> Missions <select id="mm-mission">' +
+      MISSIONS.map(function (m) {
+        return opt(m.id, m.title + (missionsDone()[m.id] ? ' ✓' : ''), mission ? mission.id : '');
+      }).join('') +
       '</select></label>' +
       '<label style="display:block;margin:8px 0 2px">Opponent <select id="mm-ai">' +
       opt('1', 'Easy', String(aiLevel)) + opt('2', 'Normal', String(aiLevel)) +
