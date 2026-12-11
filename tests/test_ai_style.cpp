@@ -196,11 +196,23 @@ TEST(mop_up_concedes_a_lost_match_only_when_asked) {
         cfg.level = 2;
         cfg.mopUp = on != 0;
         BasicAi ai(2, 1, cfg);
+        std::string said;  // round 6 (Bill): the concede is told
+        bool tagged = false;
         for (int i = 0; i < 60 * TICKS_PER_SEC && w.winner() < 0; ++i) {
             for (auto& c : ai.think(w)) w.submit(c);
             w.step();
+            for (auto& l : w.story()) {
+                if (l.type == StoryType::Message) said += l.text;
+                if (l.type == StoryType::Conceded && l.id == "2") tagged = true;
+            }
         }
         CHECK_MSG((w.winner() == 1) == (on != 0),
                   std::string(on ? "on" : "off") + ": winner " + std::to_string(w.winner()));
+        // Listed, tagged and told (the AI's concede was seen nowhere).
+        CHECK(w.concededText() == (on ? " conceded=2" : ""));
+        CHECK(tagged == (on != 0));
+        CHECK_MSG((said.find("concede: with their hall gone they cannot rebuild.") !=
+                   std::string::npos) == (on != 0),
+                  said);
     }
 }

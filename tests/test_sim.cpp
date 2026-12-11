@@ -1230,6 +1230,13 @@ TEST(concede_ends_the_match) {  // SRS-WIN-003
     w.step();
     CHECK(w.player(1).defeated && !w.player(2).defeated);
     CHECK(w.winner() == 2);
+    // Round 6: listed for the end line, and told (its hall stands).
+    CHECK(w.concededText() == " conceded=1");
+    bool told = false;
+    for (auto& l : w.story())
+        if (l.type == StoryType::Message && l.text.find(" concede.") != std::string::npos)
+            told = true;
+    CHECK(told);
     Command mv = cmd(w, 1, CmdType::Move);
     mv.units = {u};
     mv.x = 12;
