@@ -798,3 +798,11 @@ owner); native and wasm rebuilt.
   vision is now 20 (P2-P4, deuteranopia), and both still stand out
   on sand (41 and 86). The colour-blind set (View menu) was already
   16 or more. Scratch: boom/cvd.js.
+- First five minutes: the title for a brand-new player (cleared
+  storage) and Tutorial 1 read well. One gap: the lesson says "left-
+  click" and "right-click", but nothing points at what to click. Now
+  in Tutorial 1 a small drawn mouse with its left button blinking
+  bobs over your Salvager ("Left-click") until you first select a
+  unit, then one with the right button lit sits by the flag ("Right-
+  click the flag") until your first order. Not under the intro card
+  or a pause. Hook: RtsViewer.coach().
