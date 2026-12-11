@@ -1357,6 +1357,12 @@
       mine = picked.length && picked.length <= 16 ? picked : [];
     }
     mine.forEach(function (e) { pts.push([e.x / S, e.y / S]); });
+    // The opening flag (first 3 s): the hall too, so the first view
+    // shows home and where to go (Bill CHECK 22).
+    if (fr.tick <= 3 * (rep.meta.tps || 20)) fr.ents.forEach(function (e) {
+      var k = rep.kinds[e.kind];
+      if (e.owner === 1 && k && k.key === 'hq') pts.push([e.x / S, e.y / S]);
+    });
     var x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     pts.forEach(function (p) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); });
     var d = view.dpr || 1, cr = canvas.getBoundingClientRect();
@@ -3740,7 +3746,11 @@
       var over = full && P.pop > P.cap;
       html += '<div class="stats"><span class="st"><span class="kv" title="Units you have / room for units. ' + esc(name('shelter')) +
         's and the ' + esc(name('hq')) + ' add room.">Pop</span> ' + P.pop + (noRoom ? '' : ' of ' + P.cap + ' room') + '</span>' +
-        (over ? ' <span class="poplost" data-tip="Buildings that gave room were lost. Your units stay; build more room to train again.">(room lost)</span>'
+        // Over room with no building lost (Peggy: the armed twist starts
+        // every side over its room): the usual full hint, not 'room lost'.
+        (over ? (((rep.ledger ? matchStats()[p] : null) || {}).bLost > 0 ?
+          ' <span class="poplost" data-tip="Buildings that gave room were lost. Your units stay; build more room to train again.">(room lost)</span>' :
+          ' <span class="popfull">(' + esc(popFullHint(fr)) + ')</span>')
           : full ? ' <span class="popfull">(' + esc(popFullHint(fr)) + ')</span>' : '') +
         (nfolk && !wk ? '' : ' <span class="st"><span class="kv" data-tip="' + esc(name('worker')) + 's gather resources and build. Idle ones wear a ... bubble; the Idle button or . picks the next.">' + esc(name('worker')) + 's</span> ' + wk + '</span>') +
         (nfolk ? ' <span class="st"><span class="kv" data-tip="Folk who came over to this side. They walk with it but do not gather or build.">' + esc(folkName()) + '</span> ' + nfolk + '</span>' : '') +
@@ -5035,9 +5045,14 @@
   function journalLoad() {
     try { var j = JSON.parse(localStorage.getItem(JOURNAL_KEY) || '[]'); return Array.isArray(j) ? j : []; } catch (e) { return []; }
   }
-  function journalWrite() {
+  // A mission's own end (Dale's RTS_LOCAL.missionEnd: won or not) comes
+  // just after the end frame: wait for it a little (Bill 5-6: mission
+  // losses and concedes were logged as "No winner" from rep.end.winner).
+  function journalWrite(tries) {
     if (!live || !rep || !rep.end) return;
     var L = window.RTS_LOCAL || {}, S = matchStats(), mi = missionInfo(), np = rep.meta.players || 2;
+    var me = mi && L.missionEnd && typeof L.missionEnd === 'object' ? L.missionEnd : null;
+    if (mi && !me && (tries || 0) < 12) { setTimeout(function () { try { journalWrite((tries || 0) + 1); } catch (e) { if (window.console) console.warn("journal: " + e.message); } }, 250); return; }
     var tl = timelineData([1]), army = 0;
     tl.army[1].forEach(function (v) { if (v > army) army = v; });
     var pn = placeName(rep.meta.map), w = rep.end.winner;
@@ -5047,7 +5062,8 @@
       kind: mi ? (mi.tut ? 'lesson' : 'mission') : /^random:/.test(rep.meta.map || '') ? (np > 2 ? np + '-way' : 'random') : 'skirmish',
       daily: !!(L.dailyMap && (function () { try { return L.dailyMap().spec === rep.meta.map; } catch (e) { return false; } })()),
       ai: +L.ai || 0,
-      res: w === 1 ? 'won' : w > 1 ? (conceded(1) ? 'conceded' : 'lost') : 'none',
+      res: me ? (me.won ? 'won' : conceded(1) ? 'conceded' : 'lost') :
+        w === 1 ? 'won' : w > 1 ? (conceded(1) ? 'conceded' : 'lost') : conceded(1) ? 'conceded' : 'none',
       ticks: rep.end.tick, tps: rep.meta.tps || 20,
       gathered: S[1] ? S[1].gathered : 0, trained: S[1] ? S[1].trained : 0, lost: S[1] ? S[1].lost : 0, army: army,
       medals: earnMedals(1).map(function (m) { return m[0]; }),
@@ -5099,7 +5115,7 @@
         (e.challenge ? ' <i class="jr-daily jr-ch">challenge</i>' : '') +
         (e.mod && MOD_NAMES[e.mod] ? ' <i class="jr-mod">' + esc(MOD_NAMES[e.mod][0]) + '</i>' : '') + '</td><td>' +
         (e.kind === 'lesson' || e.kind === 'mission' ? e.kind : (AI[e.ai] ? AI[e.ai] + ' AI' : 'AI') + (e.kind === 'skirmish' ? '' : ', ' + e.kind)) +
-        '</td><td>' + RES[e.res] + '</td><td>' + jTime(e) + '</td></tr>';
+        '</td><td>' + (e.res === 'lost' && (e.kind === 'mission' || e.kind === 'lesson') ? 'Mission failed' : RES[e.res]) + '</td><td>' + jTime(e) + '</td></tr>';
     }).join('');
     var tc = todayChallenge(), cst = chStreak(tc ? tc.date : '');
     var chAll = chLoad(), chDays = Object.keys(chAll).length;
@@ -6724,7 +6740,7 @@
         '</div>' : '') +
       (daily || chal ? '<div class="row daily-row">' : '') +
       (daily ? '<button id="title-daily" class="big daily">Today\'s map' +
-        (placeName(daily.spec) ? ':<span class="td-place">' + esc(placeName(daily.spec).name) + '</span>' : '') +
+        (placeName(daily.spec) ? ':<span class="td-place" title="' + esc(placeName(daily.spec).name) + '">' + esc(placeName(daily.spec).name) + '</span>' : '') +
         '<small>' + (chal ? 'The same for everyone' : 'A new basin each day, the same for everyone') +
         (daily.date ? (chal ? '<span class="td-date">' : ' <span class="nowrap">&middot; ') + esc(String(daily.date)) + '</span>' : '') + '</small></button>' : '') +
       (chal ? '<button id="title-challenge" class="big"><img class="ch-icon" alt="" src="' + modIcon(chal.mod.id) + '"><span class="ch-kick">Daily challenge</span>' + esc(chal.mod.name) + '<small>' + esc(chal.mod.text) + '</small>' +

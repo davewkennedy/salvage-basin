@@ -1190,3 +1190,30 @@ Merged next 634a44e; native and wasm rebuilt.
   title, journal, intro at 1366x625).
 - Screenshots stay in the scratchpad from now on (Hank: no new PNGs in
   the repo). My shot chromium moved to devtools port 8487.
+  - Item 9 (armed twist, "Pop 6 of 5 room (room lost)"): over room
+    with no building lost shows the usual full hint ("full: build a
+    Lean-to", or what it needs); "(room lost)" only for real losses
+    (the ledger's bLost). Scratch: boom/r6l.json.
+- Smoke tests under load (Hank: viewer_smoke failed once on a busy
+  machine): stuck_smoke waits for the stuck message and the Pop hint
+  together (it read the side panel once, at the first stuck frame),
+  and every step waits on a condition with a named step in the
+  failure. live_smoke's start, clock, explore, gather and reload waits
+  are time-based on conditions (15-40 s) instead of fixed counts or
+  sleeps.
+- Merged next a8d4f40 (Dale: Full/Small replay download, mop-up, saved
+  match fixtures, glideTo calling frameFlag for the opening flag).
+  Integration: modes_smoke wanted the camera at cx 12 (between HQ and
+  flag); frameFlag framed the flag and units only (cx 14). frameFlag
+  now adds your hall for a flag set in the first 3 s, and the check
+  (Dale's file, Hank OK) tests what matters: the HQ and the flag on
+  the map and clear of the objectives box (polls up to 5 s). Asked
+  Dale (via Hank) to call frameFlag for every flag, not only the
+  opening one: Peggy's case was the second flag.
+- Bill round 5 final (PLAYTEST-5.txt):
+  - 5-6 Journal: a mission waits (up to 3 s) for RTS_LOCAL.missionEnd
+    before writing, so losses and concedes are "Mission failed" /
+    "Conceded", not "No winner".
+  - 5-12 Title: today's map keeps the place on one line (ellipsis,
+    full name in its tooltip), less room kept for the postcard.
+  - 5-13 Headings (ending, end card, intro): text-wrap: balance.
