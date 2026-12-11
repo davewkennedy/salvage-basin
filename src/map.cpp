@@ -126,9 +126,10 @@ bool MapDef::parse(const std::string& text, const std::string& file, MapDef& out
             e.line = lineNo;
             m.entities.push_back(e);
         } else if (w[0] == "weather") {
-            if (w.size() != 2 || (w[1] != "storms" && w[1] != "calm"))
-                return fail(lineNo, "expected 'weather storms' or 'weather calm'");
-            m.storms = w[1] == "storms";
+            if (w.size() != 2 || (w[1] != "storms" && w[1] != "calm" && w[1] != "squalls"))
+                return fail(lineNo, "expected 'weather storms', 'weather squalls' or 'weather calm'");
+            m.storms = w[1] != "calm";
+            m.squalls = w[1] == "squalls";
         } else if (w[0] == "springs") {
             if (w.size() != 2 || (w[1] != "refill" && w[1] != "dry"))
                 return fail(lineNo, "expected 'springs refill' or 'springs dry'");

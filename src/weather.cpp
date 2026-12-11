@@ -72,7 +72,9 @@ void World::updateWeather() {
         s.state = int(stormLen_ / TICKS_PER_SEC);
     } else {
         stormPhase_ = 0;
-        stormNext_ = stormsOn_ ? tick_ + STORM_GAP_MIN + weatherRng_.below(STORM_GAP_SPREAD) : 0;
+        stormNext_ = !stormsOn_ ? 0
+                     : squalls_ ? tick_ + SQUALL_GAP_MIN + weatherRng_.below(SQUALL_SPREAD)
+                                : tick_ + STORM_GAP_MIN + weatherRng_.below(STORM_GAP_SPREAD);
         s.id = "off";
     }
     story_.push_back(s);

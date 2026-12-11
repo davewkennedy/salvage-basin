@@ -1695,7 +1695,8 @@ namespace {
 // spare (the tide is fixed: high until 1:30, then at 4:00 for 75 s and
 // every 225 s), and waits at the west end otherwise. It fights whatever
 // comes within 9 tiles. `rash`: straight at the hall from the start,
-// tide or not.
+// tide or not. An army beaten at the hall (under 7) goes home and
+// comes back with 12, and the hall trains workers back up to 8.
 int playMission10(Bot& b, bool rash, int limitSec, int* when) {
     struct Gate {
         const char* obj;
@@ -1703,6 +1704,7 @@ int playMission10(Bot& b, bool rash, int limitSec, int* when) {
         int wx, wy;  // the west end of its ford
     };
     const Gate gates[3] = {{"g_mill", 47, 24, 31, 24}, {"g_works", 47, 8, 31, 8}, {"g_low", 47, 40, 31, 40}};
+    bool regroup = false;  // beaten at the hall: home, and back with 12
     b.run(limitSec, [&] {
         const int sec = int(b.w.tick() / TICKS_PER_SEC);
         auto wk = b.mine("worker");
@@ -1715,7 +1717,14 @@ int playMission10(Bot& b, bool rash, int limitSec, int* when) {
             if (e && e->built && e->trainQ.empty())
                 b.cmd(CmdType::Train, {}, 0, 0, t, sec % 40 < 20 ? "melee_a" : "ranged_a");
         }
+        auto hq = b.mine("hq");
+        if (sec % 10 == 0 && wk.size() < 8 && !hq.empty() && b.w.find(hq[0])->trainQ.empty())
+            b.cmd(CmdType::Train, {}, 0, 0, hq[0], "worker");
         auto army = b.mine("army");
+        if (std::getenv("RTS_M10_DEBUG") && sec % 60 == 0)
+            std::printf("      %2d:%02d stock %d/%d pop %d/%d army %zu wk %zu\n", sec / 60, sec % 60,
+                        b.w.player(1).stock[0], b.w.player(1).stock[1], b.w.player(1).pop,
+                        b.w.player(1).popCap, army.size(), wk.size());
         if (army.empty() || sec % 2) return;
         Vec2 mid{0, 0};
         for (auto id : army) {
@@ -1747,7 +1756,10 @@ int playMission10(Bot& b, bool rash, int limitSec, int* when) {
         }
         if (army.size() < 10 && tileOf(mid.x) < 34) return;
         if (g == 3) {
-            if (hall) b.cmd(CmdType::Attack, army, 0, 0, hall->id);
+            if (!regroup && army.size() < 7) regroup = true;
+            if (regroup && army.size() >= 12) regroup = false;
+            if (regroup) b.cmd(CmdType::Move, army, 16, 24);
+            else if (hall) b.cmd(CmdType::Attack, army, 0, 0, hall->id);
             return;
         }
         // Low water with 40 s to spare before the next high water.
@@ -1773,7 +1785,7 @@ TEST(campaign_10_winnable) {
             if (carry) flags = {"won_campaign_9"};
             Bot b("campaign_10.txt", flags, seed);
             int when = 0;
-            int win = playMission10(b, false, 35 * 60, &when);
+            int win = playMission10(b, false, 36 * 60, &when);
             std::string last = b.said.empty() ? "" : b.said.back();
             CHECK_MSG(win == 1 && b.objective("hall") == 1 && b.objective("g_low") == 1,
                       "carry " + std::to_string(carry) + " seed " + std::to_string(seed) + ": winner " +
@@ -1802,4 +1814,17 @@ TEST(campaign_10_rash_ends_cleanly) {
         ends += std::string(" ") + (win == 1 ? "won " : "lost ") + mmss(when);
     }
     std::printf("    rash plan in mission 10:%s\n", ends.c_str());
+}
+
+TEST(mission_concede_ends_it) {
+    // Boomhauer: a concede in a mission with two rivals left player 1
+    // defeated while the match ran on. It ends now, with no winner; the
+    // web build then shows the concede line.
+    for (const char* f : {"campaign_9.txt", "campaign_10.txt", "campaign_7.txt"}) {
+        Bot b(f);
+        b.run(2, [] {});
+        b.cmd(CmdType::Concede, {}, 0, 0);
+        b.run(3, [] {});
+        CHECK_MSG(b.w.winner() == 0, std::string(f) + ": winner " + std::to_string(b.w.winner()));
+    }
 }

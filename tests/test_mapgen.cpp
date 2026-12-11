@@ -301,3 +301,46 @@ TEST(ffa_stalemate_rule) {
     for (uint32_t i = 0; i <= World::STALEMATE_TICKS + 100; ++i) two.step();
     CHECK(two.winner() < 0 && !two.stalemate());
 }
+
+TEST(mapgen_daily_mods) {  // SRS-RMG-009: the daily challenge's twists
+    MapGenParams p;
+    CHECK(!parseMapSpec("random:basin:7:rot:swamp", p));
+    CHECK(!parseMapSpec("random:basin:7:rot:calm:x", p));
+    MapDef base;
+    std::string err;
+    REQUIRE(MapDef::loadFile("random:canyon:20261211:mirror", base, err));
+    for (const std::string& mod : mapMods()) {
+        std::string spec = "random:canyon:20261211:mirror:" + mod;
+        REQUIRE(parseMapSpec(spec, p));
+        CHECK_MSG(p.mod == mod && mapSpecName(p) == spec, spec);
+        MapDef m;
+        REQUIRE(MapDef::loadFile(spec, m, err));
+        CHECK_MSG(m.terrain == base.terrain, spec + ": same layout");
+        CHECK(m.storms == (mod != "calm") && m.squalls == (mod == "squalls"));
+        CHECK(m.refill == (mod != "drought"));
+        const auto& st = m.players[1].stock;
+        CHECK_MSG(st[0] == (mod == "lean" ? 100 : 200) && st[1] == (mod == "lean" ? 100 : mod == "rich" ? 400 : 200) &&
+                      st[2] == (mod == "lean" ? 50 : mod == "rich" ? 200 : 100),
+                  spec + ": stock");
+        int melee[3] = {0, 0, 0}, ranged[3] = {0, 0, 0};
+        for (auto& e : m.entities) {
+            if (e.kind == "melee_a") ++melee[e.owner];
+            if (e.kind == "ranged_a") ++ranged[e.owner];
+        }
+        bool armed = mod == "armed";
+        CHECK_MSG(melee[1] == (armed ? 2 : 0) && melee[2] == melee[1] && ranged[1] == (armed ? 1 : 0) &&
+                      ranged[2] == ranged[1],
+                  spec + ": soldiers");
+        CHECK_MSG(checkMapReachable(m, err), spec + ": " + err);
+        World w;
+        REQUIRE(World::create(t::data(), m, 5, w, err));
+        if (mod == "squalls") CHECK(w.stormChange() < 3 * 60 * 20);
+        if (mod == "calm") CHECK(w.stormChange() == 0);
+    }
+    // A 4-player map takes one too.
+    MapDef q;
+    REQUIRE(MapDef::loadFile("random:lakes:3:ffa4:armed", q, err));
+    int soldiers = 0;
+    for (auto& e : q.entities) soldiers += e.kind == "melee_a" || e.kind == "ranged_a";
+    CHECK(soldiers == 12);
+}

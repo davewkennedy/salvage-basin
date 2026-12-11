@@ -221,6 +221,10 @@ public:
     static constexpr uint32_t STORM_LEN_SPREAD = 20 * TICKS_PER_SEC;
     static constexpr uint32_t STORM_GAP_MIN = 4 * 60 * TICKS_PER_SEC;
     static constexpr uint32_t STORM_GAP_SPREAD = 2 * 60 * TICKS_PER_SEC;
+    // "weather squalls": the first storm and the gaps are shorter.
+    static constexpr uint32_t SQUALL_FIRST_MIN = 2 * 60 * TICKS_PER_SEC;
+    static constexpr uint32_t SQUALL_GAP_MIN = 150 * TICKS_PER_SEC;
+    static constexpr uint32_t SQUALL_SPREAD = 60 * TICKS_PER_SEC;
     // Springs refill: every REFILL_EVERY ticks a living water node gains
     // 1/REFILL_PARTS of its full amount (600: 5 every 10 s, 30 a minute,
     // a bit over half of what one worker draws).
@@ -367,7 +371,7 @@ private:
     std::vector<std::string> pnames_;         // [player] MapPlayer::name
 
     // Weather (hashed when on, so maps without it hash as before).
-    bool stormsOn_ = false, refill_ = false;
+    bool stormsOn_ = false, refill_ = false, squalls_ = false;
     uint8_t stormPhase_ = 0;
     uint32_t stormNext_ = 0, stormLen_ = 0;
     uint32_t lastFight_ = 0;   // last tick any damage was dealt
