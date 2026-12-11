@@ -715,20 +715,48 @@
   };
   var STYLE_WORDS = { basin: 'Open basin', canyon: 'Canyon', lakes: 'Dry lakes' };
   var SYM_WORDS = { rot: 'corner starts', mirror: 'side starts', ffa3: 'three-way', ffa4: 'four-way' };
+  // Materials that make a clumsy compound together ("Ochreiron").
+  var PLACE_STUFF = /^(rust|salt|glass|copper|tin|ochre|scrap|wire|iron|bone|ash|cinder|brine|gravel)$/;
   function placeName(spec) {
     var m = /^random:(basin|canyon|lakes):(\d+)(?::(\w+))?$/.exec(String(spec || ''));
     if (!m) return null;
-    var h = (+m[2] ^ (m[1].length * 0x9e3779b9)) >>> 0;
+    var seed = +m[2], name = placeRaw(m[1], seed, 0);
+    // Seeds next to each other (today and tomorrow, seed 86 and 95) do
+    // not share a name: a seed whose name an earlier seed up to 9 back
+    // already has rolls again, avoiding its neighbours both ways.
+    var near = function (nm, both) {
+      for (var k = 1; k <= 9; k++) {
+        if (seed - k >= 0 && placeRaw(m[1], seed - k, 0) === nm) return true;
+        if (both && placeRaw(m[1], seed + k, 0) === nm) return true;
+      }
+      return false;
+    };
+    if (near(name, false)) {
+      for (var salt = 1; salt <= 6; salt++) { name = placeRaw(m[1], seed, salt); if (!near(name, true)) break; }
+    }
+    return { name: name, sub: STYLE_WORDS[m[1]] + ' \u00b7 ' + (SYM_WORDS[m[3] || 'rot'] || m[3]) + ' \u00b7 seed ' + m[2] };
+  }
+  function placeRaw(style, seed, salt) {
+    var h = (seed ^ (style.length * 0x9e3779b9)) >>> 0;
     var pick = function (list) {  // a 32-bit mix (murmur3's finaliser) per pick
       h = (h + 0x6d2b79f5) >>> 0;
       var x = Math.imul(h ^ (h >>> 16), 0x85ebca6b);
       x = Math.imul(x ^ (x >>> 13), 0xc2b2ae35);
       return list[((x ^ (x >>> 16)) >>> 0) % list.length];
     };
-    var form = pick([0, 0, 1, 1, 2, 2, 2, 3]), a = pick(PLACE.first), mid = pick(PLACE.mid), b = pick(PLACE[m[1]]);
-    var name = form === 0 ? a + ' ' + b : form === 1 ? 'The ' + a + ' ' + b :
-      form === 2 ? a + mid + ' ' + b : pick(PLACE.adj) + ' ' + b;
-    return { name: name, sub: STYLE_WORDS[m[1]] + ' \u00b7 ' + (SYM_WORDS[m[3] || 'rot'] || m[3]) + ' \u00b7 seed ' + m[2] };
+    // Awkward draws ("Mulereach Reach", "The Ash Wash", "Ochreiron
+    // Sinks") are drawn again from the same stream; a salt skips ahead
+    // to a different, still fixed, name.
+    for (var tries = 0; ; tries++) {
+      var form = pick([0, 0, 1, 1, 2, 2, 2, 3]), a = pick(PLACE.first), mid = pick(PLACE.mid), b = pick(PLACE[style]);
+      var name = form === 0 ? a + ' ' + b : form === 1 ? 'The ' + a + ' ' + b :
+        form === 2 ? a + mid + ' ' + b : pick(PLACE.adj) + ' ' + b;
+      var la = a.toLowerCase(), lb = b.toLowerCase();
+      var bad = form !== 3 && la.length > 2 && lb.slice(-3) === la.slice(-3) ||           // rhyme: Ash Wash
+        form === 2 && (lb.indexOf(mid) === 0 || mid.indexOf(lb.slice(0, 4)) === 0 ||        // Mulereach Reach
+                       la === mid || PLACE_STUFF.test(la) && PLACE_STUFF.test(mid));        // Ochreiron
+      if ((!bad && salt-- <= 0) || tries > 40) return name;
+    }
   }
   function showPlaceTitle() {
     var pn = rep && placeName(rep.meta.map);
