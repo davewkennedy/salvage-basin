@@ -972,6 +972,10 @@
     // zoom): bigger again, with a floor of 7 CSS px.
     return Math.max(7 * view.dpr, body * (k.carry > 0 ? 1.75 : 2));
   }
+  // Height of a standing figure in the tilt view, tiles.
+  function figureH(k) {
+    return Math.max(0.8, unitDrawR(k) / view.tile * 2.7) * (unitRole(k) === 'rider' ? 1.15 : 1);
+  }
   function unitLift() { return proj.isTop() ? 0 : 0.12; }
 
   function drawUnit(d, k, byId) {
@@ -994,7 +998,7 @@
     // Tilt view: people stand up. Shadow and team ring on the ground,
     // then an upright figure facing left or right on screen.
     if (!proj.isTop() && !o.lod) {
-      var H = Math.max(0.8, rT * 2.7) * (role === 'rider' ? 1.15 : 1);
+      var H = figureH(k);
       if (H * view.tile >= 14 * view.dpr) {
         proj.at(ctx, x, y, 0);
         Art.shadowEllipse(ctx, 0, 0, rT * 0.95, rT * 0.95, 0.3);
@@ -1499,7 +1503,14 @@
       if (!canSee(fr, fogView, d.e)) return;
       var k = rep.kinds[d.e.kind], dx = s.x - d.x, dy = s.y - d.y, dist = Math.sqrt(dx * dx + dy * dy);
       if (k.cat === 'u') {
-        if (dist > Math.max(k.radius, unitDrawR(k) / view.tile * sub()) + slack) return;
+        if (dist > Math.max(k.radius, unitDrawR(k) / view.tile * sub()) + slack) {
+          // Tilted, the standing figure is a target too: a box above the feet.
+          var fh = proj.isTop() ? 0 : figureH(k) * view.tile;
+          if (!fh || fh < 14 * view.dpr) return;
+          var ft = proj.toScreen(d.x / sub(), d.y / sub(), 0);
+          if (Math.abs(px_ - ft.x) > fh * 0.3 || py_ > ft.y + 3 * view.dpr || py_ < ft.y - fh) return;
+          dist = Math.abs(px_ - ft.x) / view.tile * sub();
+        }
         hits.push({ e: d.e, key: dist - 1e9 });  // units win over what they stand on
       } else {
         var half = k.size * sub() / 2;
@@ -1839,10 +1850,91 @@
   // The match is over: Pause and Concede mean nothing now, so they go
   // (Peggy, web review). New match stays.
   var endSounded = false;
+  // ---------------------------------------------------------- end card
+  // Stats for each player from the frames we have: gathered (rises in
+  // stock), units trained, buildings raised, units and buildings lost.
+  function matchStats() {
+    var np = rep.meta.players || 2, S = [], first = rep.frames[0];
+    for (var p = 0; p <= np; p++) S.push({ gathered: 0, trained: 0, built: 0, lost: 0, bLost: 0 });
+    var seen = new Map();
+    first.ents.forEach(function (e) { seen.set(e.id, { start: true, built: !!e.built }); });
+    for (var i = 1; i < rep.frames.length; i++) {
+      var a = rep.frames[i - 1], b = rep.frames[i];
+      for (var q = 1; q <= np; q++) {
+        if (!a.players[q] || !b.players[q]) continue;
+        for (var r = 0; r < 4; r++) {
+          var dlt = b.players[q].stock[r] - a.players[q].stock[r];
+          if (dlt > 0) S[q].gathered += dlt;
+        }
+      }
+      b.ents.forEach(function (e) {
+        var k = rep.kinds[e.kind], s = seen.get(e.id), P = S[e.owner];
+        if (!s) {
+          s = { start: false, built: false };
+          seen.set(e.id, s);
+          if (k.cat === 'u' && P) P.trained++;
+        }
+        if (k.cat === 'b' && e.built && !s.built) { s.built = true; if (!s.start && P) P.built++; }
+      });
+      a.ents.forEach(function (e) {
+        if (b.ents.has(e.id) || !S[e.owner]) return;
+        var k = rep.kinds[e.kind];
+        if (k.cat === 'u') S[e.owner].lost++;
+        else if (k.cat === 'b') S[e.owner].bLost++;
+      });
+    }
+    return S;
+  }
+  var endCardShown = false;
+  function showEndCard() {
+    if (!rep || !rep.end || $('endcard')) return;
+    var r = result(rep.end.winner), S = matchStats(), np = rep.meta.players || 2;
+    var win = live ? rep.end.winner === 1 : rep.end.winner > 0;
+    var card = document.createElement('div');
+    card.id = 'endcard';
+    card.className = win ? 'win' : 'lose';
+    card.setAttribute('role', 'dialog');
+    card.setAttribute('aria-label', r.title);
+    var rows = [['Resources gathered', 'gathered'], ['Units trained', 'trained'], ['Buildings raised', 'built'],
+                ['Units lost', 'lost', 1], ['Buildings lost', 'bLost', 1]];  // 1: more is not better
+    var head = '<tr><th></th>';
+    for (var p = 1; p <= np; p++) {
+      head += '<th><span class="sw" style="background:' + COLORS.p[p] + '"></span>' +
+        (live && p === 1 ? 'You' : 'Player ' + p) + '</th>';
+    }
+    var body = rows.map(function (row) {
+      var best = 0;
+      for (var p2 = 1; p2 <= np; p2++) best = Math.max(best, S[p2][row[1]]);
+      var tr = '<tr><td>' + row[0] + '</td>';
+      for (var p3 = 1; p3 <= np; p3++)
+        tr += '<td' + (S[p3][row[1]] === best && best > 0 && !row[2] ? ' class="top"' : '') + '>' + S[p3][row[1]] + '</td>';
+      return tr + '</tr>';
+    }).join('');
+    var L = window.RTS_LOCAL;
+    card.innerHTML = '<div class="ec-inner"><h2>' + esc(r.title) + '</h2><p class="ec-detail">' + esc(r.detail) + '</p>' +
+      '<p class="ec-time">Match time ' + fmtTime(rep.end.tick) + '</p>' +
+      '<table>' + head + '</tr>' + body + '</table><div class="ec-btns">' +
+      (live ? '<button id="ec-again" class="primary">Play again</button>' : '') +
+      (live && L && L.startMatch ? '<button id="ec-random">New random map</button>' : '') +
+      '<button id="ec-close">Look at the map</button></div></div>';
+    $('stage').appendChild(card);
+    $('ec-close').onclick = function () { card.remove(); };
+    if ($('ec-again')) $('ec-again').onclick = function () { post('new', function () { location.reload(); }); };
+    if ($('ec-random')) $('ec-random').onclick = function () { L.startMatch({ kind: 'random', style: 'any', sym: 'any' }); };
+    var fb = $('ec-again') || $('ec-close');
+    if (fb) fb.focus();
+  }
   function liveOver() {
     if (!endSounded && rep && rep.end) {
       endSounded = true;
       Sfx.play(rep.end.winner === 1 ? 'victory' : 'defeat');
+    }
+    // The end card, after the last building has had time to fall.
+    // Headless test browsers skip it (it would cover the map they
+    // click on); RtsViewer.showEndCard() shows it for screenshots.
+    if (!endCardShown && rep && rep.end && !navigator.webdriver && !/HeadlessChrome/.test(navigator.userAgent)) {
+      endCardShown = true;
+      setTimeout(showEndCard, 1800);
     }
     $('play').hidden = true;
     if ($('concede')) $('concede').hidden = true;
@@ -1904,6 +1996,7 @@
     draw();
     perf.push(performance.now() - t0);
     playFxSounds();
+    updateShake();
     requestAnimationFrame(tick);
   }
   // Draw times of the last 120 frames, ms (RtsViewer.perf()).
@@ -1933,9 +2026,29 @@
 
   // Sounds for what fx saw, louder near the middle of the view and
   // panned left or right; things off screen are not heard.
+  var shakeT = 0, shaking = false;
+  var reduceMotion = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+  function updateShake() {
+    if (shakeT > 0) {
+      shakeT = Math.max(0, shakeT - drawDt);
+      var amp = 6 * shakeT / 0.4;
+      canvas.style.transform = 'translate(' + ((Math.random() - 0.5) * amp).toFixed(1) + 'px,' +
+        ((Math.random() - 0.5) * amp).toFixed(1) + 'px)';
+      shaking = true;
+    } else if (shaking) { canvas.style.transform = ''; shaking = false; }
+  }
   function playFxSounds() {
     var ev = fx.events;
     if (!ev.length) return;
+    // A building falling on screen shakes the view a little.
+    if ((live || playing) && speed <= 8 && !reduceMotion) {
+      ev.forEach(function (e) {
+        if (e.type !== 'collapse') return;
+        var p = proj.toScreen(e.x, e.y, 0);
+        if (p.x < 0 || p.y < 0 || p.x > canvas.width || p.y > canvas.height) return;
+        shakeT = Math.max(shakeT, 0.4);
+      });
+    }
     if (Sfx.isOn() && (live || playing) && speed <= 8) {
       ev.forEach(function (e) {
         var p = proj.toScreen(e.x, e.y, 0);
@@ -2185,6 +2298,8 @@
                conceded: iConceded,
                result: rep && rep.end ? gameOverText(rep.end.winner) : '' };
     },
+    showEndCard: showEndCard,
+    matchStats: function () { return rep ? matchStats() : null; },
     toPage: function (subX, subY) {
       var r = canvas.getBoundingClientRect();
       var p = scr(subX, subY);

@@ -172,3 +172,27 @@ JUDGEMENT CALLS (pass 3)
   never stand on rock tiles, so the overlap is small.
 - Clicking in tilt still picks a unit by its feet on the ground; the
   ring under the figure is the click target.
+
+PASS 4 (battles and the end of a match)
+---------------------------------------
+- End card: when a live match ends, after 1.8 s (so the last building
+  can fall) a panel drops in: Victory / Defeat / No winner, the match
+  time, and a table per player: resources gathered, units trained,
+  buildings raised, units lost, buildings lost (the best of the first
+  three in brass). Buttons: Play again, New random map (via Dale's
+  RTS_LOCAL.startMatch), Look at the map (closes it). Replays: open
+  it with RtsViewer.showEndCard().
+- "Gathered" is every rise in a stock between frames, so it counts
+  what was delivered; spending does not reduce it.
+- A building collapsing on screen shakes the view for 0.4 s (not with
+  prefers-reduced-motion, not at replay speeds over 8x).
+- Tilt view: clicking a standing figure's body selects it (before,
+  only its feet on the ground did).
+- Tests: parser 13/13, viewer smoke, web smoke, modes smoke all pass.
+
+JUDGEMENT CALLS (pass 4)
+- The end card does not open in headless test browsers (it would
+  cover the map the smoke tests click after a match ends). Same rule
+  as the title screen.
+- The shake moves the canvas element with a CSS transform, so it
+  costs nothing to draw; clicks during the 0.4 s land a few px off.
