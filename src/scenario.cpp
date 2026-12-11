@@ -153,6 +153,25 @@ bool parseScenarioLine(const std::vector<std::string>& w, const std::string& raw
         sc.fords.push_back(f);
         return true;
     }
+    if (k == "zone") {
+        sc.present = true;
+        ScenarioDef::Zone z;
+        int32_t a[4];
+        if (w.size() < 7 || !toInt(w[2], a[0]) || !toInt(w[3], a[1]) || !toInt(w[4], a[2]) ||
+            !toInt(w[5], a[3]))
+            return bad("expected 'zone <id> <x0> <y0> <x1> <y1> <name>'");
+        z.id = w[1];
+        z.x0 = std::min(a[0], a[2]);
+        z.x1 = std::max(a[0], a[2]);
+        z.y0 = std::min(a[1], a[3]);
+        z.y1 = std::max(a[1], a[3]);
+        z.name = restAfter(raw, 6);
+        if (z.x0 < 0 || z.y0 < 0) return bad("zone: tiles must be 0 or more");
+        for (auto& o : sc.zones)
+            if (o.id == z.id) return bad("duplicate zone id '" + z.id + "'");
+        sc.zones.push_back(z);
+        return true;
+    }
     if (k == "tide") {
         sc.present = true;
         int32_t a[3];
@@ -385,7 +404,12 @@ bool parseScenarioLine(const std::vector<std::string>& w, const std::string& raw
             a.kind = w.size() == 9 ? w[8] : "any";
         } else if (t == "flood" || t == "drain") {
             a.type = t == "flood" ? ActType::Flood : ActType::Drain;
-            if (w.size() != 3) return bad("expected 'do " + t + " <ford id>'");
+            // "next=<s>": when the script will turn it again (the view's
+            // countdown and warning; mission 10). None = for good.
+            if (w.size() == 4 && w[3].rfind("next=", 0) == 0 && toInt(w[3].substr(5), v[0]) && v[0] > 0)
+                a.n = v[0] * TICKS_PER_SEC;
+            else if (w.size() != 3)
+                return bad("expected 'do " + t + " <ford id> [next=<seconds>]'");
             a.id = w[2];
         } else if (t == "win" || t == "lose") {
             a.type = t == "win" ? ActType::Win : ActType::Lose;
@@ -415,6 +439,8 @@ bool World::resolveScenario(std::string& err) {
         return false;
     }
     fordUp_.assign(scen_.fords.size(), 0);
+    fordNext_.assign(scen_.fords.size(), 0);
+    zoneHolder_.assign(scen_.zones.size(), 0);
     fordTiles_.assign(scen_.fords.size(), {});
     for (size_t i = 0; i < scen_.fords.size(); ++i) {
         const auto& f = scen_.fords[i];
@@ -541,20 +567,8 @@ bool World::condHolds(const TrigCond& c) const {
         case CondType::ConvoyDue:
             return convoyHalted_ && tick_ >= convoyPress_;
         case CondType::Held: {
-            // Who holds the tiles: the one player with a soldier there
-            // and no other player with any unit there; 0 for nobody.
-            int holder = 0;
-            bool mixed = false, soldier = false;
-            for (auto& e : ents_) {
-                if (!e.alive || e.owner == 0 || !data_->kinds[e.kind].isUnit()) continue;
-                int x = tileOf(e.pos.x), y = tileOf(e.pos.y);
-                if (x < c.x0 || x > c.x1 || y < c.y0 || y > c.y1) continue;
-                if (holder == 0) holder = e.owner;
-                else if (e.owner != holder) mixed = true;
-                soldier |= e.owner == holder && whatMatches(WHAT_ARMY, e);
-            }
-            if (mixed || !soldier) holder = 0;
-            return holder == c.player;
+            const int h = holderOf(c.x0, c.y0, c.x1, c.y1);
+            return (h < 0 ? 0 : h) == c.player;
         }
         case CondType::Stock:
             return cmpHolds(players_[size_t(c.player)].stock[c.res], c.cmp, c.n);
@@ -748,8 +762,11 @@ void World::doAction(const TrigAct& a) {
         case ActType::Flood:
         case ActType::Drain: {
             const size_t i = size_t(a.res);
-            if ((fordUp_[i] != 0) == (a.type == ActType::Flood)) break;
-            setFord(i, a.type == ActType::Flood);
+            const uint32_t next = a.n > 0 ? tick_ + uint32_t(a.n) : 0;
+            const bool same = (fordUp_[i] != 0) == (a.type == ActType::Flood);
+            if (same && next == fordNext_[i]) break;
+            fordNext_[i] = next;  // not hashed: only what the view is told
+            if (!same) setFord(i, a.type == ActType::Flood);
             StoryLine s;
             s.type = StoryType::Flood;
             s.id = scen_.fords[i].id;
@@ -905,6 +922,18 @@ void World::runTriggers() {
         }
     }
     if (!scen_.fords.empty()) runTide();
+    if (!scen_.zones.empty() && tick_ % TICKS_PER_SEC == 0)
+        for (size_t i = 0; i < scen_.zones.size(); ++i) {
+            const auto& z = scen_.zones[i];
+            const int h = holderOf(z.x0, z.y0, z.x1, z.y1);
+            if (tick_ != 0 && h == zoneHolder_[i]) continue;
+            zoneHolder_[i] = h;
+            StoryLine s;
+            s.type = StoryType::Zone;
+            s.id = z.id;
+            s.text = zoneText(i);
+            story_.push_back(s);
+        }
     for (size_t i = 0; i < scen_.triggers.size(); ++i) {
         const TriggerDef& t = scen_.triggers[i];
         uint32_t at = firedAt_[i];
@@ -1071,9 +1100,35 @@ void World::setFord(size_t i, bool flood) {
     }
 }
 
+// Who holds the tiles ("when held"): the one player with a soldier
+// there and no other player with any unit there. 0 = nobody (empty, or
+// no soldier), -1 = contested (more than one player's units).
+int World::holderOf(int x0, int y0, int x1, int y1) const {
+    int holder = 0;
+    bool mixed = false, soldier = false;
+    for (auto& e : ents_) {
+        if (!e.alive || e.owner == 0 || !data_->kinds[e.kind].isUnit()) continue;
+        int x = tileOf(e.pos.x), y = tileOf(e.pos.y);
+        if (x < x0 || x > x1 || y < y0 || y > y1) continue;
+        if (holder == 0) holder = e.owner;
+        else if (e.owner != holder) mixed = true;
+        soldier |= e.owner == holder && whatMatches(WHAT_ARMY, e);
+    }
+    if (mixed) return -1;
+    return soldier ? holder : 0;
+}
+
+// "<id> <holder> <x0> <y0> <x1> <y1> <name>" (holder as holderOf).
+std::string World::zoneText(size_t i) const {
+    const auto& z = scen_.zones[i];
+    return z.id + " " + std::to_string(zoneHolder_[i]) + " " + std::to_string(z.x0) + " " +
+           std::to_string(z.y0) + " " + std::to_string(z.x1) + " " + std::to_string(z.y1) + " " +
+           z.name;
+}
+
 std::string World::fordText(size_t i) const {
     const auto& f = scen_.fords[i];
-    const uint32_t next = scen_.tideHigh > 0 ? tideNext_ : 0;
+    const uint32_t next = scen_.tideHigh > 0 ? tideNext_ : fordNext_[i];
     return f.id + " " + (fordUp_[i] ? "1" : "0") + " " + std::to_string(f.x0) + " " +
            std::to_string(f.y0) + " " + std::to_string(f.x1) + " " + std::to_string(f.y1) +
            " next=" + std::to_string(next) + " " + f.name;

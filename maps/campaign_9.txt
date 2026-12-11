@@ -139,6 +139,9 @@ player 2 name Iron Ferry
 player 3 name Rust Gate
 
 title Mission 9: Turncoats
+// The Stones as a zone: the view draws it and who holds it (the same
+// rule as "when held").
+zone stones 36 21 44 29 The Market Stones
 victory none
 // The Rust Gate stays on its terrace until it picks a side.
 leash 3 29 1 51 12
