@@ -1,4 +1,6 @@
 // Scenario triggers (SRS-TRG-001..010, rts/scenario.h).
+#include <algorithm>
+
 #include "rts/scenario.h"
 #include "test.h"
 
@@ -424,6 +426,82 @@ TEST(scenario_send_what_stop_and_never_fired) {
     World bad;
     CHECK(!MapDef::parse(mapText("trigger s\ndo send 1 2 2 nothing\n"), "t.txt", m, err) ||
           !World::create(t::data(), m, 1, bad, err));
+}
+
+// Mission 4 after Bill's playtest 3: "convoy" names the bearers (ids
+// said at the start and when one dies), "do halt" stops them once and
+// says why at once (a player's order given while halted stands), "do
+// go" walks only idle members on, "when seen" ignores units in the fog,
+// and "night" + "dawn" tell the view when the night ends.
+TEST(scenario_convoy_halt_go_seen_dawn) {
+    World w = load(
+        "night\ndawn 300\nconvoy 1 worker\n"
+        "trigger halt every 1\nwhen time >= 1\nwhen fired !free\n"
+        "do halt 1 worker 30 raiders near the well\n"
+        "trigger free\nwhen time >= 6\n"
+        "trigger go every 1\nwhen fired free\ndo go 1 20 2 worker\n",
+        "entity worker 1 7 2\n");
+    std::vector<std::string> night, convoy, msgs;
+    const Entity* a = firstOf(w, 1, "worker");
+    const EntityId aId = a->id;
+    move(w, aId, 6, 12);
+    bool ordered = false;
+    for (int i = 0; i < 9 * TICKS_PER_SEC; ++i) {
+        // While halted, the player sends one bearer south: it goes.
+        if (w.tick() == 3 * TICKS_PER_SEC) {
+            for (auto& e : w.entities())
+                if (e.alive && e.owner == 1 && e.kind == t::kind("worker") && e.id != aId) {
+                    move(w, e.id, 7, 14);
+                    ordered = true;
+                    break;
+                }
+        }
+        w.step();
+        for (auto& l : w.story()) {
+            if (l.type == StoryType::Night) night.push_back(l.text);
+            if (l.type == StoryType::Convoy) convoy.push_back(l.text);
+            if (l.type == StoryType::Message) msgs.push_back(l.text);
+        }
+        if (w.tick() == 4 * TICKS_PER_SEC) {
+            int walking = 0;
+            for (auto& e : w.entities())
+                walking += e.alive && e.owner == 1 && e.kind == t::kind("worker") &&
+                           e.order.type == OrderType::Move;
+            CHECK_MSG(walking == 1, std::to_string(walking) + " walking while halted");
+        }
+    }
+    CHECK(ordered);
+    CHECK(night.size() == 1 && night[0] == "dawn=6000");
+    CHECK(w.dawnTick() == 6000);
+    REQUIRE(convoy.size() == 3);
+    CHECK(has(convoy[0], "ids ") && std::count(convoy[0].begin(), convoy[0].end(), ',') == 1);
+    CHECK(convoy[1] == "halted since=20 press=620 raiders near the well");
+    CHECK(convoy[2] == "moving");
+    int halts = 0;
+    for (auto& m : msgs) halts += has(m, "halt: raiders near the well. They press on in 30 s");
+    CHECK(halts == 1);  // said once, at once
+    // After "go", the idle bearer walks to 20,2 (the other is under the
+    // player's order, or idle again and sent too).
+    CHECK(w.find(aId)->order.type == OrderType::Move && w.find(aId)->order.x == 20);
+    CHECK(w.convoyStateText() == "moving");
+    // "seen": the raider by our HQ is in view, the one by theirs is not.
+    World v = load(
+        "trigger far\nwhen seen 2 army 22 22 31 31 >= 1\ndo message seen far\n"
+        "trigger near\nwhen seen 2 army 0 0 12 12 >= 1\ndo message seen near\n"
+        "trigger farArea\nwhen area 2 army 22 22 31 31 >= 1\ndo message area far\n",
+        "entity melee_a 2 28 24\nentity melee_a 2 5 5\n");
+    std::string said;
+    for (int i = 0; i < 2 * TICKS_PER_SEC; ++i) {
+        v.step();
+        for (auto& l : v.story()) said += l.text + "|";
+    }
+    CHECK_MSG(has(said, "seen near") && !has(said, "seen far") && has(said, "area far"), said);
+    ScenarioDef sc;
+    std::string err;
+    bool known = false;
+    sc.triggers.push_back({});
+    CHECK(!parseScenarioLine({"do", "halt", "1", "worker", "30"}, "do halt 1 worker 30", 1, sc, err, known));
+    CHECK(!parseScenarioLine({"dawn", "x"}, "dawn x", 2, sc, err, known));
 }
 
 // "night": sight 3/5 all match (2/5 in a storm), never under 2 tiles.

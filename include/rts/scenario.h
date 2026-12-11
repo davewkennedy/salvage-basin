@@ -8,6 +8,12 @@
 //   victory standard|none            none: only triggers win or lose
 //   night                            sight 3/5 all match (a storm still
 //                                    takes it to 2/5)
+//   dawn <seconds>                   when the night ends (for the view's
+//                                    light only; triggers do the rest)
+//   convoy <player> <what>           the units of <what> that player
+//                                    starts with are a scripted convoy
+//                                    (mission 4's bearers): the view is
+//                                    told their ids and halts
 //   leash <p> <x0> <y0> <x1> <y1>    computer player p's army stays in it
 //                                    (for an "ai none" player the sim
 //                                    holds its soldiers there itself)
@@ -20,6 +26,9 @@
 //   when area <player> <what> <x0> <y0> <x1> <y1> [<cmp> <n>]
 //                                    units (or building centres) in the
 //                                    tiles; default ">= 1"
+//   when seen <player> <what> <x0> <y0> <x1> <y1> [<cmp> <n>]
+//                                    as area, counting only units that
+//                                    player 1 can see now
 //   when stock <player> <res> <cmp> <n>       res: name or 0..3
 //   when fired <trigger id> [<seconds>]       fired (that long ago)
 //   when fired !<trigger id> [<seconds>]      not fired in the last
@@ -40,6 +49,13 @@
 //                                    a unit already walking to that
 //                                    tile is left alone
 //   do stop <player> [<what>]         its army (or <what>) stops
+//   do halt <player> <what> <seconds> <reason>   the convoy halts (once:
+//                                    repeats while halted do nothing),
+//                                    and says why and when it presses on
+//   do go <player> <x> <y> [<what>]  the convoy is no longer halted; its
+//                                    idle units of <what> walk there
+//                                    (units under a player's order are
+//                                    left alone until they idle)
 //   do mark <id> <x> <y> <text>   |   do unmark <id>   (map marker)
 //   do win <player>  |  do lose <player>  (player 1 losing in a match of
 //                                    3+ ends it, no winner)
@@ -57,7 +73,7 @@ namespace rts {
 enum class CondType : uint8_t { Time, Units, Buildings, Area, Stock, Fired, Lost, Flag };
 enum class ActType : uint8_t {
     Message, Objective, Complete, Fail, Spawn, Reveal, Give, Send, Mark, Unmark, Win, Lose,
-    Storm, Stop
+    Storm, Stop, Halt, Go
 };
 enum class Cmp : uint8_t { Ge, Le, Eq, Gt, Lt, Ne };
 
@@ -76,6 +92,7 @@ struct TrigCond {
     std::string ref;      // trigger id (fired)
     int refIndex = -1;
     bool neg = false;     // fired !<id>
+    bool seen = false;    // area: only units player 1 can see ("seen")
 };
 
 struct TrigAct {
@@ -104,6 +121,9 @@ struct ScenarioDef {
     std::string title;
     bool standardVictory = true;
     bool night = false;            // "night": sight 3/5 (mission 4)
+    int32_t dawnTicks = 0;         // "dawn <s>": when the night ends (0 none)
+    int convoyPlayer = 0;          // "convoy <player> <what>" (0 none)
+    std::string convoyWhat;
     std::vector<TriggerDef> triggers;
     // "leash <player> <x0> <y0> <x1> <y1>": that computer player's army
     // fights only inside the tile rectangle (it guards it, and never
@@ -132,7 +152,12 @@ bool parseScenarioLine(const std::vector<std::string>& w, const std::string& raw
 // `state` seconds), "off".
 // Spawn: id = the new entity ids, comma-separated (trigger spawns, so a
 // view can tell them from trained units).
-enum class StoryType : uint8_t { Message, Objective, Mark, Unmark, Title, Weather, Spawn };
+// Night: text "dawn=<tick>" (said at tick 0 on a "night" map).
+// Convoy: text "ids <id,id,...>" (at tick 0 and when one dies),
+// "halted since=<tick> press=<tick> <reason>" or "moving".
+enum class StoryType : uint8_t {
+    Message, Objective, Mark, Unmark, Title, Weather, Spawn, Night, Convoy
+};
 struct StoryLine {
     StoryType type = StoryType::Message;
     std::string id;
