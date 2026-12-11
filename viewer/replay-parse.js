@@ -76,6 +76,10 @@
     this.r = {
       version: 0, meta: {}, res: [], kinds: [], names: {}, w: 0, h: 0,
       terrain: null, frames: [], commands: [], end: null,
+      // Story lines kept in replays (T lines): night = { dawnTick } on a
+      // night map, else null; convoy = [{ tick, ids } | { tick, halted,
+      // since, pressOnAt, reason }] in file order.
+      night: null, convoy: [],
       // Things this reader could not use, e.g. a command type from a
       // newer build (round 3: old builds skipped them silently).
       warnings: []
@@ -221,6 +225,30 @@
           kind: toInt(f[9], n, 'kind'), queue: f[10] === '1'
         });
         break;
+      case 'T': {
+        // "T <tick> night dawn=<tick>", "T <tick> convoy ids a,b,...",
+        // "T <tick> convoy halted since=<t> press=<t> <reason>",
+        // "T <tick> convoy moving". Other kinds are skipped.
+        var tt = toInt(f[1], n, 'tick');
+        if (f[2] === 'night') {
+          var dw = /^dawn=(\d+)$/.exec(f[3] || '');
+          r.night = { dawnTick: dw ? parseInt(dw[1], 10) : 0 };
+        } else if (f[2] === 'convoy' && f[3] === 'ids') {
+          r.convoy.push({ tick: tt, ids: (f[4] || '').split(',').filter(Boolean).map(function (s) { return parseInt(s, 10); }) });
+        } else if (f[2] === 'convoy' && f[3] === 'halted') {
+          var c = { tick: tt, halted: true, since: tt, pressOnAt: 0, reason: '' }, k = 4;
+          for (; k < f.length; k++) {
+            var m = /^(since|press)=(\d+)$/.exec(f[k]);
+            if (!m) break;
+            if (m[1] === 'since') c.since = parseInt(m[2], 10); else c.pressOnAt = parseInt(m[2], 10);
+          }
+          c.reason = f.slice(k).join(' ');
+          r.convoy.push(c);
+        } else if (f[2] === 'convoy' && f[3] === 'moving') {
+          r.convoy.push({ tick: tt, halted: false, since: 0, pressOnAt: 0, reason: '' });
+        }
+        break;
+      }
       case 'end': {
         var end = {};
         for (var j = 1; j < f.length; j++) {
