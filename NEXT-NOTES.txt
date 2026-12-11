@@ -161,12 +161,20 @@ JUDGEMENT CALLS (David: change any of these)
   the first time our soldiers reach their guarded camp, and the lose
   line says the same. The HQ was not made to shoot, as that would
   change balance and hashes everywhere.
-  Still open: after losing the army, the scripted plan could not
-  rebuild. Raiders hold the Hollow, so water workers die there and the
-  home springs do not keep up. The run ends with an HQ, no people and
-  no water, and the mission does not end. A human may do better, but
-  if that stuck state matters, a "no people and under 50 water" lose
-  trigger, or fewer raids after a lost army, would close it.
+  The leash alone left a stuck state: the HQ stood, but nobody was left
+  and there was no water, and the match never ended. Hank's fix, in two
+  parts:
+  - A comeback: when the player has lost 5+ soldiers and has 2 or fewer
+    left, raids stop for 3 minutes ("when fired !broken 180"). A
+    message says to keep people by the HQ, train archers and retake the
+    Hollow with eight. Judgement call: Hank asked for "rebuild at the
+    home springs", but those two springs are dry by then (the mission
+    is about the Long Well running dry), so the message points at the
+    scrap by home and at archers (25 water each).
+  - A backstop: "stranded" (new "hold 30": no units and under 50 water
+    for 30 s) is a loss whose line says why.
+  The rash scripted player now wins on 4 of 5 seeds (21-26 min) and
+  loses cleanly to "stranded" on 1. It never gets stuck.
 - Today's map follows local days, not one global instant. So near
   midnight, two players in different time zones can have different
   maps for "?map=daily". A link with the dated spec
