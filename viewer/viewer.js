@@ -226,6 +226,8 @@
     if (k.cat === 'u') {
       extra.push(R.ORDER_NAMES[e.order] || '');
       if (e.carry) extra.push('carrying ' + e.carry + ' ' + resName(e.carryKind));
+      var kn = kills.n.get(e.id) || 0;
+      if (kn) extra.push(kn + (kn === 1 ? ' kill' : ' kills'));
     } else {
       if (!e.built) extra.push('under construction');
       if (k.trains.length) extra.push('trains ' + k.trains.map(kindName).join(', '));
@@ -1460,6 +1462,7 @@
     lap('storm');
     if (!photo) {  // photo mode: just the world
       things.forEach(function (d) { if (!d.mem) drawBar(d, rep.kinds[d.e.kind]); });
+      drawRanks(things);
       drawOrders(byId);
       if (live) drawIdleMarks(byId);
       drawRallies(byId, frame);
@@ -1743,6 +1746,60 @@
   }
 
   // Health bars, upright over the thing, in screen space.
+  // Veterans: the viewer credits a fall to the attacker that had it as
+  // its attack target in the frame before, nearest first (cosmetic: the
+  // sim keeps no such count). Kept up to the play head, recounted after
+  // a jump back. 2 kills earn a chevron over the health bar, 5 two,
+  // 9 three; the selection panel and the tooltip give the count.
+  var kills = { rep: null, upto: 0, n: new Map(), log: [] };
+  function creditKills(fr, from, to, K) {
+    var S = sub();
+    for (var i = from + 1; i <= to; i++) {
+      var a = fr[i - 1], b = fr[i];
+      a.ents.forEach(function (v) {
+        if (b.ents.has(v.id) || !v.owner || rep.kinds[v.kind].cat === 'n') return;
+        var best = null, bd = 1e18;
+        a.ents.forEach(function (u) {
+          if (u.target !== v.id || u.order !== 4 || !b.ents.has(u.id)) return;
+          var dd = (u.x - v.x) * (u.x - v.x) + (u.y - v.y) * (u.y - v.y);
+          if (dd < bd) { bd = dd; best = u; }
+        });
+        if (!best) return;
+        var c = (K.n.get(best.id) || 0) + 1;
+        K.n.set(best.id, c);
+        K.log.push({ id: best.id, kind: best.kind, owner: best.owner, t: a.tick, x: v.x / S, y: v.y / S, n: c });
+      });
+    }
+  }
+  function updateKills() {
+    var fi = frameIndex();
+    if (kills.rep !== rep || fi < kills.upto) kills = { rep: rep, upto: 0, n: new Map(), log: [] };
+    if (fi > kills.upto) { creditKills(rep.frames, kills.upto, fi, kills); kills.upto = fi; }
+  }
+  function rankOf(n) { return n >= 9 ? 3 : n >= 5 ? 2 : n >= 2 ? 1 : 0; }
+  var RANK_NAMES = ['', 'Blooded', 'Veteran', 'Hero of the basin'];
+  function drawRanks(things) {
+    if (!kills.n.size) return;
+    var d = view.dpr;
+    things.forEach(function (t) {
+      var k = rep.kinds[t.e.kind];
+      if (k.cat !== 'u' || t.mem) return;
+      var rk = rankOf(kills.n.get(t.e.id) || 0);
+      if (!rk) return;
+      var r = unitDrawR(k), p = proj.toScreen(t.x / sub(), t.y / sub(), unitLift());
+      var cw = Math.max(7 * d, r * 0.5), x = p.x - r - cw - 3 * d, y = p.y - r - Math.max(4, r * 0.5) - cw * 0.2;
+      ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      for (var i = 0; i < rk; i++) {
+        var yy = y + i * cw * 0.42;
+        ctx.beginPath();
+        ctx.moveTo(x, yy + cw * 0.45); ctx.lineTo(x + cw / 2, yy); ctx.lineTo(x + cw, yy + cw * 0.45);
+        ctx.strokeStyle = 'rgba(15,10,6,.85)'; ctx.lineWidth = Math.max(3, cw * 0.36); ctx.stroke();
+        ctx.strokeStyle = rk === 3 ? '#ffd86a' : '#e0a458'; ctx.lineWidth = Math.max(1.5, cw * 0.18); ctx.stroke();
+      }
+      ctx.lineCap = 'butt'; ctx.lineJoin = 'miter';
+    });
+  }
+
   function drawBar(d, k) {
     var e = d.e;
     if (e.hp >= k.hp && !(k.cat === 'b' && !e.built)) return;
@@ -2556,6 +2613,8 @@
           if (e.queued) o += ' (+' + e.queued + ' queued)';
           rows.push(['Order', o]);
           if (k.carry > 0) rows.push(['Carrying', e.carry + ' / ' + k.carry + (e.carry ? ' ' + esc(resName(e.carryKind)) : '')]);
+          var kn = kills.n.get(e.id) || 0;
+          if (kn) rows.push(['Kills', kn + (rankOf(kn) ? ' <span class="kv">(' + RANK_NAMES[rankOf(kn)] + ')</span>' : '')]);
           if (k.attack > 0) rows.push(['Attack', k.attack + (k.range ? ', range ' + (k.range / sub()).toFixed(1) + ' tiles' : ', melee')]);
         } else if (k.cat === 'b') {
           if (!e.built) rows.push(['Building', Math.floor(100 * e.progress / Math.max(1, k.buildTicks)) + '%']);
@@ -3224,9 +3283,25 @@
     deaths.forEach(function (d) { if (d.b && d.t > endT - 40 * tps) lb = d; });
     if (lb && !(battle && Math.abs(lb.t - battle.t) < 10 * tps))
       out.push({ t: clampT(lb.t - 2 * tps), x: lb.x, y: lb.y, label: live && lb.owner === 1 ? 'The last stand' : rep.end && lb.owner !== rep.end.winner ? 'The final blow' : 'Last building down', note: kindName(lb.kind) + ' falls' });
+    // The top fighter: the unit with the most kills (4 or more), at
+    // its last one.
+    var K = { n: new Map(), log: [] };
+    creditKills(fr, 0, fr.length - 1, K);
+    var top = null;
+    K.log.forEach(function (l) { if (!top || l.n > top.n) top = l; });
+    if (top && top.n >= 4)
+      out.push({ t: clampT(top.t - tps), x: top.x, y: top.y, label: 'Top fighter',
+                 note: (live && top.owner === 1 ? 'your ' : 'P' + top.owner + ' ') + kindName(top.kind) + ', ' + top.n + ' kills' });
     out.sort(function (a, b) { return a.t - b.t; });
     if (!battle && out.length) out[out.length - 1].keeper = true;
-    return out.slice(0, 6);
+    // At most six frames: drop the plainest ones first.
+    var order = ['First light', 'Largest army', 'Your army at its largest', 'First blood', 'Last building down'];
+    while (out.length > 6) {
+      var drop = -1;
+      order.forEach(function (lab) { if (drop < 0) out.forEach(function (m, i) { if (drop < 0 && m.label === lab) drop = i; }); });
+      out.splice(drop < 0 ? 0 : drop, 1);
+    }
+    return out;
   }
   // Draw the match as it was at moment m, centred there, into a new
   // canvas of w x h device pixels (a crop of the main canvas, drawn by
@@ -3500,6 +3575,7 @@
       updateTip();
       observeFrames();
       logStorm();
+      updateKills();
     }
     animT += dt;
     drawDt = dt;
@@ -4234,6 +4310,7 @@
       return o;
     },
     memory: function () { return Array.from(memB.keys()); },
+    kills: function () { return Array.from(kills.n.entries()).sort(function (a, b) { return b[1] - a[1]; }); },
     fxCounts: function () { return { parts: fx.parts.length, shots: fx.shots.length, decals: fx.decals.length, anim: fx.anim.size,
       devils: fx.devils.map(function (d) { return [+d.x.toFixed(1), +d.y.toFixed(1)]; }),
       carrion: fx.carrion.map(function (c) { return [+c.x.toFixed(1), +c.y.toFixed(1), c.heat, c.birds.length]; }) }; },
