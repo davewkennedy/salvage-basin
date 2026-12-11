@@ -85,7 +85,7 @@ do send 2 8 14
 
 trigger repelled
 when fired raid 2
-when lost 2 army >= 3
+when units 2 army == 0
 do complete hold
 do unmark gate
 do message Raid beaten! Now strike back. Select your soldiers and right-click an enemy building to attack it.

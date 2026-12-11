@@ -133,7 +133,7 @@ trigger intro
 do message The Long Well has run dry. What is left in our {hq} will not last the season.
 do message Scouts speak of springs in the Green Hollow, at the heart of the basin. The Rust Gate clan wants them too.
 do objective hollow Bring 5 of your people to the Green Hollow
-do mark hollow 32 24 Green Hollow
+do mark hollow 32 21 Green Hollow
 
 trigger brownwall
 when time >= 100
@@ -145,13 +145,14 @@ when area 1 any 25 17 39 31 >= 5
 do complete hollow
 do unmark hollow
 do message The springs run sweet. Fill the cisterns before the dry season sets in.
-do objective water Store 600 {res_a}
+do objective water Store 300 {res_a}
+do message Tip: build a {depot} next to the springs. Your {worker}s drop their {res_a} there instead of walking home.
 do message The Rust Gate has seen us. Their raiders will come for the Hollow.
 do reveal 1 48 1 63 16 6
 
-trigger raid every 180
-when fired reached 60
-when units 2 army <= 5
+trigger raid every 120
+when fired reached 50
+when units 2 army <= 9
 when buildings 2 hq >= 1
 do message Raiders from the Rust Gate!
 do spawn melee_a 2 61 2 2
@@ -160,7 +161,7 @@ do send 2 32 24
 
 trigger watered
 when fired reached
-when stock 1 res_a >= 600
+when stock 1 res_a >= 300
 do complete water
 do message The cisterns are full. Now end the raids for good.
 do objective gate Destroy the {hq} of the Rust Gate

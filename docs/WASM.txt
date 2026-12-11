@@ -106,6 +106,7 @@ INTERFACE (extern "C", all exported)
       mark <id> <x> <y> <text>  a map marker (tiles)  |  unmark <id>
       storm warn|on <seconds>   a storm coming in / lasting <seconds>
       storm off                 calm again
+      spawn <id,id,...>         entities a trigger made (not trained)
       reset                     (keyframes) forget the story so far;
                                 the full state follows
   Text may hold {key} placeholders for display names (data/names-*).

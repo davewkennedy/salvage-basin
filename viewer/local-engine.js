@@ -139,6 +139,20 @@
     objectives: [],
     marks: [],
     storm: 'off',    // 'off', 'warn' or 'on' (dust storms)
+    // For the viewer (Boomhauer's end card and canvas flags):
+    //   marks        [{ id, x, y, text }] map flags, in tiles
+    //   canvasMarks  set true by the viewer: it draws the flags, and the
+    //                DOM flags here are hidden
+    //   nextMission  the id of the next mission in play order ('' after
+    //                the last; '' outside missions)
+    //   missionEnd   { won, text } once a mission ends (text: its last
+    //                message), else null
+    //   spawned      ids of units and buildings made by mission
+    //                triggers (not trained)
+    canvasMarks: false,
+    nextMission: mission && MISSIONS.indexOf(mission) + 1 < MISSIONS.length ? MISSIONS[MISSIONS.indexOf(mission) + 1].id : '',
+    missionEnd: null,
+    spawned: [],
     ai: aiLevel,     // the AI skill for skirmish and random maps
     events: events,
     post: post,
@@ -239,6 +253,7 @@
     }
   }
 
+  var simTick = 0;  // the newest sim tick seen (storm countdown)
   function onBlock(b) {
     var g = game;
     var parts = b.head.split(' ');
@@ -247,7 +262,8 @@
     var text = b.lines.join('\n');
     var i, c;
     if (tag === '@H') { g.header = text; return; }
-    if (tag === '@T') { story(b.lines); return; }
+    if (tick >= 0 && (tag === '@D' || tag === '@K' || tag === '@T')) simTick = Math.max(simTick, tick);
+    if (tag === '@T') { story(b.lines, tick); return; }
     if (tag === '@P') {
       g.paused = tickStr === '1';
       for (i = 0; i < clients.length; i++) {
@@ -277,6 +293,10 @@
     if (tag === '@E') {
       g.ended = true;
       g.endLine = text;
+      // The mission's own last words, for the end card.
+      if (mission) {
+        api.missionEnd = { won: / winner=1 /.test(text), text: lastMsg };
+      }
       // A mission won by player 1 is remembered (SRS-CMP-002).
       if (mission && / winner=1 /.test(text)) {
         var done = missionsDone();
@@ -388,6 +408,21 @@
   // (no viewer.js change; colours from viewer.css). Texts may name kinds
   // and resources as {key}: the header's display names replace them.
   var storyEl = null, objs = [], marks = {}, msgs = [], storyTitle = '';
+  var seenMarks = {}, lastMsg = '';
+  // A new map flag: glide the camera to it (Bill, CHECK 6: the second
+  // flag of tutorial 1 was off screen before panning is taught).
+  function glideTo(x, y) {
+    if (!window.RtsViewer || !RtsViewer.camera || !RtsViewer.state) return;
+    var c0 = RtsViewer.state().cam, t0 = 0;
+    if (!c0) return;
+    var step = function (now) {
+      if (!t0) t0 = now;
+      var k = Math.min(1, (now - t0) / 900), e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+      RtsViewer.camera({ x: c0.cx + (x + 0.5 - c0.cx) * e, y: c0.cy + (y + 0.5 - c0.cy) * e });
+      if (k < 1) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  }
   // The viewer's panel look (viewer.css :root variables; fallbacks for
   // an older stylesheet): brushed metal over a dark gradient.
   var PANEL_CSS = 'background:var(--grain,none),linear-gradient(rgba(58,46,36,.95),rgba(28,21,16,.95));' +
@@ -483,7 +518,7 @@
     Object.keys(marks).forEach(function (id) {
       var m = marks[id], p = RtsViewer.toPage(m.x * 256 + 128, m.y * 256 + 128);
       var inside = cr && p.x >= cr.left && p.x <= cr.right && p.y >= cr.top && p.y <= cr.bottom;
-      m.el.hidden = !inside;
+      m.el.hidden = !inside || !!api.canvasMarks;
       m.el.style.left = (p.x - window.scrollX) + 'px';
       m.el.style.top = (p.y - window.scrollY) + 'px';
     });
@@ -491,7 +526,7 @@
   // Dust storms (@T "storm warn|on <s>", "storm off"): a countdown chip
   // at the top of the map and messages. The look of the storm itself is
   // the viewer's (it reads RTS_LOCAL.storm); the sim cuts sight and speed.
-  var stormEl = null, stormState = { phase: 'off', until: 0 }, stormTimer = 0;
+  var stormEl = null, stormState = { phase: 'off', untilTick: 0 }, stormTimer = 0;
   function stormView(phase, secs) {
     var stage = document.getElementById('stage');
     if (!stage) return;
@@ -505,17 +540,16 @@
       stormEl.chip.hidden = true;
       stage.appendChild(stormEl.chip);
     }
-    stormState = { phase: phase, until: Date.now() + secs * 1000 };
+    // Counted in sim ticks, so a paused match stops the countdown.
+    stormState = { phase: phase, untilTick: simTick + secs * 20 };
     api.storm = phase;
     if (phase === 'warn') addMessage('Dust storm coming in ' + secs + ' seconds! Sight will drop to a few tiles and everyone moves slower.');
     else if (phase === 'on') addMessage('Dust storm! You can barely see. It passes in about ' + secs + ' seconds.');
     else if (phase === 'off' && secs >= 0) addMessage('The dust storm has passed.');
     clearInterval(stormTimer);
     var tickChip = function () {
-      var s = Math.max(0, Math.ceil((stormState.until - Date.now()) / 1000));
+      var s = Math.max(0, Math.ceil((stormState.untilTick - simTick) / 20));
       if (stormState.phase === 'off') { stormEl.chip.hidden = true; clearInterval(stormTimer); return; }
-      // The sim's clock runs at real time; a paused match drifts a little
-      // until the next @T line resets it.
       stormEl.chip.hidden = false;
       stormEl.chip.textContent = (stormState.phase === 'warn' ? 'Dust storm in ' : 'Dust storm: ') + s + ' s';
     };
@@ -523,11 +557,12 @@
     stormTimer = setInterval(tickChip, 500);
   }
 
-  function story(lines) {
+  function story(lines, tick) {
     if (document.readyState === 'loading') {
-      document.addEventListener('DOMContentLoaded', function () { story(lines); });
+      document.addEventListener('DOMContentLoaded', function () { story(lines, tick); });
       return;
     }
+    if (tick >= 0) simTick = Math.max(simTick, tick);
     if (!storyRoot()) return;
     // A mission: the skirmish goal box does not apply.
     var hideGoal = function () {
@@ -542,6 +577,9 @@
         Object.keys(marks).forEach(function (id) { marks[id].el.remove(); });
         marks = {};
         if (stormEl && stormState.phase !== 'off') stormView('off', -1);
+      } else if (tag === 'spawn') {
+        // Units a trigger made (not trained): ids for the end card.
+        f[0].split(',').forEach(function (id) { if (id) api.spawned.push(+id); });
       } else if (tag === 'storm') {
         stormView(f[0], +f[1] || 0);
       } else if (tag === 'title') {
@@ -552,6 +590,7 @@
       } else if (tag === 'msg') {
         addMessage(rest);
         api.storyLog.push(storyText(rest));
+        lastMsg = storyText(rest);
       } else if (tag === 'obj') {
         hideGoal();
         var o = { id: f[0], state: +f[1], text: f.slice(2).join(' ') }, found = false;
@@ -566,13 +605,16 @@
         me.appendChild(el('div', '', storyText(f.slice(3).join(' '))));
         me.appendChild(el('div', 'font-size:22px;line-height:1', '⚑'));
         storyEl.marks.appendChild(me);
-        marks[f[0]] = { x: +f[1], y: +f[2], el: me };
+        if (!seenMarks[f[0]]) { seenMarks[f[0]] = true; glideTo(+f[1], +f[2]); }
+        marks[f[0]] = { x: +f[1], y: +f[2], text: storyText(f.slice(3).join(' ')), el: me };
       } else if (tag === 'unmark') {
         if (marks[f[0]]) { marks[f[0]].el.remove(); delete marks[f[0]]; }
       }
     });
     api.objectives = objs.map(function (o) { return { id: o.id, state: o.state, text: storyText(o.text) }; });
-    api.marks = Object.keys(marks);
+    api.marks = Object.keys(marks).map(function (id) {
+      return { id: id, x: marks[id].x, y: marks[id].y, text: marks[id].text };
+    });
     drawObjectives();
   }
 
