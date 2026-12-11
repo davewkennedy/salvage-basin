@@ -619,3 +619,33 @@ body.photo #director-chip { display: none; }
 #ps-print .pr-btns { display: flex; gap: 8px; }
 #ps-print .primary { border-color: var(--accent); color: #fff3dc; }
 @media (prefers-reduced-motion: reduce) { #photo-sheet, #ps-print, #ps-print .pr-img, #photo-roll.wind span { animation: none; } }
+/* Title: a first-run note beside the Tutorial, chalked on the dusk. */
+.title-menu .row.has-hint { position: relative; }
+#title-hint { position: absolute; right: calc(100% + 30px); top: 50%; transform: translateY(-50%) rotate(-3deg);
+  width: 190px; padding: 8px 22px 8px 12px; text-align: left; font: italic 14px/1.35 "Segoe Print", "Comic Sans MS", cursive;
+  color: #fbe9c8; text-shadow: 0 1px 4px rgba(0,0,0,.85); animation: th-in .8s .6s ease-out both; }
+#title-hint b { font-style: normal; color: #9fd6dc; }
+#title-hint .th-arrow { position: absolute; right: -50px; top: 50%; width: 60px; height: 26px; margin-top: -10px;
+  fill: none; stroke: #fbe9c8; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round;
+  filter: drop-shadow(0 1px 2px rgba(0,0,0,.8)); }
+#title-hint .th-x { position: absolute; right: 0; top: 0; padding: 0 5px; min-height: 0; line-height: 1.2; font: 15px sans-serif;
+  background: none; border: 0; box-shadow: none; color: rgba(251,233,200,.6); }
+#title-hint .th-x:hover { color: #fff; }
+#title-tutorial.hint-glow { animation: th-glow 2.4s 1.4s ease-in-out infinite; }
+@keyframes th-in { from { opacity: 0; transform: translateY(-50%) translateX(-12px) rotate(-3deg); } }
+@keyframes th-glow { 50% { box-shadow: 0 0 0 1px #5aa0a8, 0 0 16px rgba(90,160,168,.55); } }
+@media (max-width: 1060px) {
+  #title-hint { position: static; transform: none; width: auto; padding: 0 22px 0 0; font-size: 12.5px; order: -1;
+    flex-basis: 100%; animation: none; }
+  .title-menu .row.has-hint { flex-wrap: wrap; }
+  #title-hint .th-arrow { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { #title-hint, #title-tutorial.hint-glow { animation: none; } }
+/* Today's map: a postcard of the day's basin on the button. */
+#title-daily.has-card { position: relative; padding-right: 104px; }
+#title-postcard { position: absolute; right: 12px; top: 3px; bottom: 3px; height: calc(100% - 6px); width: auto;
+  transform: rotate(2.5deg); transform-origin: 70% 50%;
+  border: 3px solid #f1e4cc; border-radius: 1px; box-sizing: border-box; box-shadow: 0 3px 8px rgba(0,0,0,.55);
+  animation: ec-in .5s ease-out; transition: transform .2s; }
+#title-daily:hover #title-postcard { transform: rotate(0deg) scale(2.2); z-index: 2; }
+@media (prefers-reduced-motion: reduce) { #title-postcard { animation: none; transition: none; } }

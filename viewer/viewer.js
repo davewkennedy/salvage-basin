@@ -715,20 +715,48 @@
   };
   var STYLE_WORDS = { basin: 'Open basin', canyon: 'Canyon', lakes: 'Dry lakes' };
   var SYM_WORDS = { rot: 'corner starts', mirror: 'side starts', ffa3: 'three-way', ffa4: 'four-way' };
+  // Materials that make a clumsy compound together ("Ochreiron").
+  var PLACE_STUFF = /^(rust|salt|glass|copper|tin|ochre|scrap|wire|iron|bone|ash|cinder|brine|gravel)$/;
   function placeName(spec) {
     var m = /^random:(basin|canyon|lakes):(\d+)(?::(\w+))?$/.exec(String(spec || ''));
     if (!m) return null;
-    var h = (+m[2] ^ (m[1].length * 0x9e3779b9)) >>> 0;
+    var seed = +m[2], name = placeRaw(m[1], seed, 0);
+    // Seeds next to each other (today and tomorrow, seed 86 and 95) do
+    // not share a name: a seed whose name an earlier seed up to 9 back
+    // already has rolls again, avoiding its neighbours both ways.
+    var near = function (nm, both) {
+      for (var k = 1; k <= 9; k++) {
+        if (seed - k >= 0 && placeRaw(m[1], seed - k, 0) === nm) return true;
+        if (both && placeRaw(m[1], seed + k, 0) === nm) return true;
+      }
+      return false;
+    };
+    if (near(name, false)) {
+      for (var salt = 1; salt <= 6; salt++) { name = placeRaw(m[1], seed, salt); if (!near(name, true)) break; }
+    }
+    return { name: name, sub: STYLE_WORDS[m[1]] + ' \u00b7 ' + (SYM_WORDS[m[3] || 'rot'] || m[3]) + ' \u00b7 seed ' + m[2] };
+  }
+  function placeRaw(style, seed, salt) {
+    var h = (seed ^ (style.length * 0x9e3779b9)) >>> 0;
     var pick = function (list) {  // a 32-bit mix (murmur3's finaliser) per pick
       h = (h + 0x6d2b79f5) >>> 0;
       var x = Math.imul(h ^ (h >>> 16), 0x85ebca6b);
       x = Math.imul(x ^ (x >>> 13), 0xc2b2ae35);
       return list[((x ^ (x >>> 16)) >>> 0) % list.length];
     };
-    var form = pick([0, 0, 1, 1, 2, 2, 2, 3]), a = pick(PLACE.first), mid = pick(PLACE.mid), b = pick(PLACE[m[1]]);
-    var name = form === 0 ? a + ' ' + b : form === 1 ? 'The ' + a + ' ' + b :
-      form === 2 ? a + mid + ' ' + b : pick(PLACE.adj) + ' ' + b;
-    return { name: name, sub: STYLE_WORDS[m[1]] + ' \u00b7 ' + (SYM_WORDS[m[3] || 'rot'] || m[3]) + ' \u00b7 seed ' + m[2] };
+    // Awkward draws ("Mulereach Reach", "The Ash Wash", "Ochreiron
+    // Sinks") are drawn again from the same stream; a salt skips ahead
+    // to a different, still fixed, name.
+    for (var tries = 0; ; tries++) {
+      var form = pick([0, 0, 1, 1, 2, 2, 2, 3]), a = pick(PLACE.first), mid = pick(PLACE.mid), b = pick(PLACE[style]);
+      var name = form === 0 ? a + ' ' + b : form === 1 ? 'The ' + a + ' ' + b :
+        form === 2 ? a + mid + ' ' + b : pick(PLACE.adj) + ' ' + b;
+      var la = a.toLowerCase(), lb = b.toLowerCase();
+      var bad = form !== 3 && la.length > 2 && lb.slice(-3) === la.slice(-3) ||           // rhyme: Ash Wash
+        form === 2 && (lb.indexOf(mid) === 0 || mid.indexOf(lb.slice(0, 4)) === 0 ||        // Mulereach Reach
+                       la === mid || PLACE_STUFF.test(la) && PLACE_STUFF.test(mid));        // Ochreiron
+      if ((!bad && salt-- <= 0) || tries > 40) return name;
+    }
   }
   function showPlaceTitle() {
     var pn = rep && placeName(rep.meta.map);
@@ -4478,6 +4506,8 @@
     }
     $('title-sound').onclick = toggleSound;
     $('title-help').onclick = function () { $('title-howto').hidden = !$('title-howto').hidden; };
+    firstRunHint(tuts);
+    if (daily) todayPreview(daily);
     var bg = $('title-bg'), g = bg.getContext('2d');
     (function frame(now) {
       if (!titleOpen) return;
@@ -4490,6 +4520,116 @@
       requestAnimationFrame(frame);
     })(performance.now());
     $('title-skirmish').focus();
+  }
+  // A brand-new player (no lesson won yet) sees a small chalked note
+  // beside the Tutorial button on their first three title screens. It
+  // goes for good once a lesson is started, or with its x.
+  var HINT_KEY = 'rts.newHint';
+  function firstRunHint(tuts) {
+    var tb = $('title-tutorial');
+    if (!tb || !tuts.length || tuts.some(function (m) { return m.done; })) return;
+    var n = 0;
+    try { n = +localStorage.getItem(HINT_KEY) || 0; } catch (e) { n = 0; }
+    if (n >= 3 && !/[?&]hint=1/.test(location.search)) return;
+    try { localStorage.setItem(HINT_KEY, String(n + 1)); } catch (e) { /* */ }
+    var row = tb.parentNode;
+    row.classList.add('has-hint');
+    tb.classList.add('hint-glow');
+    var h = el('div', { id: 'title-hint', role: 'note' },
+      '<span>New here? Start with the <b>Tutorial</b>: ' + (['', 'one short lesson', 'two short lessons', 'three short lessons', 'four short lessons', 'five short lessons'][tuts.length] || tuts.length + ' short lessons') + ', a few minutes each.</span>' +
+      '<svg class="th-arrow" viewBox="0 0 60 26" aria-hidden="true"><path d="M2 18 C 18 24, 34 22, 52 10" />' +
+      '<path d="M43 7 L 53 9.5 L 48 18" /></svg>' +
+      '<button class="th-x" title="Hide this tip" aria-label="Hide this tip">×</button>');
+    row.appendChild(h);
+    var off = function () {
+      try { localStorage.setItem(HINT_KEY, '9'); } catch (e) { /* */ }
+      h.remove(); tb.classList.remove('hint-glow');
+    };
+    h.querySelector('.th-x').onclick = off;
+    tb.addEventListener('click', off);
+  }
+  // Today's map on the title: a little postcard of the day's basin
+  // (terrain, the four resources, the starting camps) in the corner of
+  // the button. The map comes from a second, short-lived engine worker
+  // that starts the daily match, reads its header and first frame, and
+  // is closed; nothing touches the match waiting behind the title.
+  function todayPreview(daily) {
+    var btn = $('title-daily');
+    if (!btn || typeof Worker !== 'function' || !window.RtsReplay) return;
+    var w;
+    try { w = new Worker('local-worker.js'); } catch (e) { return; }
+    var out = '', done = false;
+    var stop = function () { done = true; try { w.terminate(); } catch (e) { /* */ } };
+    var timer = setTimeout(stop, 8000);
+    w.onmessage = function (ev) {
+      var m = ev.data;
+      if (done || m.type !== 'out') return;
+      out += m.text;
+      // Blocks: "@H" (the header) and "@K tick" (a key frame), each
+      // ended by "@.".
+      var hm = /(?:^|\n)@H[^\n]*\n([\s\S]*?)\n@\.\n/.exec(out), km = /(?:^|\n)@K[^\n]*\n([\s\S]*?)\n@\.\n/.exec(out);
+      if (!hm || !km) return;
+      clearTimeout(timer);
+      stop();
+      var pr;
+      try { pr = RtsReplay.parse(hm[1] + '\n' + km[1] + '\n'); } catch (e) { return; }
+      if (!pr.terrain || !pr.frames.length || !titleOpen || !$('title-daily')) return;
+      paintPostcard(btn, pr, daily);
+    };
+    w.onerror = function (ev) { if (ev.preventDefault) ev.preventDefault(); clearTimeout(timer); stop(); };
+    w.postMessage({ type: 'start', gen: 1, seed: daily.seed >>> 0, map: daily.spec, ai: 0, flags: '', ais: '' });
+  }
+  function paintPostcard(btn, pr, daily) {
+    // Drawn at 2.4x so it stays sharp when it grows on hover.
+    var d = (window.devicePixelRatio || 1) * 2.4, CW = 104, CH = Math.round(CW * Math.min(0.8, Math.max(0.5, pr.h / pr.w)));
+    var c = document.createElement('canvas');
+    c.id = 'title-postcard';
+    c.width = CW * d; c.height = CH * d;
+    var g = c.getContext('2d');
+    var tr = Art.buildTerrain(pr.w, pr.h, pr.terrain);
+    var s = Math.max(c.width / pr.w, c.height / pr.h), ox = (c.width - s * pr.w) / 2, oy = (c.height - s * pr.h) / 2;
+    g.imageSmoothingEnabled = true;
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(tr.canvas, ox, oy, s * pr.w, s * pr.h);
+    var sb = pr.meta.sub || 256;
+    var fr = pr.frames[0];
+    // Low sun from the left: a warm wash and a vignette.
+    var wash = g.createLinearGradient(0, 0, c.width, c.height);
+    wash.addColorStop(0, 'rgba(255,214,150,.16)'); wash.addColorStop(1, 'rgba(60,30,10,.22)');
+    g.fillStyle = wash; g.fillRect(0, 0, c.width, c.height);
+    fr.ents.forEach(function (e) {
+      var k = pr.kinds[e.kind];
+      if (!k) return;
+      var x = ox + (e.x / sb) * s, y = oy + (e.y / sb) * s;
+      if (k.cat === 'n') {
+        var rr = Math.max(1.4 * d, s * 0.55);
+        g.fillStyle = COLORS.res[k.resource] || '#ccc';
+        g.strokeStyle = 'rgba(20,12,6,.7)'; g.lineWidth = 0.7 * d;
+        g.beginPath(); g.moveTo(x, y - rr); g.lineTo(x + rr, y); g.lineTo(x, y + rr); g.lineTo(x - rr, y); g.closePath();
+        g.fill(); g.stroke();
+      } else if (k.cat === 'b') {
+        var z = Math.max(4 * d, k.size * s);
+        g.fillStyle = COLORS.p[e.owner] || '#888';
+        g.strokeStyle = 'rgba(20,12,6,.9)'; g.lineWidth = d;
+        g.fillRect(x - z / 2, y - z / 2, z, z); g.strokeRect(x - z / 2, y - z / 2, z, z);
+      }
+    });
+    // A postmark in the corner: the day.
+    var pm = 15 * d, px = c.width - pm - 3 * d, py = pm + 3 * d;
+    g.strokeStyle = 'rgba(60,24,12,.55)'; g.lineWidth = 1.1 * d;
+    g.beginPath(); g.arc(px, py, pm, 0, Math.PI * 2); g.stroke();
+    g.beginPath(); g.arc(px, py, pm - 3 * d, 0, Math.PI * 2); g.stroke();
+    g.fillStyle = 'rgba(60,24,12,.7)'; g.font = '600 ' + (6.5 * d) + 'px Bahnschrift, "Segoe UI", sans-serif';
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    var dt = String(daily.date || '').split('-');
+    if (dt.length === 3) {
+      var MON = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+      g.fillText(+dt[2] + ' ' + (MON[+dt[1] - 1] || ''), px, py - 2.5 * d);
+      g.fillText(dt[0], px, py + 4.5 * d);
+    }
+    btn.classList.add('has-card');
+    btn.appendChild(c);
+    btn.title = 'Today\'s map: ' + pr.w + ' x ' + pr.h + ' tiles';
   }
   // --------------------------------------------------- mission intro
   // Before a lesson or a campaign mission: a briefing card with the

@@ -509,3 +509,52 @@ JUDGEMENT CALLS (pass 12)
 - Haze: the copy makes draw() include the raster flush, so draw()
   medians at noon read 10-20 ms in software rendering while fps is
   unchanged within noise (55-60 top, 30-45 tilt, same as morning).
+
+PASS 13 (fresh session, 2026-12-11 night; own ideas)
+----------------------------------------------------
+Merged next at f7faffb; native and wasm rebuilt.
+- Photo mode roll: every Save picture also keeps a 480 px JPEG of the
+  frame in sessionStorage (12 frames, survives New match, gone with
+  the tab). Roll (n) in the photo bar opens the strip; click a frame
+  to ring it in grease pencil as a keeper. Contact sheet lays them out
+  as film strips (sprocket holes, edge numbers, place, match time and
+  film) on a paper print with a heading and the keepers ringed; Save
+  sheet downloads it as a PNG. Esc closes the sheet, then the roll,
+  then photo mode.
+- Title, first run: a chalked note with an arrow beside the Tutorial
+  ("New here? Start with the Tutorial ..."), and the Tutorial button
+  glows softly. Shown on the first three title screens while no
+  lesson is won; gone for good once a lesson starts or with its x.
+  Under 1060 px wide it sits above the Tutorial row instead.
+- Title, Today's map: a postcard of the day's basin (terrain, the four
+  resources, the starting camps, a postmark with the date) tucked in
+  the button; it grows on hover. The map comes from a second engine
+  worker (Dale's local-worker.js, unchanged) that starts the daily
+  match, reads its header and first frame and is closed at once.
+- Place names: checked 200 seeds per style plus 200 daily seeds.
+  Fixed: names repeated among seeds up to 9 apart (4 in 600), and
+  clumsy draws ("Mulereach Reach", "The Ash Wash", "Ochreiron
+  Sinks"). Awkward draws are drawn again from the same stream; a seed
+  whose name an earlier neighbour already has rolls again. Names that
+  were fine before are unchanged (today's map is still Rustfall
+  Wells).
+- More building builds, picked by a well-mixed hash of the id:
+  Cistern Hall: big tank (as before), twin tanks with a pump house and
+  a wheel valve, or an L-shaped hall with a windpump whose rotor turns.
+  Salvage Yard: crane yard (as before) or a crusher yard (a belt
+  carrying scrap into a thumping press, sorted bins, baled cubes).
+  Muster Yard: walled yard (as before) or an open sand ring (rope on
+  posts, raked circles, swaying sandbag dummies, a scalloped team
+  awning).
+- Test hooks: RtsViewer.roll({ add, keep, open, sheet, clear });
+  ?hint=1 forces the first-run note.
+
+JUDGEMENT CALLS (pass 13)
+- The postcard costs one extra engine start on the title (wasm is
+  cached; the worker lives under a second). Worth it to show the real
+  map; it fails quietly if workers are missing.
+- The first-run note counts title screens in localStorage
+  (rts.newHint); a returning player who never won a lesson stops
+  seeing it after three.
+- Lean-to builds still use the old id hash (changing it would change
+  every existing lean-to's look).
