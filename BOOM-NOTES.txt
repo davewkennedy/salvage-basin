@@ -1217,3 +1217,14 @@ Merged next 634a44e; native and wasm rebuilt.
   - 5-12 Title: today's map keeps the place on one line (ellipsis,
     full name in its tooltip), less room kept for the postcard.
   - 5-13 Headings (ending, end card, intro): text-wrap: balance.
+- Mop-up (Dale's RTS_LOCAL.mopUp, startMatch({ mopUp })): the title has
+  "End it when they're beaten" under Opponent (row .mop-pick, with a
+  tooltip); every start from the title passes it (aiOpt), and a
+  change counts as a new choice (no shortcut back to the same map).
+  How to play has an "Ending:" line. The Map menu row is Dale's (his
+  file). Checked: title fits at 1366x625 (card 34-561 px); ticking it
+  and starting a skirmish gave RTS_LOCAL.mopUp true, rts.mopup "1".
+  Dale's Full/Small download menu sits under its button like the View
+  menu; the top bar keeps one row. Scratch: boom/r6m.json, r6n.json.
+- Lesson: an apostrophe in a single-quoted JS string (they're) broke
+  viewer.js; run node --check after edit scripts.

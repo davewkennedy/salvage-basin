@@ -927,3 +927,7 @@ body.photo #zone-chip, #stage:has(#endcard) #zone-chip { visibility: hidden !imp
 .daily-row #title-daily .td-place { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* Bill 5-13: the ending's heading left one word on its own line. */
 #camp-end h2, #endcard h2, #intro h2 { text-wrap: balance; }
+/* Mop-up (Dale): "End it when they're beaten", under Opponent. */
+.title-menu .row.mop-pick { justify-content: center; margin-top: -2px; font-size: 12px; color: var(--muted); }
+.title-menu .mop-pick label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.title-menu .mop-pick input { accent-color: #c98a3a; margin: 0; }

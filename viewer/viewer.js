@@ -6160,7 +6160,7 @@
     try { localStorage.setItem('rts.helpOpen', helpBox.open ? '1' : '0'); } catch (e) { /* no storage */ }
   });
   $('help').innerHTML = window.RTS_LIVE
-    ? '<b>Goal:</b> destroy every enemy unit and building.<br>Hover over anything on the map for its name.<br><b>Play:</b> left-click or drag to select your units; right-click ground to move, a resource to gather, an enemy to attack, your unfinished building to help build. Shift queues. S stops. A then left-click the ground attack-moves: they walk there and fight whatever they meet on the way (Esc or right-click cancels). "." or the Idle button picks the next idle worker; "," selects your whole army. Double-click a unit for all of its kind on screen. Click again on a crowd for the next unit in it. Wheel or +/- zooms; arrow keys, the middle mouse button, the screen edges or the minimap move around; H goes home. Q W E R T: the Train or Build buttons (the letter is on each button). Ctrl+1-9 (or Alt+1-9) stores the selection as a group, Shift+number adds to it, the number selects it, twice looks at it. With a building selected, right-click sets its rally point. With a worker selected, pick a building on the right and click to place it. Select a building to train units. <b>View:</b> V tilts the board, [ and ] turn it; Alt+drag (or Shift+middle-drag) swings the camera around freely, Alt+wheel turns. P is photo mode.'
+    ? '<b>Goal:</b> destroy every enemy unit and building.<br>Hover over anything on the map for its name.<br><b>Play:</b> left-click or drag to select your units; right-click ground to move, a resource to gather, an enemy to attack, your unfinished building to help build. Shift queues. S stops. A then left-click the ground attack-moves: they walk there and fight whatever they meet on the way (Esc or right-click cancels). "." or the Idle button picks the next idle worker; "," selects your whole army. Double-click a unit for all of its kind on screen. Click again on a crowd for the next unit in it. Wheel or +/- zooms; arrow keys, the middle mouse button, the screen edges or the minimap move around; H goes home. Q W E R T: the Train or Build buttons (the letter is on each button). Ctrl+1-9 (or Alt+1-9) stores the selection as a group, Shift+number adds to it, the number selects it, twice looks at it. With a building selected, right-click sets its rally point. With a worker selected, pick a building on the right and click to place it. Select a building to train units. <b>Ending:</b> with "End it when they&rsquo;re beaten" on (the title, under Opponent), a beaten computer player makes a last stand, then concedes (skirmish and random maps); off, you find the stragglers. <b>View:</b> V tilts the board, [ and ] turn it; Alt+drag (or Shift+middle-drag) swings the camera around freely, Alt+wheel turns. P is photo mode.'
     : 'Hover over anything on the map for its name.<br><b>Keys:</b> space plays or pauses. Click to select; shift-click adds. Fog shows what one player could see. Wheel or +/- zooms; arrow keys, the middle mouse button or the minimap move around. <b>View:</b> V tilts the board, [ and ] turn it; Alt+drag (or Shift+middle-drag) swings the camera around freely, Alt+wheel turns. P is photo mode.';
 
   // ---------------------------------------------------------- view tools
@@ -6724,6 +6724,7 @@
     // After a match has ended (an end card's Back to title), the same
     // choice starts it again instead of going back to the finished one.
     var over = !!(rep && rep.end);
+    var hasMop = !!(L && L.mopUp !== undefined && canStart), mopNow = !!(L && L.mopUp), mopPick = mopNow;
     var t = el('div', { id: 'title', role: 'dialog', 'aria-label': 'Salvage Basin' });
     t.innerHTML =
       '<canvas id="title-bg"></canvas>' +
@@ -6767,6 +6768,10 @@
         [[1, 'Easy'], [2, 'Normal'], [3, 'Hard']].map(function (a) {
           return '<button class="seg" role="radio" data-ai="' + a[0] + '">' + a[1] + '</button>';
         }).join('') + '</div>' : '') +
+      // Mop-up (Dale): a beaten computer player concedes instead of
+      // hiding its last units. Off by default; remembered by the engine.
+      (hasMop ? '<div class="row mop-pick"><label title="A beaten computer player makes a last stand, then concedes, and the match ends (off: you find the stragglers). Skirmish and random maps.">' +
+        '<input type="checkbox" id="title-mopup"' + (mopPick ? ' checked' : '') + '> End it when they\'re beaten</label></div>' : '') +
       '<div class="row small">' +
       (L ? '<a href="replays.html" id="title-replays">Watch replays</a>' : '') +
       '<button id="title-sound" class="link"></button>' +
@@ -6784,7 +6789,8 @@
       var m = /^random:(\w+):/.exec(curMap);
       if (m) $('title-style').value = m[1];
     }
-    var aiOpt = function () { return hasAi ? { ai: aiPick } : {}; };
+    var aiOpt = function () { var o = hasAi ? { ai: aiPick } : {}; if (hasMop) o.mopUp = mopPick; return o; };
+    if ($('title-mopup')) $('title-mopup').onchange = function () { mopPick = this.checked; Sfx.play('ui'); };
     var aiSegs = Array.prototype.slice.call(t.querySelectorAll('.ai-pick .seg'));
     var aiShow = function () {
       aiSegs.forEach(function (b) { b.setAttribute('aria-checked', +b.dataset.ai === aiPick ? 'true' : 'false'); });
@@ -6795,17 +6801,17 @@
     aiSegs.forEach(function (b) { b.onclick = function () { aiPick = +b.dataset.ai; aiShow(); Sfx.play('ui'); }; });
     aiShow();
     if ($('title-daily')) $('title-daily').onclick = function () {
-      if (!over && curMap === daily.spec && (!hasAi || aiPick === aiNow)) { leaveTitle(true); return; }
+      if (!over && curMap === daily.spec && (!hasAi || aiPick === aiNow) && mopPick === mopNow) { leaveTitle(true); return; }
       leaveTitle();
       if (L.startMatch(Object.assign({ kind: 'daily' }, aiOpt())) === false) leaveTitle(true);
     };
     if ($('title-challenge')) $('title-challenge').onclick = function () {
-      if (!over && curMap === chal.spec && (!hasAi || aiPick === aiNow)) { leaveTitle(true); return; }
+      if (!over && curMap === chal.spec && (!hasAi || aiPick === aiNow) && mopPick === mopNow) { leaveTitle(true); return; }
       leaveTitle();
       if (L.startMatch(Object.assign({ kind: 'challenge' }, aiOpt())) === false) leaveTitle(true);
     };
     $('title-skirmish').onclick = function () {
-      if (canStart && hasAi && aiPick !== aiNow) {
+      if (canStart && ((hasAi && aiPick !== aiNow) || mopPick !== mopNow)) {
         leaveTitle();
         if (L.startMatch(Object.assign({ kind: 'skirmish' }, aiOpt())) === false) leaveTitle(true);
         return;
