@@ -656,8 +656,10 @@ Outside CTest: tools/selfplay.sh (AI-vs-AI tally over seeds),
 tools/ai_levels.sh (every AI level pair, sides swapped),
 tools/mapgen_fair.sh (AI vs AI on random maps, tallied by side),
 tools/sidebias.sh (the same seeds with sides swapped, tallied by side
-and slot), build/mirror_check (first tick where mirrored starts stop
-mirroring) and tools/opt_level_check.sh (same hashes from -O0 and -O3
+and slot), tools/ffa_fair.sh (free-for-all, seats rotated, tallied by
+player and corner), build/mirror_check (first tick where mirrored
+starts stop mirroring; --pair A,B --flip rot|x|y for free-for-all
+maps) and tools/opt_level_check.sh (same hashes from -O0 and -O3
 builds). CTest also runs tools/test_no_float_check.sh, which plants
 forbidden floating-point code and checks that the checker catches it.
 
