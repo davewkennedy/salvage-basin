@@ -1468,11 +1468,13 @@
       mctx.beginPath();
       mctx.rect(ox, oy, s * rep.w, s * rep.h);
       mctx.clip();
-      mctx.fillStyle = 'rgba(150,100,52,' + (0.5 * Math.min(1, sl * 1.4)).toFixed(3) + ')';
+      // The same night lean as the main view (grey-blue after dark).
+      var mnt = stormNight();
+      mctx.fillStyle = 'rgba(' + stormRgb([150, 100, 52], [70, 80, 100], mnt) + ',' + (0.5 * Math.min(1, sl * 1.4) * (1 - 0.3 * mnt)).toFixed(3) + ')';
       mctx.fillRect(ox, oy, s * rep.w, s * rep.h);
       for (var sb = 0; sb < 3; sb++) {
         var bx = ox + ((storm.t * 18 * md + sb * W / 3) % (W + 60 * md)) - 30 * md;
-        mctx.fillStyle = 'rgba(205,160,100,' + (0.3 * sl).toFixed(3) + ')';
+        mctx.fillStyle = 'rgba(' + stormRgb([205, 160, 100], [120, 132, 156], mnt) + ',' + (0.3 * sl).toFixed(3) + ')';
         mctx.beginPath();
         mctx.moveTo(bx, oy); mctx.lineTo(bx + 14 * md, oy);
         mctx.lineTo(bx - 10 * md, oy + H); mctx.lineTo(bx - 24 * md, oy + H);
@@ -2817,6 +2819,12 @@
     if (window.RTS_STORM_TEST) s = window.RTS_STORM_TEST;  // screenshots
     return s === 'on' ? 1 : s === 'warn' ? 0.25 : 0;
   }
+  // How far the storm's colours lean to the night's grey-blue (0..1),
+  // and a day colour mixed toward its night colour by that much.
+  function stormNight() { return opts.day && lastTint ? Math.max(0, Math.min(1, lastTint.night || 0)) : 0; }
+  function stormRgb(day, night, nt) {
+    return day.map(function (v, i) { return Math.round(v + (night[i] - v) * nt); }).join(',');
+  }
   function drawStorm() {
     var dt = drawDt, goal = stormTarget();
     var paused = live ? livePaused : !playing;
@@ -2830,9 +2838,9 @@
     // night storm turned the screen daytime brown): every colour leans
     // to a grey-blue with the night, and the wash is thinner, so the
     // night tint under it still shows.
-    var nt = opts.day && lastTint ? Math.max(0, Math.min(1, lastTint.night || 0)) : 0;
+    var nt = stormNight();
     var nc = function (day, night) { return Math.round(day + (night - day) * nt); };
-    var rgb = function (a, b) { return nc(a[0], b[0]) + ',' + nc(a[1], b[1]) + ',' + nc(a[2], b[2]); };
+    var rgb = function (a, b) { return stormRgb(a, b, nt); };
     // Brown-out.
     if (L > 0.3) {
       var heavy = (L - 0.3) / 0.7;
