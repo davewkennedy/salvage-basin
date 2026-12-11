@@ -57,11 +57,26 @@
   var TEAM_STD = COLORS.p.slice();
   var TEAM_CB = [null, '#e69f00', '#56b4e9', '#009e73', '#cc79a7', '#f0e442', '#0072b2', '#d55e00', '#999999'];
   var TEAM_WORD_STD = [null, 'red', 'blue', 'green', 'purple'], TEAM_WORD_CB = [null, 'orange', 'sky blue', 'green', 'pink'];
+  // Civilians (M7's "Field folk"): a side a mission names as folk is
+  // not an enemy, so it wears a plain undyed cream instead of a team
+  // colour, the pointer does not offer to attack it and a right-click
+  // on it walks there. Hook for later: RTS_LOCAL.civilSides ({ 3: 1 }).
+  var CIVIL_COL = '#e4dcc8';
+  function civil(p) {
+    if (!(p > 1) || !rep) return false;
+    var L = window.RTS_LOCAL;
+    // The engine says first (Dale's RTS_LOCAL.civilSides, [3] in M7;
+    // "pcivil <p>" in a replay's header); else a folk-like name.
+    if (live && L && Array.isArray(L.civilSides)) return L.civilSides.indexOf(p) >= 0;
+    if (rep.pcivil && rep.pcivil.length) return rep.pcivil.indexOf(p) >= 0;
+    // An older build's replay (no pcivil lines): go by the name.
+    return /\b(folk|families|villagers)\b/i.test(pName(p));
+  }
   function teamWord(p) { return (opts.cb ? TEAM_WORD_CB : TEAM_WORD_STD)[p] || ''; }
   function applyTeamColours() {
     var src = opts.cb ? TEAM_CB : TEAM_STD;
-    for (var i = 1; i < src.length; i++) COLORS.p[i] = src[i];
-    for (var j = 1; j <= 4; j++) document.documentElement.style.setProperty('--p' + j, src[j]);
+    for (var i = 1; i < src.length; i++) COLORS.p[i] = civil(i) ? CIVIL_COL : src[i];
+    for (var j = 1; j <= 4; j++) document.documentElement.style.setProperty('--p' + j, COLORS.p[j]);
     document.documentElement.classList.toggle('big-ui', opts.big);
     hudKey = '';  // redraw the panels
     if (rep) buildLegend();
@@ -210,7 +225,7 @@
     for (var p = 2; p <= np; p++) k += pName(p) + '|';
     if (k === namesKey) return;
     namesKey = k;
-    buildLegend();
+    applyTeamColours();
     for (var q = 2; q <= np; q++) {
       var o = $('fog').querySelector('option[value="' + q + '"]');
       if (o) o.textContent = pName(q) + ' view';
@@ -774,7 +789,7 @@
   // Materials that make a clumsy compound together ("Ochreiron").
   var PLACE_STUFF = /^(rust|salt|glass|copper|tin|ochre|scrap|wire|iron|bone|ash|cinder|brine|gravel)$/;
   function placeName(spec) {
-    var m = /^random:(basin|canyon|lakes):(\d+)(?::(\w+))?$/.exec(String(spec || ''));
+    var m = /^random:(basin|canyon|lakes):(\d+)(?::(\w+))?(?::\w+)?$/.exec(String(spec || ''));
     if (!m) return null;
     var seed = +m[2], name = placeRaw(m[1], seed, 0);
     // Seeds next to each other (today and tomorrow, seed 86 and 95) do
@@ -791,6 +806,187 @@
       for (var salt = 1; salt <= 6; salt++) { name = placeRaw(m[1], seed, salt); if (!near(name, true)) break; }
     }
     return { name: name, sub: STYLE_WORDS[m[1]] + ' \u00b7 ' + (SYM_WORDS[m[3] || 'rot'] || m[3]) + ' \u00b7 seed ' + m[2] };
+  }
+  // ------------------------------------------------- daily challenge
+  // Dale's daily challenge: today's map with a twist, the spec's 5th
+  // part (random:<style>:<seed>:<sym>:<mod>). Live, RTS_LOCAL.mapMod
+  // names it; replays and shared links read it from the spec (the
+  // names below are the engine's, for when RTS_LOCAL is not there).
+  var MOD_NAMES = {
+    squalls: ['Squall season', 'Dust storms every three minutes or so, the first at two.'],
+    calm: ['Still air', 'No dust storms today.'],
+    drought: ['Drought', 'The springs do not refill.'],
+    lean: ['Lean times', 'Everyone starts with half the usual stock.'],
+    rich: ['Salvage find', 'Everyone starts with 400 scrap and 200 salt.'],
+    armed: ['Armed camps', 'Everyone starts with two Breakers and a Slinger.']
+  };
+  function specMod(spec) {
+    var m = /^random:\w+:\d+:\w+:(\w+)$/.exec(String(spec || ''));
+    return m ? m[1] : '';
+  }
+  function modOf(spec) {
+    var id = specMod(spec), t = MOD_NAMES[id];
+    return id ? { id: id, name: t ? t[0] : id, text: t ? t[1] : '' } : null;
+  }
+  // The twist of the match on screen, or null.
+  function mapMod() {
+    if (!rep) return null;
+    var L = window.RTS_LOCAL;
+    if (live && L && L.mapMod && L.mapMod.id) return L.mapMod;
+    return modOf(rep.meta.map);
+  }
+  function todayChallenge() {
+    var L = window.RTS_LOCAL;
+    try { return L && typeof L.dailyChallenge === 'function' ? L.dailyChallenge() : null; } catch (e) { return null; }
+  }
+  // Today's challenge, if that is the match on screen (live or a shared
+  // link with the same spec), else null.
+  function challengeMatch() {
+    var c = todayChallenge();
+    return c && rep && (rep.meta.map === c.spec || (live && window.RTS_LOCAL.map === c.spec)) ? c : null;
+  }
+  // Your challenge days (localStorage rts.challenge): { 'YYYY-MM-DD':
+  // { tries, won, best (seconds of the fastest win), ai, mod } }, the
+  // last 400 days. The streak is the run of days won up to today (or
+  // up to yesterday while today is not won yet).
+  var CH_KEY = 'rts.challenge';
+  function chLoad() {
+    try {
+      var o = JSON.parse(localStorage.getItem(CH_KEY) || '{}');
+      return o && typeof o === 'object' && !Array.isArray(o) ? o : {};
+    } catch (e) { return {}; }
+  }
+  function chRecord(c, won, secs, ai) {
+    var o = chLoad(), d = o[c.date] || { tries: 0, won: 0, best: 0, ai: 0, mod: c.mod ? c.mod.id : '' };
+    d.tries++;
+    if (won) {
+      d.won++;
+      if (!d.best || secs < d.best) { d.best = Math.round(secs); d.ai = ai; }
+    }
+    o[c.date] = d;
+    var keys = Object.keys(o).sort();
+    while (keys.length > 400) delete o[keys.shift()];
+    try { localStorage.setItem(CH_KEY, JSON.stringify(o)); } catch (e) { /* no storage */ }
+  }
+  function isoBack(iso, n) {
+    var p = String(iso).split('-').map(Number), d = new Date(p[0], p[1] - 1, p[2] - n);
+    return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
+  }
+  function chStreak(today) {
+    var o = chLoad(), now = 0, best = 0, run = 0, prev = '';
+    if (today) {
+      var k = o[today] && o[today].won ? 0 : 1;
+      while (o[isoBack(today, k)] && o[isoBack(today, k)].won) { now++; k++; }
+    }
+    Object.keys(o).sort().forEach(function (day) {
+      if (!o[day].won) { run = 0; prev = day; return; }
+      run = prev && isoBack(day, 1) === prev && run ? run + 1 : 1;
+      prev = day;
+      if (run > best) best = run;
+    });
+    return { now: now, best: Math.max(best, now), today: today ? o[today] || null : null };
+  }
+  function mmss(secs) { secs = Math.round(secs); return Math.floor(secs / 60) + ':' + ('0' + (secs % 60)).slice(-2); }
+  function streakText(n) { return n + (n === 1 ? ' day' : ' days'); }
+  // A small badge per twist, drawn in code (32 px, 2x).
+  var modArt = {};
+  function modIcon(id) {
+    if (modArt[id]) return modArt[id];
+    var d = 2, c = document.createElement('canvas');
+    c.width = c.height = 32 * d;
+    var g = c.getContext('2d');
+    g.scale(d, d);
+    g.lineCap = 'round'; g.lineJoin = 'round';
+    // A dark disc with a brass rim.
+    var gr = g.createRadialGradient(13, 12, 2, 16, 16, 16);
+    gr.addColorStop(0, '#4a3a2c'); gr.addColorStop(1, '#1e1610');
+    g.fillStyle = gr; g.beginPath(); g.arc(16, 16, 15, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = '#c48a3c'; g.lineWidth = 1.5; g.beginPath(); g.arc(16, 16, 14.2, 0, Math.PI * 2); g.stroke();
+    g.save(); g.beginPath(); g.arc(16, 16, 13.4, 0, Math.PI * 2); g.clip();
+    var line = function (col, w, pts) {
+      g.strokeStyle = col; g.lineWidth = w; g.beginPath(); g.moveTo(pts[0], pts[1]);
+      for (var i = 2; i < pts.length; i += 2) g.lineTo(pts[i], pts[i + 1]);
+      g.stroke();
+    };
+    if (id === 'squalls') {
+      // Wind lines curling over, grit flying.
+      g.strokeStyle = '#e8c48a'; g.lineWidth = 2;
+      g.beginPath(); g.moveTo(5, 11); g.quadraticCurveTo(18, 7, 21, 11); g.arc(19, 12.5, 2.4, -0.3, 2.6); g.stroke();
+      g.beginPath(); g.moveTo(4, 17); g.lineTo(23, 17); g.quadraticCurveTo(28, 17, 27, 21); g.stroke();
+      g.strokeStyle = '#b98a52'; g.beginPath(); g.moveTo(7, 23); g.quadraticCurveTo(14, 21, 19, 24); g.stroke();
+      g.fillStyle = '#f2dcb0';
+      [[25, 8], [27, 13], [11, 27], [23, 26], [8, 6]].forEach(function (p) { g.fillRect(p[0], p[1], 1.6, 1.6); });
+    } else if (id === 'calm') {
+      // A still sun over a flat horizon.
+      g.fillStyle = '#f0c27a'; g.beginPath(); g.arc(16, 15, 6, 0, Math.PI * 2); g.fill();
+      g.strokeStyle = '#f0c27a'; g.lineWidth = 1.3;
+      for (var a = 0; a < 8; a++) {
+        var an = a * Math.PI / 4;
+        line('#f0c27a', 1.3, [16 + Math.cos(an) * 8, 15 + Math.sin(an) * 8, 16 + Math.cos(an) * 10.5, 15 + Math.sin(an) * 10.5]);
+      }
+      g.fillStyle = '#3a2c20'; g.fillRect(0, 20, 32, 12);
+      line('#d9b27a', 1.4, [4, 20.5, 28, 20.5]);
+      line('#8a6a48', 1.2, [8, 24.5, 24, 24.5]);
+    } else if (id === 'drought') {
+      // Cracked mud and an empty drop.
+      g.fillStyle = '#8a6440'; g.fillRect(0, 18, 32, 14);
+      line('#3a2618', 1.2, [2, 22, 9, 21, 13, 25, 20, 23, 27, 26, 31, 24]);
+      line('#3a2618', 1.2, [9, 21, 8, 18]); line('#3a2618', 1.2, [13, 25, 12, 31]); line('#3a2618', 1.2, [20, 23, 21, 18]);
+      g.strokeStyle = '#8fd0ff'; g.lineWidth = 1.6;
+      g.beginPath(); g.moveTo(16, 4); g.quadraticCurveTo(21, 10, 21, 12.5); g.arc(16, 12.5, 5, 0, Math.PI); g.quadraticCurveTo(11, 10, 16, 4); g.stroke();
+      line('#c9584a', 1.6, [10, 5, 22, 17]);
+    } else if (id === 'lean') {
+      // A sack slumped half empty.
+      g.fillStyle = '#b98a52';
+      g.beginPath(); g.moveTo(9, 27); g.quadraticCurveTo(7, 19, 11, 17); g.lineTo(21, 17); g.quadraticCurveTo(25, 19, 23, 27); g.closePath(); g.fill();
+      g.fillStyle = '#d9b27a'; g.beginPath(); g.ellipse(16, 17, 5.5, 1.6, 0, 0, Math.PI * 2); g.fill();
+      g.strokeStyle = '#d9b27a'; g.lineWidth = 1.4;
+      g.beginPath(); g.moveTo(13, 17); g.quadraticCurveTo(12, 10, 16, 7); g.quadraticCurveTo(20, 10, 19, 17); g.stroke();
+      line('#6b4520', 1.2, [12, 22, 20, 22]);
+    } else if (id === 'rich') {
+      // Rusty plates and salt crystals in a heap.
+      g.fillStyle = '#9a5a2e'; g.beginPath(); g.moveTo(5, 26); g.lineTo(11, 16); g.lineTo(18, 19); g.lineTo(15, 27); g.closePath(); g.fill();
+      g.fillStyle = '#c4703a'; g.beginPath(); g.moveTo(12, 27); g.lineTo(17, 13); g.lineTo(24, 17); g.lineTo(22, 27); g.closePath(); g.fill();
+      line('#5a3218', 1, [17, 13, 22, 27]);
+      g.fillStyle = '#f4f2ea';
+      [[22, 22, 3], [26, 25, 2.4], [9, 24, 2]].forEach(function (p) {
+        g.beginPath(); g.moveTo(p[0], p[1] - p[2] * 1.6); g.lineTo(p[0] + p[2], p[1]); g.lineTo(p[0], p[1] + p[2] * 0.8); g.lineTo(p[0] - p[2], p[1]); g.closePath(); g.fill();
+      });
+      g.fillStyle = '#fff0c0'; g.fillRect(19, 9, 1.5, 1.5); g.fillRect(25, 12, 1.2, 1.2);
+    } else if (id === 'armed') {
+      // A hammer crossed with a sling's cord and stone.
+      line('#8b6a48', 2.2, [8, 25, 23, 9]);
+      g.fillStyle = '#b8b2a6'; g.save(); g.translate(23, 9); g.rotate(-Math.PI / 4); g.fillRect(-6, -3, 12, 6); g.restore();
+      g.strokeStyle = '#d9b27a'; g.lineWidth = 1.4;
+      g.beginPath(); g.moveTo(24, 26); g.quadraticCurveTo(13, 22, 10, 9); g.stroke();
+      g.fillStyle = '#9a9088'; g.beginPath(); g.arc(10, 9, 2.6, 0, Math.PI * 2); g.fill();
+    } else {
+      g.fillStyle = '#e8c48a'; g.font = 'bold 16px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('?', 16, 17);
+    }
+    g.restore();
+    modArt[id] = c.toDataURL('image/png');
+    return modArt[id];
+  }
+  // The twist during the match: a small chip at the top left of the map.
+  var modChipFor = null;
+  function modChip() {
+    if (modChipFor === rep) return;
+    modChipFor = rep;
+    if ($('mod-chip')) $('mod-chip').remove();
+    var m = mapMod();
+    if (!m) return;
+    var c = challengeMatch();
+    $('stage').appendChild(el('div', { id: 'mod-chip', role: 'status', title: m.text },
+      '<img alt="" src="' + modIcon(m.id) + '"><span><b>' + esc(m.name) + '</b>' +
+      (c ? '<small>Daily challenge</small>' : '') + '</span>'));
+  }
+  // The title's record line for today's challenge, and the streak.
+  function chTitleLine(c) {
+    var st = chStreak(c.date), t = st.today, AI = ['', 'Easy', 'Normal', 'Hard'];
+    var best = !t ? 'Not tried yet today' : t.won ? 'Won today in ' + mmss(t.best) + (AI[t.ai] ? ' (' + AI[t.ai] + ')' : '') :
+      'Tried ' + (t.tries === 1 ? 'once' : t.tries + ' times') + ' today, not won yet';
+    return '<span class="ch-best">' + best + '</span>' + (st.now ? '<span class="ch-streak">Streak ' + streakText(st.now) +
+      (t && t.won ? '' : ': win today to keep it') + '</span>' : '');
   }
   function placeRaw(style, seed, salt) {
     var h = (seed ^ (style.length * 0x9e3779b9)) >>> 0;
@@ -1059,6 +1255,36 @@
   }
   // The last alert's place; J or a click on its toast goes there.
   var lastAlert = null;
+  // A story line about raiders at your camp (M5's "Ash Wind raiders at
+  // our Cistern Hall!", Bill 4): find the raiders you can see nearest
+  // your buildings (else your hall), make that the last alert, ping the
+  // minimap and give a toast that J or a click follows.
+  function raidAlert() {
+    var fr = rep.frames[rep.frames.length - 1], S = sub(), mine = [], best = null;
+    fr.ents.forEach(function (e) {
+      if (e.owner === 1 && rep.kinds[e.kind].cat === 'b') mine.push(e);
+    });
+    if (!mine.length) return;
+    var hall = mine.filter(function (e) { return rep.kinds[e.kind].key === 'hq'; })[0] || mine[0];
+    fr.ents.forEach(function (e) {
+      var k = rep.kinds[e.kind];
+      if (!e.owner || e.owner === 1 || civil(e.owner) || k.cat !== 'u' || !k.attack || !canSee(fr, 1, e)) return;
+      mine.forEach(function (b) {
+        var d = Math.hypot(e.x - b.x, e.y - b.y) / S;
+        if (d < 14 && (!best || d < best.d)) best = { d: d, b: b };
+      });
+    });
+    var near = best ? best.b : hall, sx = 0, sy = 0, n = 0;
+    fr.ents.forEach(function (e) {
+      var k = rep.kinds[e.kind];
+      if (!e.owner || e.owner === 1 || civil(e.owner) || k.cat !== 'u' || !k.attack || !canSee(fr, 1, e)) return;
+      if (Math.hypot(e.x - near.x, e.y - near.y) / S < 14) { sx += e.x; sy += e.y; n++; }
+    });
+    var x = n ? sx / n / S : near.x / S, y = n ? sy / n / S : near.y / S;
+    lastAlert = { x: x, y: y, raid: true, n: n };
+    pings.push({ x: x, y: y, t: Date.now(), col: '#ff5a4a' });
+    toast(n ? 'Raiders at your camp: ' + n + ' in sight' : 'Raiders at your ' + kindName(near.kind), 'alert', 1, jumpToAlert);
+  }
   function jumpToAlert() {
     if (!lastAlert) { toast('No recent alerts', 'info'); return; }
     glideTo(lastAlert.x, lastAlert.y);
@@ -1242,11 +1468,13 @@
       mctx.beginPath();
       mctx.rect(ox, oy, s * rep.w, s * rep.h);
       mctx.clip();
-      mctx.fillStyle = 'rgba(150,100,52,' + (0.5 * Math.min(1, sl * 1.4)).toFixed(3) + ')';
+      // The same night lean as the main view (grey-blue after dark).
+      var mnt = stormNight();
+      mctx.fillStyle = 'rgba(' + stormRgb([150, 100, 52], [70, 80, 100], mnt) + ',' + (0.5 * Math.min(1, sl * 1.4) * (1 - 0.3 * mnt)).toFixed(3) + ')';
       mctx.fillRect(ox, oy, s * rep.w, s * rep.h);
       for (var sb = 0; sb < 3; sb++) {
         var bx = ox + ((storm.t * 18 * md + sb * W / 3) % (W + 60 * md)) - 30 * md;
-        mctx.fillStyle = 'rgba(205,160,100,' + (0.3 * sl).toFixed(3) + ')';
+        mctx.fillStyle = 'rgba(' + stormRgb([205, 160, 100], [120, 132, 156], mnt) + ',' + (0.3 * sl).toFixed(3) + ')';
         mctx.beginPath();
         mctx.moveTo(bx, oy); mctx.lineTo(bx + 14 * md, oy);
         mctx.lineTo(bx - 10 * md, oy + H); mctx.lineTo(bx - 24 * md, oy + H);
@@ -2051,7 +2279,7 @@
         if (!best) return;
         var c = (K.n.get(best.id) || 0) + 1;
         K.n.set(best.id, c);
-        K.log.push({ id: best.id, kind: best.kind, owner: best.owner, t: a.tick, x: v.x / S, y: v.y / S, n: c });
+        K.log.push({ id: best.id, kind: best.kind, owner: best.owner, t: a.tick, x: v.x / S, y: v.y / S, kx: best.x / S, ky: best.y / S, n: c });
       });
     }
   }
@@ -2155,6 +2383,23 @@
   }
   function rankOf(n) { return n >= 9 ? 3 : n >= 5 ? 2 : n >= 2 ? 1 : 0; }
   var RANK_NAMES = ['', 'Blooded', 'Veteran', 'Hero of the basin'];
+  // A unit of yours that goes up a rank (2, 5, 9 kills) says so in
+  // live play: gold words rising off it and a short brass call. Kills
+  // caught up after a jump or a reset, or more than 4 s of game time
+  // old (a hidden tab catching up), are not called out.
+  var rankSeen = { k: null, n: 0, last: null };
+  function rankCallouts() {
+    if (rankSeen.k !== kills) { rankSeen.k = kills; rankSeen.n = kills.log.length; return; }
+    var log = kills.log, old = headTick - 4 * (rep.meta.tps || 20);
+    if (!live) { rankSeen.n = log.length; return; }
+    for (; rankSeen.n < log.length; rankSeen.n++) {
+      var l = log[rankSeen.n];
+      if (l.owner !== 1 || l.t < old || rankOf(l.n) <= rankOf(l.n - 1)) continue;
+      fx.text(l.kx, l.ky - 1.0, kindName(l.kind) + ': ' + RANK_NAMES[rankOf(l.n)] + '!', '#ffd36a', 2.6);
+      rankSeen.last = { id: l.id, rank: rankOf(l.n), t: l.t, x: l.kx, y: l.ky };
+      cuePlay('rankUp', 0.8);
+    }
+  }
   function drawRanks(things) {
     if (!kills.n.size) return;
     var d = view.dpr;
@@ -2215,7 +2460,7 @@
     show.forEach(function (id) {
       var d = byId.get(id), e = d.e, k = rep.kinds[e.kind], hover = selected.indexOf(id) < 0;
       var col = k.cat === 'n' ? '#f4f1ea' : (live ? e.owner === 1 : true) ? '#ffe14d' : '#ff6b5a';
-      if (live && e.owner && e.owner !== 1) col = '#ff6b5a';
+      if (live && e.owner && e.owner !== 1) col = civil(e.owner) ? CIVIL_COL : '#ff6b5a';
       var x = d.x / sub(), y = d.y / sub();
       proj.at(ctx, x, y, 0);
       ctx.globalAlpha = hover ? 0.45 : 1;
@@ -2574,6 +2819,12 @@
     if (window.RTS_STORM_TEST) s = window.RTS_STORM_TEST;  // screenshots
     return s === 'on' ? 1 : s === 'warn' ? 0.25 : 0;
   }
+  // How far the storm's colours lean to the night's grey-blue (0..1),
+  // and a day colour mixed toward its night colour by that much.
+  function stormNight() { return opts.day && lastTint ? Math.max(0, Math.min(1, lastTint.night || 0)) : 0; }
+  function stormRgb(day, night, nt) {
+    return day.map(function (v, i) { return Math.round(v + (night[i] - v) * nt); }).join(',');
+  }
   function drawStorm() {
     var dt = drawDt, goal = stormTarget();
     var paused = live ? livePaused : !playing;
@@ -2583,24 +2834,32 @@
     if (!paused) storm.t += dt;
     var W = canvas.width, H = canvas.height, L = storm.lvl, d = view.dpr;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
+    // At night the dust is lit by the moon, not the sun (Bill 4-9: a
+    // night storm turned the screen daytime brown): every colour leans
+    // to a grey-blue with the night, and the wash is thinner, so the
+    // night tint under it still shows.
+    var nt = stormNight();
+    var nc = function (day, night) { return Math.round(day + (night - day) * nt); };
+    var rgb = function (a, b) { return stormRgb(a, b, nt); };
     // Brown-out.
     if (L > 0.3) {
       var heavy = (L - 0.3) / 0.7;
       // One fill: a sandy wash (alpha a1) under a dark one (a2), merged
       // into the single colour they make together (software rendering
       // pays per full-screen fill).
-      var a1 = 0.42 * heavy, a2 = 0.16 * heavy, aa = a1 + a2 - a1 * a2;
+      var a1 = 0.42 * heavy * (1 - 0.3 * nt), a2 = 0.16 * heavy, aa = a1 + a2 - a1 * a2;
       var mix = function (c1, c2) { return Math.round((c2 * a2 + c1 * a1 * (1 - a2)) / aa); };
-      ctx.fillStyle = 'rgba(' + mix(150, 40) + ',' + mix(100, 24) + ',' + mix(52, 10) + ',' + aa.toFixed(3) + ')';
+      ctx.fillStyle = 'rgba(' + mix(nc(150, 78), nc(40, 12)) + ',' + mix(nc(100, 86), nc(24, 16)) + ',' + mix(nc(52, 104), nc(10, 28)) + ',' + aa.toFixed(3) + ')';
       ctx.fillRect(0, 0, W, H);
       // Sand bands sweeping across, skewed with the wind.
       for (var b = 0; b < (lowFx() ? 0 : 3); b++) {
         var span = W + H + 600 * d, x0 = ((storm.t * (140 + b * 55) * d + b * span / 3) % span) - 300 * d - H * 0.4;
         var bw = (180 + b * 90) * d;
         var g = ctx.createLinearGradient(x0, 0, x0 + bw, 0);
-        g.addColorStop(0, 'rgba(190,140,80,0)');
-        g.addColorStop(0.5, 'rgba(190,140,80,' + (0.22 * heavy).toFixed(3) + ')');
-        g.addColorStop(1, 'rgba(190,140,80,0)');
+        var band = rgb([190, 140, 80], [110, 122, 146]);
+        g.addColorStop(0, 'rgba(' + band + ',0)');
+        g.addColorStop(0.5, 'rgba(' + band + ',' + (0.22 * heavy).toFixed(3) + ')');
+        g.addColorStop(1, 'rgba(' + band + ',0)');
         ctx.save();
         ctx.setTransform(1, 0, -0.45, 1, H * 0.45, 0);
         ctx.fillStyle = g;
@@ -2617,7 +2876,7 @@
     if (storm.streaks.length > want) storm.streaks.length = want;
     ctx.lineCap = 'round';
     ctx.lineWidth = Math.max(1, 1.2 * d);
-    ctx.strokeStyle = 'rgba(235,205,160,' + (0.5 * Math.max(L, 0.4)).toFixed(3) + ')';
+    ctx.strokeStyle = 'rgba(' + rgb([235, 205, 160], [176, 188, 206]) + ',' + (0.5 * Math.max(L, 0.4) * (1 - 0.3 * nt)).toFixed(3) + ')';
     ctx.beginPath();
     storm.streaks.forEach(function (s) {
       if (!paused) {
@@ -2632,11 +2891,12 @@
     ctx.stroke();
     // Dark edges: you cannot see far.
     if (L > 0.3 && !lowFx()) {
-      if (!storm.vig || storm.vigW !== W || storm.vigH !== H) {
-        storm.vigW = W; storm.vigH = H;
+      var vc = rgb([60, 36, 16], [14, 18, 32]), nb = Math.round(nt * 10);
+      if (!storm.vig || storm.vigW !== W || storm.vigH !== H || storm.vigN !== nb) {
+        storm.vigW = W; storm.vigH = H; storm.vigN = nb;
         storm.vig = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.25, W / 2, H / 2, Math.hypot(W, H) * 0.55);
-        storm.vig.addColorStop(0, 'rgba(60,36,16,0)');
-        storm.vig.addColorStop(1, 'rgba(60,36,16,1)');
+        storm.vig.addColorStop(0, 'rgba(' + vc + ',0)');
+        storm.vig.addColorStop(1, 'rgba(' + vc + ',1)');
       }
       ctx.globalAlpha = 0.6 * (L - 0.3) / 0.7;
       ctx.fillStyle = storm.vig;
@@ -3207,9 +3467,14 @@
       });
       if (wk + army + bld > 0) sideSeen[p] = true;
       if (quietSides && p !== 1 && !sideSeen[p]) continue;
+      // A side seen once that has nothing left is out (Bill 4: a clan
+      // wiped out in M5 still said "hidden by fog"), even if the sim
+      // has not flagged it.
+      var out = P.defeated || (p !== 1 && sideSeen[p] && wk + army + bld === 0);
       html += '<div class="pl' + (fogView && p !== fogView ? ' slim' : '') + ' p' + p + '"><div class="name">' + esc(pName(p)) +
-        (live && p === 1 ? ' (you)' : '') + (P.defeated ? ' <span class="defeated">defeated</span>' : '') + '</div>';
+        (live && p === 1 ? ' (you)' : '') + (out ? (civil(p) ? ' <span class="kv">none left out there</span>' : ' <span class="defeated">defeated</span>') : '') + '</div>';
       if (fogView && p !== fogView) {
+        if (out) { html += '</div>'; continue; }
         // Under one player's fog the others' economy is hidden, live and
         // in replays (switch Fog to All to see everything).
         html = html.replace(/<\/div>$/, ' <span class="kv">(hidden by fog)</span></div>') + '</div>';
@@ -3223,10 +3488,14 @@
       // A mission (or a replay) with no hall and no room (mission 4, 3-4,
       // a no-build escort): just the head count, no red "full" hint.
       var noRoom = !hall && P.cap === 0 && (!live || !!missionInfo());
-      var full = live && p === 1 && !P.defeated && P.pop >= P.cap && !noRoom;
+      var full = live && p === 1 && !P.defeated && !rep.end && P.pop >= P.cap && !noRoom;  // no nag after the end (Bill 4-5)
+      // More units than room (buildings lost, Bill 4): a quiet note,
+      // not the red "full" nag.
+      var over = full && P.pop > P.cap;
       html += '<div class="stats"><span class="st"><span class="kv" title="Units you have / room for units. ' + esc(name('shelter')) +
         's and the ' + esc(name('hq')) + ' add room.">Pop</span> ' + P.pop + (noRoom ? '' : ' of ' + P.cap + ' room') + '</span>' +
-        (full ? ' <span class="popfull">(' + esc(popFullHint(fr)) + ')</span>' : '') +
+        (over ? ' <span class="poplost" data-tip="Buildings that gave room were lost. Your units stay; build more room to train again.">(room lost)</span>'
+          : full ? ' <span class="popfull">(' + esc(popFullHint(fr)) + ')</span>' : '') +
         ' <span class="st"><span class="kv" data-tip="' + esc(name('worker')) + 's gather resources and build. Idle ones wear a ... bubble; the Idle button or . picks the next.">' + esc(name('worker')) + 's</span> ' + wk + '</span>' +
         ' <span class="st"><span class="kv" data-tip="Fighters: every unit that does not gather.">Army</span> ' + army + '</span>' +
         ' <span class="st"><span class="kv" data-tip="Buildings standing, finished or not.">Bldg</span> ' + bld + '</span></div></div>';
@@ -3698,21 +3967,33 @@
     fast:   { move: ['Riding!', 'Swift as dust.', 'On the wind.'],
               attack: ['Run them down!', 'Hooves and fury!', 'After them!'] },
     other:  { move: ['Moving.'], attack: ['Attacking.'] },
+    // Folk who have just joined you (M7).
+    // A clan coming over to you (M9).
+    turn: ['We march with you now.', 'Our spears are yours.', 'Show us the enemy.'],
+    join: ["We're with you!", 'Take us home!', 'Thank the rain you came!', 'Lead on, we follow.'],
     // Clicked on alone (now and then): a word back.
     select: { worker: ['Yes?', 'Need a hand?', 'Sacks are empty.', 'What wants doing?'],
               melee: ['Ready.', 'Point me at them.', 'Waiting on you.'],
               ranged: ['Eyes open.', 'Sling ready.', 'Say where.'],
               fast: ['Saddled.', 'Restless.', 'Where to?'] }
   };
-  var bark = null, barkLast = '', barkAt = 0;
+  // Bill 4-7: a bark could come every 2 s (9-19 a minute for a busy
+  // player) and got samey. Now at least 6 s apart and at most 4 in any
+  // minute; a gather order (the commonest) barks one time in three.
+  // Story barks (folk joining, a side turning) always speak.
+  var bark = null, barkLast = '', barkAt = 0, barkTimes = [];
   function barkFor(units, order) {
     if (!live || !units.length) return;
-    var now = Date.now();
-    // An order may cut a select bark short.
-    if (now - barkAt < 2000 && !(bark && bark.sel && order !== 'select')) return;
+    var now = Date.now(), story = order === 'join' || order === 'turn';
+    while (barkTimes.length && now - barkTimes[0] > 60000) barkTimes.shift();
+    if (!story) {
+      if (now - barkAt < 6000 || barkTimes.length >= 4) return;
+      if (order === 'gather' && Math.random() > 0.34) return;
+    }
+    barkTimes.push(now);
     var u = units[Math.floor(Math.random() * units.length)], k = rep.kinds[u.kind] || {};
     var key = String(k.key || '').replace(/_.*$/, ''), set = BARKS[key] || BARKS.other;
-    var lines = order === 'select' ? BARKS.select[key] : set[order] || set.move;
+    var lines = order === 'select' ? BARKS.select[key] : order === 'join' ? BARKS.join : order === 'turn' ? BARKS.turn : set[order] || set.move;
     if (!lines) return;
     var line = lines[Math.floor(Math.random() * lines.length)];
     if (line === barkLast && lines.length > 1) line = lines[(lines.indexOf(line) + 1) % lines.length];
@@ -3857,6 +4138,12 @@
         cmdMark('190,230,255', t.x / sub(), t.y / sub());
         return;
       }
+      if (t.owner && t.owner !== 1 && civil(t.owner)) {
+        send({ type: 'move', units: ids, x: Math.floor(t.x / sub()), y: Math.floor(t.y / sub()), queue: queue });
+        barkFor(units, 'move');
+        cmdMark('228,220,200', t.x / sub(), t.y / sub());
+        return;
+      }
       if (t.owner && t.owner !== 1) {
         send({ type: 'attack', units: ids, target: t.id, queue: queue });
         barkFor(units, 'attack');
@@ -3881,6 +4168,32 @@
     barkFor(units, 'move');
     cmdMark('160,240,140', s.x / sub(), s.y / sub());
   }
+
+  // Keyboard-only play: while a dialog is open (the title, a mission's
+  // intro, the end card, the journal, the roll, the campaign end), Tab
+  // and Shift+Tab go round its own buttons instead of wandering off to
+  // the bar and panels behind it. The topmost open one wins.
+  var FOCUSABLE = 'button, a[href], select, input, textarea, summary, [tabindex]:not([tabindex="-1"])';
+  function openDialog() {
+    var ds = [].filter.call(document.querySelectorAll('[role="dialog"]'), function (d) {
+      return !d.hidden && d.getClientRects().length > 0;
+    });
+    return ds[ds.length - 1] || null;
+  }
+  function trapTab(ev) {
+    if (ev.key !== 'Tab' || ev.altKey || ev.ctrlKey || ev.metaKey) return;
+    var d = openDialog();
+    if (!d) return;
+    var list = [].filter.call(d.querySelectorAll(FOCUSABLE), function (x) {
+      return !x.disabled && x.getClientRects().length > 0 && !x.closest('[hidden]');
+    });
+    if (!list.length) return;
+    var i = list.indexOf(document.activeElement), n = list.length;
+    if (i < 0) { ev.preventDefault(); list[ev.shiftKey ? n - 1 : 0].focus(); }
+    else if (!ev.shiftKey && i === n - 1) { ev.preventDefault(); list[0].focus(); }
+    else if (ev.shiftKey && i === 0) { ev.preventDefault(); list[n - 1].focus(); }
+  }
+  document.addEventListener('keydown', trapTab, true);
 
   window.addEventListener('keydown', function (ev) {
     if (ev.target.tagName === 'INPUT' || ev.target.tagName === 'SELECT') return;
@@ -3934,12 +4247,13 @@
   var idleKey = '';
   function updateIdle() {
     if (!live || !rep) return;
-    var n = idleWorkers().length, key = String(n);
+    var n = idleWorkers().length, key = n + (rep.end ? 'e' : '');
     if (key === idleKey) return;
     idleKey = key;
     var b = $('idle');
     b.textContent = 'Idle ' + name('worker') + 's: ' + n;
-    b.classList.toggle('has', n > 0);
+    // No glow once the match is over (Bill 4-11).
+    b.classList.toggle('has', n > 0 && !rep.end);
   }
   // Select the next idle worker after the one selected now.
   function nextIdle() {
@@ -4100,15 +4414,48 @@
       if (c === 'u' || c === 'b') out.push({ t: a.tick, x: e.x / S, y: e.y / S, owner: e.owner, b: c === 'b', kind: e.kind });
     });
   }
+  // The middle of the thickest bunch of points (within 8 tiles of the
+  // one with the most company). The plain average of an army split in
+  // two lies on the empty ground between them (Bill 4-12, the prints).
+  function bunchMiddle(pts) {
+    if (!pts.length) return { x: rep.w / 2, y: rep.h / 2 };
+    var best = -1, bi = 0, R2 = 64, i, j;
+    for (i = 0; i < pts.length; i++) {
+      var c = 0;
+      for (j = 0; j < pts.length; j++) {
+        var dx = pts[j][0] - pts[i][0], dy = pts[j][1] - pts[i][1];
+        if (dx * dx + dy * dy <= R2) c++;
+      }
+      if (c > best) { best = c; bi = i; }
+    }
+    var sx = 0, sy = 0, n = 0;
+    for (j = 0; j < pts.length; j++) {
+      var ex = pts[j][0] - pts[bi][0], ey = pts[j][1] - pts[bi][1];
+      if (ex * ex + ey * ey <= R2) { sx += pts[j][0]; sy += pts[j][1]; n++; }
+    }
+    return { x: sx / n, y: sy / n };
+  }
+  // One side's workers in one frame: count and middle.
+  function workersAt(f, p) {
+    var pts = [], S = sub();
+    f.ents.forEach(function (e) {
+      var k = rep.kinds[e.kind];
+      if (e.owner !== p || k.cat !== 'u' || !(k.carry > 0)) return;
+      pts.push([e.x / S, e.y / S]);
+    });
+    var m = bunchMiddle(pts);
+    return { n: pts.length, x: m.x, y: m.y };
+  }
   // One side's army (or base) in one frame: count and middle.
   function sideAt(f, p, wantB) {
-    var n = 0, sx = 0, sy = 0, S = sub();
+    var pts = [], S = sub();
     f.ents.forEach(function (e) {
       var k = rep.kinds[e.kind];
       if (e.owner !== p || (wantB ? k.cat !== 'b' : (k.cat !== 'u' || k.carry > 0))) return;
-      n++; sx += e.x / S; sy += e.y / S;
+      pts.push([e.x / S, e.y / S]);
     });
-    return { n: n, x: n ? sx / n : rep.w / 2, y: n ? sy / n : rep.h / 2 };
+    var m = bunchMiddle(pts);
+    return { n: pts.length, x: m.x, y: m.y };
   }
   // Timeline counts for every side in one frame.
   function countsAt(b, np) {
@@ -4125,7 +4472,7 @@
   function newLedger() {
     var np = rep.meta.players || 2, tps = rep.meta.tps || 20;
     return { upto: -1, stats: statsInit(np), kills: { n: new Map(), log: [] }, deaths: [],
-             ruins: [], tl: { t: [], c: [], g: [] }, gap: tps, next: 0, peak: null, peakNext: 0, sinceThin: 0 };
+             ruins: [], rescue: newRescue(), tl: { t: [], c: [], g: [] }, gap: tps, next: 0, peak: null, peakNext: 0, sinceThin: 0 };
   }
   function ledgerSample(L, b) {
     var np = L.stats.np, g = [];
@@ -4159,6 +4506,7 @@
       var a = fr[i - 1], b = fr[i];
       statsStep(L.stats, a, b);
       creditKills(fr, i - 1, i, L.kills);
+      rescueStep(a, b, L.rescue);
       deathsStep(L.deaths, a, b, L.ruins);
       if (b.tick >= L.next || (rep.end && i === fr.length - 1)) ledgerSample(L, b);
       // The largest army of yours, looked at about every 5 s.
@@ -4234,7 +4582,8 @@
     giantkiller: { name: 'Giant Killer', mark: 'star', metal: 'gold', rib: ['#9b3324', '#1b140e'] },
     veteran: { name: 'Veteran', mark: 'chevrons', metal: 'steel', rib: ['#c9a032', '#5a4630'] },
     // Not earned in a match: the title's plaque for the whole campaign.
-    campaign: { name: 'The Long Well', mark: 'drop', metal: 'gold', rib: ['#4aa3d8', '#c8553d'] }
+    campaign: { name: 'The Long Well', mark: 'drop', metal: 'gold', rib: ['#4aa3d8', '#c8553d'] },
+    campaign2: { name: 'The Wet Season', mark: 'drop', metal: 'steel', rib: ['#3f6f8c', '#e4dcc8'] }
   };
   function isEscort() {
     var L = window.RTS_LOCAL;
@@ -4270,7 +4619,17 @@
       if (best0) out.push(['veteran', 'A fighter with ' + best0 + ' kills']);
       return out;
     }
-    if (won && S[p].bLost === 0) out.push(['untouched', 'Won without losing a building']);
+    // Untouched needs someone who could have touched you (Bill 4-11: a
+    // lesson with no enemy gave it): a rival side, not civilians, that
+    // had units or buildings at some point.
+    var foe = others.some(function (q) {
+      if (civil(q)) return false;
+      if (S[q].trained + S[q].built + S[q].lost + S[q].bLost > 0) return true;
+      var any = false;
+      rep.frames[0].ents.forEach(function (e) { if (e.owner === q && rep.kinds[e.kind].cat !== 'n') any = true; });
+      return any;
+    });
+    if (won && foe && S[p].bLost === 0) out.push(['untouched', 'Won without losing a building']);
     if (S[p].gathered >= 3000 && others.every(function (q) { return S[p].gathered > S[q].gathered; }))
       out.push(['prospector', 'Gathered the most: ' + S[p].gathered]);
     if (mins >= 10 && !S[p].out && S[p].lost > 0 && others.every(function (q) { return S[p].lost * 2 <= S[q].lost; }))
@@ -4373,8 +4732,15 @@
       res: w === 1 ? 'won' : w > 1 ? (conceded(1) ? 'conceded' : 'lost') : 'none',
       ticks: rep.end.tick, tps: rep.meta.tps || 20,
       gathered: S[1] ? S[1].gathered : 0, trained: S[1] ? S[1].trained : 0, lost: S[1] ? S[1].lost : 0, army: army,
-      medals: earnMedals(1).map(function (m) { return m[0]; })
+      medals: earnMedals(1).map(function (m) { return m[0]; }),
+      mod: (mapMod() || {}).id || '',
+      challenge: ''
     };
+    var ch = !mi ? challengeMatch() : null;
+    if (ch) {
+      entry.challenge = ch.date;
+      chRecord(ch, w === 1, rep.end.tick / (rep.meta.tps || 20), +L.ai || 0);
+    }
     var j = journalLoad();
     j.push(entry);
     while (j.length > JOURNAL_MAX) j.shift();
@@ -4411,14 +4777,37 @@
     var RES = { won: 'Won', lost: 'Lost', conceded: 'Conceded', none: 'No winner' };
     var rows = j.slice(-8).reverse().map(function (e) {
       return '<tr class="jr-' + e.res + '"><td>' + new Date(e.at).toLocaleDateString() + '</td><td>' + esc(e.where) +
-        (e.daily ? ' <i class="jr-daily">today\'s map</i>' : '') + '</td><td>' +
+        (e.daily ? ' <i class="jr-daily">today\'s map</i>' : '') +
+        (e.challenge ? ' <i class="jr-daily jr-ch">challenge</i>' : '') +
+        (e.mod && MOD_NAMES[e.mod] ? ' <i class="jr-mod">' + esc(MOD_NAMES[e.mod][0]) + '</i>' : '') + '</td><td>' +
         (e.kind === 'lesson' || e.kind === 'mission' ? e.kind : (AI[e.ai] ? AI[e.ai] + ' AI' : 'AI') + (e.kind === 'skirmish' ? '' : ', ' + e.kind)) +
         '</td><td>' + RES[e.res] + '</td><td>' + jTime(e) + '</td></tr>';
     }).join('');
+    var tc = todayChallenge(), cst = chStreak(tc ? tc.date : '');
+    var chAll = chLoad(), chDays = Object.keys(chAll).length;
+    // The last two weeks of challenges: a strip of days, each with its
+    // twist's badge, a tick when won, a ring when only tried; today last.
+    var chStrip = '';
+    if (chDays && tc) {
+      var WD = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
+      for (var di = 13; di >= 0; di--) {
+        var day = isoBack(tc.date, di), cr = chAll[day], pd = day.split('-').map(Number);
+        var wd = WD[new Date(pd[0], pd[1] - 1, pd[2]).getDay()];
+        var st2 = cr ? (cr.won ? 'won' : 'tried') : 'none';
+        var tip = day + ': ' + (cr ? (MOD_NAMES[cr.mod] ? MOD_NAMES[cr.mod][0] + ', ' : '') +
+          (cr.won ? 'won in ' + mmss(cr.best) : 'tried ' + cr.tries + (cr.tries === 1 ? ' time' : ' times')) : 'not played');
+        chStrip += '<div class="jr-day ' + st2 + (di === 0 ? ' today' : '') + '" title="' + esc(tip) + '"><small>' + wd + '</small>' +
+          (cr && cr.mod ? '<img alt="" src="' + modIcon(cr.mod) + '">' : '<i></i>') + '<b>' + pd[2] + '</b></div>';
+      }
+      chStrip = '<div class="jr-cal" aria-label="Daily challenges, the last two weeks"><span>Daily challenges</span><div>' + chStrip + '</div></div>';
+    }
     var p = el('div', { id: 'journal', role: 'dialog', 'aria-label': 'Field journal' },
       '<div class="jr-inner"><h3>Field journal</h3>' +
       (j.length ? '<div class="jr-tot"><div><b>' + matches.length + '</b><span>matches</span></div><div><b>' + wins.length +
-        '</b><span>won</span></div><div><b>' + run + '</b><span>win run now</span></div><div><b>' + best + '</b><span>best run</span></div></div>' +
+        '</b><span>won</span></div><div><b>' + run + '</b><span>win run now</span></div><div><b>' + best + '</b><span>best run</span></div>' +
+        (chDays ? '<div class="jr-chs" title="Daily challenges won on days in a row; best ' + cst.best + '"><b>' + cst.now +
+          '</b><span>challenge streak</span></div>' : '') + '</div>' +
+        chStrip +
         '<table class="jr-ai"><tr><th></th><th>Easy</th><th>Normal</th><th>Hard</th></tr><tr><td>Won</td>' + byAi + '</tr></table>' +
         '<div class="jr-recs">' +
         rec('Fastest win', fast, jTime) +
@@ -4432,7 +4821,7 @@
     $('jr-close').onclick = function () { p.remove(); };
     if ($('jr-clear')) $('jr-clear').onclick = function () {
       if (!confirm('Clear the journal? This cannot be undone.')) return;
-      try { localStorage.removeItem(JOURNAL_KEY); } catch (e) { /* */ }
+      try { localStorage.removeItem(JOURNAL_KEY); localStorage.removeItem(CH_KEY); } catch (e) { /* */ }
       p.remove(); showJournal();
     };
     p.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') { ev.stopPropagation(); p.remove(); } });
@@ -4605,10 +4994,13 @@
   // drawn by the same renderer at that moment, and marked with a grease
   // pencil on the best one. Click a frame for a big print you can save
   // (replays: or watch from there).
+  // The storm is logged at the newest frame's tick, not the play head:
+  // the engine's storm flag is the sim's now, and on a fast clock (or a
+  // tab catching up) the play head can be minutes behind it.
   var stormLog = [], stormWas = false;
   function logStorm() {
     var on = stormTarget() === 1;
-    if (live && rep && on && !stormWas) stormLog.push(Math.floor(headTick));
+    if (live && rep && on && !stormWas) stormLog.push(rep.frames[rep.frames.length - 1].tick);
     stormWas = on;
   }
   function highlights() {
@@ -4644,8 +5036,12 @@
       out.push({ t: clampT(fb.t - 2 * tps), x: fb.x, y: fb.y, label: 'First blood', note: (live && fb.owner === 1 ? 'your ' : pShort(fb.owner) + ' ') + kindName(fb.kind) });
     // A dust storm (live play logs them as they come).
     if (stormLog.length) {
-      var st = clampT(stormLog[0] + 8 * tps), base = sideAt(fr[R.frameAt(rep, st)], me, true);
-      out.push({ t: st, x: base.x, y: base.y, label: 'Dust storm', note: 'over ' + (isEscort() ? 'the caravan' : live ? 'your camp' : 'the camp'), storm: true });
+      // Over your camp; with no buildings (an escort, a camp lost), over
+      // your people; with no one left, not a moment.
+      var st = clampT(stormLog[0] + 4 * tps), sf = fr[R.frameAt(rep, st)], base = sideAt(sf, me, true);
+      if (!base.n) base = sideAt(sf, me, false);
+      if (!base.n) base = workersAt(sf, me);
+      if (base.n) out.push({ t: st, x: base.x, y: base.y, label: 'Dust storm', note: 'over ' + (isEscort() ? 'the caravan' : live ? 'your camp' : 'the camp'), storm: true });
     }
     // The army at its largest (sampled about every 5 s).
     var gap = fr[1] ? Math.max(1, fr[1].tick - fr[0].tick) : 1;
@@ -4654,8 +5050,9 @@
       var s = sideAt(fr[q], me, false);
       if (!peak || s.n > peak.n) peak = { n: s.n, t: fr[q].tick, x: s.x, y: s.y };
     }
-    // An escort starts at its largest (0:00): not a moment.
-    if (peak && peak.n >= 5 && !isEscort() && !(battle && Math.abs(peak.t - battle.t) < 20 * tps))
+    // An army at its largest at the start (an escort, a rescue with a
+    // fixed band, 0:00 or within 10 s) is not a moment.
+    if (peak && peak.n >= 5 && !isEscort() && peak.t - rep.frames[0].tick > 10 * tps && !(battle && Math.abs(peak.t - battle.t) < 20 * tps))
       out.push({ t: peak.t, x: peak.x, y: peak.y, label: live ? 'Your army at its largest' : 'Largest army', note: peak.n + ' strong' });
     // The last stand: the last building to fall near the end.
     var lb = null;
@@ -4679,6 +5076,19 @@
       order.forEach(function (lab) { if (drop < 0) out.forEach(function (m, i) { if (drop < 0 && m.label === lab) drop = i; }); });
       out.splice(drop < 0 ? 0 : drop, 1);
     }
+    // A moment that happened out of your sight (two rivals fighting in
+    // the fog of a free-for-all, a mission's far corner) would print as
+    // fogged, empty ground: the match is over, so those are drawn with
+    // the fog lifted.
+    if (fogView) out.forEach(function (m) {
+      var f = fr[R.frameAt(rep, m.t)], near = 0, seen = 0, S = sub();
+      f.ents.forEach(function (e) {
+        if (rep.kinds[e.kind].cat === 'n' || Math.hypot(e.x / S - m.x, e.y / S - m.y) > 6) return;
+        near++;
+        if (canSee(f, fogView, e)) seen++;
+      });
+      if (near && !seen) m.reveal = true;
+    });
     return out;
   }
   // Draw the match as it was at moment m, centred there, into a new
@@ -4689,12 +5099,13 @@
   var snap = null;
   function renderMoment(m, w, h, tiles) {
     var keep = { head: headTick, cx: cam.cx, cy: cam.cy, zoom: cam.zoom, photo: photo, mini: miniWait, dt: drawDt,
-                 st: window.RTS_STORM_TEST, kn: kills.n, lvl: storm.lvl, wind: storm.wind, sel: selected, inn: mouse.in, pl: placing };
+                 st: window.RTS_STORM_TEST, kn: kills.n, lvl: storm.lvl, wind: storm.wind, sel: selected, inn: mouse.in, pl: placing, fog: fogView };
     var out = document.createElement('canvas');
     out.width = w; out.height = h;
     snap = m;
     try {
       headTick = m.t; cam.cx = m.x; cam.cy = m.y;
+      if (m.reveal) fogView = 0;
       // The crop: about 2.2 thumbnails wide (or all of the canvas).
       var sw = Math.min(canvas.width, w * Math.max(1, canvas.width / w / 2.2)), sh = sw * h / w;
       if (sh > canvas.height) { sh = canvas.height; sw = sh * w / h; }
@@ -4714,6 +5125,7 @@
       out.getContext('2d').drawImage(canvas, (canvas.width - sw) / 2, (canvas.height - sh) / 2, sw, sh, 0, 0, w, h);
     } finally {
       snap = null;
+      fogView = keep.fog;
       kills.n = keep.kn;
       ruinsAt(null);
       headTick = keep.head; cam.cx = keep.cx; cam.cy = keep.cy; cam.zoom = keep.zoom; photo = keep.photo;
@@ -4804,10 +5216,26 @@
   }
 
   var endCardShown = false, replayCardFor = null;
+  // The top bar at the end says what the card says. The end frame comes
+  // in just before the engine knows the mission's own end (won or lost;
+  // Bill 4-2: "Mission over - No winner" over MISSION FAILED), so this
+  // runs again on the next turn, at the card, and on later messages.
+  function endStatus() {
+    var st = $('live-status');
+    if (!live || !st || !rep || !rep.end) return;
+    var full = gameOverText(rep.end.winner);
+    st.textContent = missionInfo() ? result(rep.end.winner).title : full;
+    st.title = full;
+  }
   function showEndCard() {
     if (!rep || !rep.end || $('endcard')) return;
     var r = result(rep.end.winner), S = matchStats(), np = rep.meta.players || 2;
     var mi = missionInfo();
+    // The status line was set when the end frame came in, maybe before
+    // the mission's own end (won or lost) arrived: say the same as the
+    // card. A mission's line is long, so just the title there (the top
+    // bar would wrap to two rows).
+    endStatus();
     // A mission: only your column (the other side is the script's).
     var cols = [];
     for (var c = 1; c <= (mi ? 1 : np); c++) cols.push(c);
@@ -4836,6 +5264,18 @@
     var escort = isEscort() && cols.length === 1 ? escortStats(cols[0]) : null;
     if (escort) {
       rows = [['Bearers through', 'through'], ['Raiders felled', 'felled'], ['Escort lost', 'lost', 1]];
+    }
+    // A rescue (M7): who came over, who is still with you, who was
+    // taken; and the fighters lost (not counting the rescued).
+    var rescue = !escort && cols.length === 1 && cols[0] === 1 ? rescueTally() : null;
+    if (rescue && rescue.joined.size + rescue.taken.size > 0) {
+      var lastFr = rep.frames[rep.frames.length - 1], alive = 0, felled = 0;
+      rescue.joined.forEach(function (id) { if (lastFr.ents.has(id)) alive++; });
+      allKills().log.forEach(function (l) { if (l.owner === 1) felled++; });
+      escort = { joined: rescue.joined.size, alive: alive, taken: rescue.taken.size, felled: felled,
+                 lost: Math.max(0, ((S[1] || {}).lost || 0) - (rescue.joined.size - alive)) };
+      rows = [['Folk brought over', 'joined'], ['With you at the end', 'alive'], ['Taken by raiders', 'taken', 1],
+              ['Raiders felled', 'felled'], ['Fighters lost', 'lost', 1]];
     }
     var head = '<tr><th></th>';
     cols.forEach(function (p) {
@@ -4869,26 +5309,40 @@
         '<button id="ec-again"' + (won && mi.next && canStart ? '' : ' class="primary"') + '>' +
         (won ? (mi.tut ? 'Replay lesson' : 'Replay mission') : 'Try again') + '</button>' +
         '<button id="ec-title">Back to title</button>';
-      // The last mission of a story arc won (Dale's RTS_LOCAL.arcEnd;
-      // without it, the last mission), and with it the Long Well story:
-      // its ending first, then the next story.
-      var arcEnd = L && L.arcEnd !== undefined ? !!L.arcEnd : !mi.next;
-      if (won && !mi.tut && arcEnd && campaignDone()) {
+      // The last mission of a story arc won (Dale's RTS_LOCAL.arcEnd),
+      // and with it that story (RTS_LOCAL.arcName, arcDone(n)): its
+      // ending first, then the next story if there is a next mission. The last mission built so far of an unfinished arc says
+      // so (RTS_LOCAL.moreToCome) where a Next button would be.
+      var arcEnd = !!(L && L.arcEnd);
+      if (won && !mi.tut && !arcEnd && L && L.moreToCome) arcLine = '<p class="ec-arc">' + esc(String(L.moreToCome)) + '</p>';
+      var arcN = arcOfMission(mi.id), arcName = (L && L.arcName) || (ARCS[arcN] ? ARCS[arcN].name : '');
+      var storyDone = arcName ? 'The ' + arcName + ' story is complete.' : 'This story is complete.';
+      if (won && !mi.tut && arcEnd && arcN && arcDone(arcN)) {
         btns = '<button id="ec-story" class="primary">The end of the story</button>' +
           btns.replace(' class="primary"', '').replace('>' + esc(mi.nextLabel) + '<', '>Begin the next story<');
-        arcLine = '<p class="ec-arc">The Long Well story is complete.</p>';
+        arcLine = '<p class="ec-arc">' + esc(storyDone) + '</p>';
       } else if (won && !mi.tut && arcEnd) {
         btns = btns.replace('>' + esc(mi.nextLabel) + '<', '>Begin the next story<');
-        arcLine = '<p class="ec-arc">This story is complete.</p>';
+        arcLine = '<p class="ec-arc">' + esc(storyDone) + '</p>';
       }
     } else {
       btns = (live ? '<button id="ec-again" class="primary">Play again</button>' : '') +
         (live && canStart ? '<button id="ec-random">New random map</button>' : '');
     }
     var place = !mi && placeName(rep.meta.map);
+    var mod = !mi && mapMod(), chNow = !mi && live ? challengeMatch() : null, modLine = '';
+    if (mod) {
+      modLine = '<p class="ec-mod"><img alt="" src="' + modIcon(mod.id) + '"><span><b>' + esc(mod.name) + '</b> &middot; ' + esc(mod.text) + '</span></p>';
+      if (chNow) {
+        var cs = chStreak(chNow.date);
+        modLine += '<p class="ec-ch ' + (won ? 'won' : 'lost') + '">Today\'s challenge: <b>' + (won ? 'won' : 'lost') + '</b>' +
+          (cs.now ? ' <span class="nowrap">&middot; Challenge streak ' + streakText(cs.now) + '</span>' : '') + '</p>';
+      }
+      if (live && /^https?:$/.test(location.protocol)) btns += '<button id="ec-share" title="A link to this map and its twist, for anyone">Copy link</button>';
+    }
     card.innerHTML = '<div class="ec-inner">' + (mi ? '<p class="ec-kicker">' + esc(mi.title) + '</p>' :
       place ? '<p class="ec-kicker">' + esc(place.name) + '</p>' : '') +
-      '<h2>' + esc(r.title) + '</h2><p class="ec-detail">' + esc(r.detail) + '</p>' + arcLine +
+      '<h2>' + esc(r.title) + '</h2><p class="ec-detail">' + esc(r.detail) + '</p>' + arcLine + modLine +
       '<p class="ec-time">Match time ' + fmtTime(rep.end.tick) + '</p>' +
       medalsHtml(live ? 1 : rep.end.winner > 0 ? rep.end.winner : 1) +
       (rep.frames.length >= 10 ? '<div class="ec-tabs" role="tablist"><button role="tab" data-v="scores" aria-selected="true">Scores</button>' +
@@ -4906,8 +5360,18 @@
       function () { post('new', function () { location.reload(); }); };
     if ($('ec-next')) $('ec-next').onclick = function () { L.startMatch({ kind: 'tutorial', mission: mi.next }); };
     if ($('ec-title')) $('ec-title').onclick = function () { card.remove(); showTitle(); };
-    if ($('ec-story')) $('ec-story').onclick = showCampaignEnd;
+    if ($('ec-story')) $('ec-story').onclick = function () { showCampaignEnd(arcOfMission(mi.id)); };
     if ($('ec-random')) $('ec-random').onclick = function () { L.startMatch({ kind: 'random', style: 'any', sym: 'any' }); };
+    if ($('ec-share')) $('ec-share').onclick = function () {
+      // The whole spec: it plays this map and twist on any day (a
+      // ?map=challenge link would be a different one tomorrow).
+      var b = $('ec-share'), spec = (L && L.map) || rep.meta.map;
+      var url = location.origin + location.pathname + '?map=' + spec + (L && L.ai ? '&ai=' + (+L.ai) : '');
+      var done = function () { b.textContent = 'Link copied'; setTimeout(function () { if (b.isConnected) b.textContent = 'Copy link'; }, 2000); };
+      var fail = function () { toast('Link: ' + url, 'info'); };
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url).then(done, fail); else fail();
+      Sfx.play('ui');
+    };
     var fb = $('ec-story') || $('ec-next') || $('ec-again') || $('ec-close');
     if (fb) fb.focus();
   }
@@ -4930,6 +5394,9 @@
   }
   function liveOver() {
     if ($('watching')) $('watching').remove();
+    endStatus();
+    setTimeout(endStatus, 0);
+    setTimeout(endStatus, 600);
     syncFogMenu();
     if (!endSounded && rep && rep.end) {
       endSounded = true;
@@ -5016,12 +5483,15 @@
                        birds: !paused && !(rep && rep.end) && (!opts.day || !lastTint || lastTint.night < 0.15) ? 1 : 0 });
       }
       storyCues();
+      soundHint();
       updateGroupsLabel();
       updateIdle();
       updateTip();
       observeFrames();
       logStorm();
+      modChip();
       updateKills();
+      rankCallouts();
     }
     animT += dt;
     drawDt = dt;
@@ -5066,8 +5536,73 @@
       var b = rep.frames[i + 1];
       info.see = function (e) { return canSee(b, fogView, e); };
       fx.observe(rep.frames[i], b, info);
+      convertsIn(rep.frames[i], b);
     }
     observedIdx = fi;
+  }
+  // A group changing sides (M7's "do convert": folk joining you, or
+  // taken by the raiders): a soft ring and dust on each one that you
+  // can see, and per group (within 6 tiles) one line rising from under
+  // the group, clear of the bark ("Field folk join us!"), a chime and,
+  // live, a bark of thanks from one of them. Hook: RtsViewer.joins()
+  // lists the last 10.
+  var joins = [];
+  // Rescue tally for the end card (M7): civilians that came over to
+  // player 1, and those another side took. Live: the ledger counts it
+  // frame by frame; a replay: one pass over its frames when asked.
+  function newRescue() { return { joined: new Set(), taken: new Set() }; }
+  function rescueStep(a, b, R) {
+    b.ents.forEach(function (e) {
+      var o = a.ents.get(e.id);
+      if (o && o.owner !== e.owner && o.owner && e.owner && civil(o.owner)) (e.owner === 1 ? R.joined : R.taken).add(e.id);
+    });
+  }
+  var rescueScan = { rep: null, R: null };
+  function rescueTally() {
+    if (rep.ledger) { ledgerFeed(); return rep.ledger.rescue; }
+    if (rescueScan.rep !== rep) {
+      var R = newRescue();
+      for (var i = 1; i < rep.frames.length; i++) rescueStep(rep.frames[i - 1], rep.frames[i], R);
+      rescueScan = { rep: rep, R: R };
+    }
+    return rescueScan.R;
+  }
+  function convertsIn(a, b) {
+    var S = sub(), groups = [];
+    b.ents.forEach(function (e) {
+      var o = a.ents.get(e.id);
+      if (!o || o.owner === e.owner || !o.owner || !e.owner) return;
+      if (!canSee(b, fogView, e) && !canSee(a, fogView, o)) return;
+      var x = e.x / S, y = e.y / S, g = null;
+      for (var i = 0; i < groups.length && !g; i++) {
+        var q = groups[i];
+        if (q.from === o.owner && q.to === e.owner && Math.abs(q.x / q.n - x) < 6 && Math.abs(q.y / q.n - y) < 6) g = q;
+      }
+      if (!g) groups.push(g = { from: o.owner, to: e.owner, x: 0, y: 0, n: 0, ymax: -1e9, ents: [] });
+      g.x += x; g.y += y; g.n++; g.ents.push(e); g.ymax = Math.max(g.ymax, y);
+      fx.ring(x, y, 0.8, e.owner === 1 ? '240,230,190' : '255,140,120', 0.9);
+      fx.dust(x, y, 4, 0.5);
+    });
+    // A whole side turning (M9's Rust Gate) makes many groups at once:
+    // words on the largest group of each kind of change only, one chime
+    // and one bark per frame.
+    var me = live ? 1 : fogView || 1, cued = false, said = {};
+    groups.sort(function (p, q) { return q.n - p.n; });
+    groups.forEach(function (g) {
+      var x = g.x / g.n, y = g.y / g.n, mineNow = g.to === me, good = mineNow;
+      var who = pName(g.from), unnamed = /^Player \d+$/.test(who), line;
+      if (mineNow) line = unnamed ? (g.n > 1 ? g.n + ' join us!' : 'One joins us!') : who + (g.n > 1 ? ' join us!' : ' joins us!');
+      else if (g.from === me) line = 'Lost to ' + pName(g.to) + '!';
+      else if (civil(g.from)) line = 'Taken by ' + pName(g.to);
+      else line = (unnamed ? 'They' : who) + ' side with ' + pName(g.to);
+      if (!said[g.from + '>' + g.to]) fx.text(x, g.ymax + 0.9, line, good ? '#c8f0a0' : '#ff9b84', 2.6);
+      said[g.from + '>' + g.to] = 1;
+      joins.push({ from: g.from, to: g.to, n: g.n, t: b.tick, x: x, y: y, line: line });
+      if (joins.length > 10) joins.shift();
+      if (!cued && (live || (playing && speed <= 8))) cuePlay(good ? 'join' : 'taken', 0.85);
+      if (!cued && live && g.to === 1) { barkAt = 0; barkFor(g.ents.filter(function (e) { return rep.kinds[e.kind].cat === 'u'; }), civil(g.from) ? 'join' : 'turn'); }
+      cued = true;
+    });
   }
 
   // Sounds for what fx saw, louder near the middle of the view and
@@ -5127,6 +5662,7 @@
       // runner's "they will sound the horn", nor "No horn sounds".
       if (/\bA horn\b|\bwar horns?\b/.test(fresh)) cuePlay('hornCall', 1);
       else cuePlay('storyMsg', 0.7);
+      if (/\braiders? (at|on|near) our\b/i.test(fresh)) raidAlert();
     }
     cue.log = log.length;
     var objs = Array.isArray(L.objectives) ? L.objectives : [], now = {};
@@ -5137,6 +5673,25 @@
     });
     cue.objs = now;
   }
+  // Sound starts off (no autoplay), so a first-time player may never
+  // know there is any (Bill 4): once, 4 s into the first live match,
+  // while the choice has never been made, a toast says how to turn it
+  // on. Remembered in localStorage rts.soundHint.
+  var soundHinted = false;
+  function soundHint() {
+    if (soundHinted || !live || titleOpen || introOpen || livePaused || !rep || rep.end) return;
+    if (headTick - rep.frames[0].tick < 4 * (rep.meta.tps || 20)) return;
+    soundHinted = true;
+    try {
+      if (localStorage.getItem('rts.sound') !== null || localStorage.getItem('rts.soundHint')) return;
+      localStorage.setItem('rts.soundHint', '1');
+    } catch (e) { return; }
+    if (Sfx.isOn()) return;
+    toast('This game has sound: press M, or the speaker button at the top, to turn it on.', 'info');
+    var t = toastList[toastList.length - 1];
+    if (t) t.until = Date.now() + 9000;
+  }
+  var sndCap = {}, SND_GAP = { gather: 1.5, deliver: 2 };
   function playFxSounds() {
     var ev = fx.events;
     if (!ev.length) return;
@@ -5150,12 +5705,19 @@
       });
     }
     if (Sfx.isOn() && (live || playing) && speed <= 8) {
+      var nowS = performance.now() / 1000;
       ev.forEach(function (e) {
+        // Gather and drop-off ticks, the most frequent sounds (Bill 4-7:
+        // 100-200 a minute with 12 workers), share a rate cap: about
+        // 40 gathers and 30 drop-offs a minute at most, on screen only.
+        var cap = /^gather/.test(e.type) ? 'gather' : e.type === 'deliver' ? 'deliver' : '';
+        if (cap && nowS - (sndCap[cap] || 0) < SND_GAP[cap]) return;
         var p = proj.toScreen(e.x, e.y, 0);
         var mx = canvas.width * 0.15, my = canvas.height * 0.15;
         if (p.x < -mx || p.y < -my || p.x > canvas.width + mx || p.y > canvas.height + my) return;
         var pan = (p.x / canvas.width) * 2 - 1;
         var gain = 0.35 + 0.65 * Math.min(1, (cam.zoom - 1) / 2 + 0.35);
+        if (cap) sndCap[cap] = nowS;
         Sfx.play(e.type, gain, pan * 0.7);
       });
     }
@@ -5725,6 +6287,9 @@
     var curMap = L ? (L.map || '') : '';
     var daily = null;
     try { daily = canStart && typeof L.dailyMap === 'function' ? L.dailyMap() : null; } catch (e) { daily = null; }
+    var chal = canStart ? todayChallenge() : null;
+    if (chal && !chal.mod) chal.mod = modOf(chal.spec);
+    if (chal && !chal.mod) chal = null;
     // Opponent skill (Dale's RTS_LOCAL.ai: 1 easy, 2 normal, 3 hard).
     var hasAi = !!(L && L.ai !== undefined && canStart);
     var hasPlayers = !!(L && L.players !== undefined && canStart);
@@ -5743,21 +6308,31 @@
         (hasPlayers ? '<select id="title-players" title="Players"><option value="2">1 rival</option>' +
           '<option value="3">3-way free-for-all</option><option value="4">4-way free-for-all</option></select>' : '') +
         '</div>' : '') +
+      (daily || chal ? '<div class="row daily-row">' : '') +
       (daily ? '<button id="title-daily" class="big daily">Today\'s map' +
         (placeName(daily.spec) ? ':<span class="td-place">' + esc(placeName(daily.spec).name) + '</span>' : '') +
-        '<small>A new basin each day, the same for everyone' +
-        (daily.date ? ' <span class="nowrap">&middot; ' + esc(String(daily.date)) + '</span>' : '') + '</small></button>' : '') +
+        '<small>' + (chal ? 'The same for everyone' : 'A new basin each day, the same for everyone') +
+        (daily.date ? (chal ? '<span class="td-date">' : ' <span class="nowrap">&middot; ') + esc(String(daily.date)) + '</span>' : '') + '</small></button>' : '') +
+      (chal ? '<button id="title-challenge" class="big"><img class="ch-icon" alt="" src="' + modIcon(chal.mod.id) + '"><span class="ch-kick">Daily challenge</span>' + esc(chal.mod.name) + '<small>' + esc(chal.mod.text) + '</small>' +
+        '<small class="ch-rec">' + chTitleLine(chal) + '</small></button>' : '') +
+      (daily || chal ? '</div>' : '') +
       (tuts.length ? '<div class="row"><button id="title-tutorial" class="big">Tutorial<small id="title-tut-blurb"></small></button>' +
         '<select id="title-mission" title="Lesson">' + tuts.map(function (m, i) {
           return '<option value="' + i + '">' + (m.done ? '✓ ' : '') + esc(m.title || m.id) + '</option>';
         }).join('') + '</select></div>' : '') +
       (camp.length ? '<div class="row"><button id="title-campaign" class="big">Campaign<small id="title-camp-blurb"></small></button>' +
         '<select id="title-cmission" title="Mission">' + camp.map(function (m, i) {
-          return '<option value="' + i + '">' + (m.done ? '✓ ' : '') + esc(m.title || m.id) + '</option>';
+          // Grouped by story (value stays the index into camp).
+          var a = arcOfMission(m.id), pa = i ? arcOfMission(camp[i - 1].id) : -1, o = '';
+          if (a !== pa && ARCS[a]) o += (i && ARCS[pa] ? '</optgroup>' : '') + '<optgroup label="The ' + esc(ARCS[a].name) + '">';
+          o += '<option value="' + i + '">' + (m.done ? '✓ ' : '') + esc(m.title || m.id) + '</option>';
+          return o + (i === camp.length - 1 && ARCS[a] ? '</optgroup>' : '');
         }).join('') + '</select></div>' : '') +
-      (camp.length && campaignDone() ?
-        '<button id="title-camp-done" class="camp-plaque" title="The end of the story, again">' +
-        '<img alt="" src="' + medalIcon('campaign') + '"><span>Campaign complete<small>The Long Well runs again</small></span></button>' : '') +
+      (camp.length && (arcDone(1) || arcDone(2)) ? '<div class="plaques">' + [1, 2].filter(function (a) { return arcDone(a); }).map(function (a) {
+        return '<button id="title-camp' + (a === 1 ? '' : a) + '-done" class="camp-plaque" title="The end of the story, again">' +
+          '<img alt="" src="' + medalIcon(a === 1 ? 'campaign' : 'campaign2') + '"><span>The ' + esc(ARCS[a].name) + ' complete<small>' +
+          esc(ARCS[a].head) + '</small></span></button>';
+      }).join('') + '</div>' : '') +
       (hasAi ? '<div class="row ai-pick" role="radiogroup" aria-label="Opponent"><span>Opponent</span>' +
         [[1, 'Easy'], [2, 'Normal'], [3, 'Hard']].map(function (a) {
           return '<button class="seg" role="radio" data-ai="' + a[0] + '">' + a[1] + '</button>';
@@ -5790,6 +6365,11 @@
       if (curMap === daily.spec && (!hasAi || aiPick === aiNow)) { leaveTitle(true); return; }
       leaveTitle();
       if (L.startMatch(Object.assign({ kind: 'daily' }, aiOpt())) === false) leaveTitle(true);
+    };
+    if ($('title-challenge')) $('title-challenge').onclick = function () {
+      if (curMap === chal.spec && (!hasAi || aiPick === aiNow)) { leaveTitle(true); return; }
+      leaveTitle();
+      if (L.startMatch(Object.assign({ kind: 'challenge' }, aiOpt())) === false) leaveTitle(true);
     };
     $('title-skirmish').onclick = function () {
       if (canStart && hasAi && aiPick !== aiNow) {
@@ -5853,17 +6433,23 @@
     }
     $('title-sound').onclick = toggleSound;
     $('title-journal').onclick = showJournal;
-    if ($('title-camp-done')) {
-      $('title-camp-done').onclick = showCampaignEnd;
+    // Each finished story's plaque brings its ending back; an ending not
+    // yet seen opens once by itself (the later story first).
+    var unseen = 0;
+    [1, 2].forEach(function (a) {
+      var b = $('title-camp' + (a === 1 ? '' : a) + '-done');
+      if (!b) return;
+      b.onclick = function () { showCampaignEnd(a); };
       var seen = '1';
-      try { seen = localStorage.getItem('rts.campSeen'); } catch (e) { /* */ }
-      if (seen !== '1') setTimeout(function () { if (titleOpen) showCampaignEnd(); }, 700);
-    }
+      try { seen = localStorage.getItem(ARCS[a].seen); } catch (e) { /* */ }
+      if (seen !== '1') unseen = a;
+    });
+    if (unseen) setTimeout(function () { if (titleOpen) showCampaignEnd(unseen); }, 700);
     $('title-help').onclick = function () { $('title-howto').hidden = !$('title-howto').hidden; };
     firstRunHint(tuts);
     titleTips();
     if (daily) todayPreview(daily);
-    var bg = $('title-bg'), g = bg.getContext('2d'), wellOn = { well: camp.length > 0 && campaignDone() };
+    var bg = $('title-bg'), g = bg.getContext('2d'), wellOn = { well: camp.length > 0 && arcDone(1) };
     (function frame(now) {
       if (!titleOpen) return;
       var r = bg.getBoundingClientRect(), d = window.devicePixelRatio || 1;
@@ -6090,37 +6676,62 @@
     })(performance.now());
   }
   // ---------------------------------------------------- campaign done
-  // Every campaign mission won: the title gets a plaque, and the end of
-  // the story is shown once (the plaque, or the last mission's end
-  // card, brings it back): the first rain at the Long Well, drawn by
-  // Art.drawRainScene, and the missions won. From rts.done (Dale's
-  // RTS_LOCAL.tutorials()); seen once = localStorage rts.campSeen.
+  // Every mission of a story won: the title gets that story's plaque,
+  // and its ending is shown once (the plaque, or the last mission's end
+  // card, brings it back): the first rain at the Long Well (arc 1,
+  // Art.drawRainScene) or the sluice gates shut in late light (arc 2,
+  // Art.drawSluiceScene), and the missions won with what came of each.
+  // Seen once: localStorage rts.campSeen, rts.camp2Seen.
   function campaignList() {
     var L = window.RTS_LOCAL, all = [];
     try { all = L && typeof L.tutorials === 'function' ? (L.tutorials() || []) : []; } catch (e) { all = []; }
     return all.filter(function (m) { return /^campaign/.test(m.id); });
   }
-  // The first story arc, the Long Well (missions 1-5): its ending lists them.
-  function longWellList() {
-    return campaignList().filter(function (m) { var n = +String(m.id).split('_')[1]; return n >= 1 && n <= 5; });
+  // The story arcs (Dale's MISSIONS arc numbers; tutorials() does not
+  // carry them, so by mission number). Each ending has its own scene,
+  // words, and a line for what came of each mission (from the maps'
+  // winning lines).
+  var ARCS = {
+    1: { name: 'Long Well', from: 1, to: 5, scene: 'drawRainScene', seen: 'rts.campSeen',
+         head: 'The Long Well runs again',
+         story: 'The first rain came a month later. The Green Hollow keeps its springs, the Salt Road is open, ' +
+           'the Three Springs run clear, and Lantern Rock lights its lamps for every caravan. Nobody in the basin goes thirsty this year.',
+         came: ['The Green Hollow keeps its springs', 'The Salt Road is open', 'The Three Springs run clear',
+                'Lantern Rock lights its lamps', 'The Long Well runs again'] },
+    2: { name: 'Wet Season', from: 6, to: 10, scene: 'drawSluiceScene', seen: 'rts.camp2Seen',
+         head: 'The Channel keeps to its bed',
+         story: 'The gates are shut and the Iron Ferry\'s hall is ash. The water goes where the basin needs it: ' +
+           'to the Long Well, the Green Hollow and the fields. The Wet Season is over.',
+         came: ['The weir holds the flood off our fields', 'The field folk sleep dry on the Ridge',
+                'The rafts burned to the waterline', 'The Market Stones are a market again', 'The sluice gates are ours'] }
+  };
+  function arcOfMission(id) {
+    var n = +String(id || '').split('_')[1];
+    for (var a in ARCS) if (n >= ARCS[a].from && n <= ARCS[a].to) return +a;
+    return 0;
   }
-  function campaignDone() {
+  function arcList(a) {
+    return campaignList().filter(function (m) { return arcOfMission(m.id) === a; });
+  }
+  function arcDone(a) {
     var L = window.RTS_LOCAL;
-    if (L && typeof L.campaignDone === 'function') { try { return !!L.campaignDone(); } catch (e) { return false; } }
-    var c = campaignList();
+    if (L && typeof L.arcDone === 'function') { try { return !!L.arcDone(a); } catch (e) { return false; } }
+    if (a === 1 && L && typeof L.campaignDone === 'function') { try { return !!L.campaignDone(); } catch (e) { return false; } }
+    var c = arcList(a);
     return c.length > 0 && c.every(function (m) { return m.done; });
   }
-  function showCampaignEnd() {
+  function showCampaignEnd(arc) {
     if ($('camp-end')) return;
-    var camp = longWellList(), open = true;
-    try { localStorage.setItem('rts.campSeen', '1'); } catch (e) { /* */ }
-    var p = el('div', { id: 'camp-end', role: 'dialog', 'aria-label': 'Campaign complete' },
+    arc = ARCS[arc] ? arc : 1;
+    var A = ARCS[arc], camp = arcList(arc), open = true;
+    try { localStorage.setItem(A.seen, '1'); } catch (e) { /* */ }
+    var p = el('div', { id: 'camp-end', role: 'dialog', 'aria-label': 'The ' + A.name + ' story complete', 'class': 'arc' + arc },
       '<div class="ce-inner"><canvas id="ce-bg"></canvas>' +
-      '<p class="ce-kicker">Campaign complete</p><h2>The Long Well runs again</h2>' +
-      '<p class="ce-story">The first rain came a month later. The Green Hollow keeps its springs, the Salt Road is open, ' +
-      'the Three Springs run clear, and Lantern Rock lights its lamps for every caravan. Nobody in the basin goes thirsty this year.</p>' +
-      '<ol class="ce-list">' + camp.map(function (m) {
-        return '<li><span class="ce-tick">&#10003;</span>' + esc(String(m.title || m.id).replace(/^[^:]*:\s*/, '')) + '</li>';
+      '<p class="ce-kicker">The ' + esc(A.name) + ' &middot; story complete</p><h2>' + esc(A.head) + '</h2>' +
+      '<p class="ce-story">' + esc(A.story) + '</p>' +
+      '<ol class="ce-list">' + camp.map(function (m, i) {
+        return '<li><span class="ce-tick">&#10003;</span>' + esc(String(m.title || m.id).replace(/^[^:]*:\s*/, '')) +
+          (A.came[i] ? '<small>' + esc(A.came[i]) + '</small>' : '') + '</li>';
       }).join('') + '</ol>' +
       '<p class="ce-thanks">Thank you for playing. The basin is still out there: try a random map, or today\'s.</p>' +
       '<div class="ce-btns"><button id="ce-close" class="primary">Close</button></div></div>');
@@ -6139,7 +6750,7 @@
         bg.width = Math.max(1, Math.round(r.width * d));
         bg.height = Math.max(1, Math.round(r.height * d));
       }
-      Art.drawRainScene(g, bg.width, bg.height, (now - t0) / 1000 + 3);
+      Art[A.scene](g, bg.width, bg.height, (now - t0) / 1000 + 3);
       if (!reduceMotion) requestAnimationFrame(frame);
     })(performance.now());
   }
@@ -6270,6 +6881,13 @@
       return rollLoad().length;
     },
     cues: function () { return cue.heard.slice(); },
+    // The last rank-up called out live: { id, rank, t, x, y } (tests).
+    rankUp: function () { return rankSeen.last || null; },
+    joins: function () { return joins.slice(); },
+    // The last alert's place ({ x, y, raid, n } or null; tests).
+    alert: function () { return lastAlert; },
+    civil: function (p) { return civil(p); },
+    rescue: function () { var R = rep ? rescueTally() : newRescue(); return { joined: R.joined.size, taken: R.taken.size }; },
     fords: function () { return fordsState(); },
     coach: function () { return { selected: coach.selected, commanded: coach.commanded }; },
     bark: function () { return bark ? { id: bark.id, text: bark.text } : null; },
@@ -6287,6 +6905,21 @@
       return earnMedals(p || 1);
     },
     perf: function () { return perf.ms.slice(); },
+    // The end card's moments (test hook), each with what its picture
+    // holds: things in sight within 6 tiles of the middle, the frame
+    // drawn, and how far its tick is from the moment.
+    highlights: function () {
+      if (!rep) return [];
+      return highlights().map(function (m) {
+        var f = rep.frames[R.frameAt(rep, m.t)], near = 0, seen = 0, S = sub();
+        f.ents.forEach(function (e) {
+          if (rep.kinds[e.kind].cat === 'n' || Math.hypot(e.x / S - m.x, e.y / S - m.y) > 6) return;
+          near++;
+          if (canSee(f, fogView, e)) seen++;
+        });
+        return { label: m.label, t: m.t, x: +m.x.toFixed(1), y: +m.y.toFixed(1), frameT: f.tick, near: near, seen: seen, fog: fogView, reveal: !!m.reveal };
+      });
+    },
     laps: function () {
       if (!prof) return null;
       var o = { frames: prof.frames };

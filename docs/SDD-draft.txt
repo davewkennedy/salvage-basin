@@ -26,6 +26,8 @@ Rev   Date        Author  Description
 0.4   2026-12-11  Dale    Scenario lines for missions 4-6 (12): night,
                           convoy, leash for "ai none", ford and tide,
                           "when gathered", convert, flood, drain.
+0.5   2026-12-11  Dale    AI personalities for easy and hard (11):
+                          rusher, boomer, turtle; "pstyle" header line.
 
 
 APPROVAL (unsigned)
@@ -534,7 +536,7 @@ HP are removed at the end of the tick (SRS-CBT-003). Idle combat units
 look for the nearest visible enemy within sight every 8 ticks.
 
 
-11. BASIC AI  (SRS-AI-001..004, 007)
+11. BASIC AI  (SRS-AI-001..004, 007, 008)
 ------------------------------------------------------------------------------
 The AI (BasicAi, src/ai.cpp, part of the library but outside World)
 reads a const World and returns Commands; the caller submits them. It
@@ -583,6 +585,44 @@ The level is part of the match setup: rts_live --ai N writes "mode=live
 ai=N" in the replay meta line and verify reads it back; rts_headless
 --ai A,B; the wasm build takes rts_set_ai(N) before rts_start_map.
 tools/ai_levels.sh plays every pair over seeds, maps and swapped sides.
+
+Personalities (SRS-AI-008; AiConfig.style, AI_STYLE_*). Easy and hard
+each come in three; normal has none (the constructor drops a style it
+is given, so normal stays byte for byte). A style only moves the plan
+knobs (BasicAi members trainerAt_, trainer2At_, trainersMax_,
+depotsMax_, defendUntil_, outnumberBy_, needCap_, wallsMax_, raidSize_,
+raidFrom_, stream_), whose defaults are the plain levels above:
+  rusher "Raiders"       easy 6 / hard 12 workers, a trainer at 4 / 5
+                         (hard: a second at 10), first attack at 4:00 /
+                         3:00; after it, every group of half the size
+                         goes. Every group is a raid (below).
+  boomer "Builders"      easy 8 / hard 26 workers (hard: four drop-offs,
+                         three trainers); no attack before 8:00 / 9:00,
+                         then one big army (hard: groups up to 20,
+                         defends home until 20:00).
+  turtle "Wall-keepers"  lean-tos in a line 7 tiles from home toward the
+                         map centre, 3 tiles apart (easy 2, hard 6);
+                         hard defends home all match with the home
+                         guard only (soldiers within 20 tiles); riders
+                         (the fastest trainable kind) raid in twos /
+                         threes from 8:00 / 4:00; the main army goes at
+                         10:00 / 12:00.
+Raids: a raid group walks to the nearest drop-off it has seen, where
+the enemy's workers are. Hard raiders that are idle, on the way, or
+hitting a building take the nearest enemy unit in view within 7 tiles,
+a soldier counting as twice as far as a worker (raidGroup_ holds the
+ids). Easy raiders just go and fight what they meet.
+Picking (resolveAiStyle): normal is plain; else a forced style (rts_live
+--style, rts_headless --style, wasm rts_set_styles, a link's &aistyle=)
+wins; else the map's "player <id> style <name>" (map.cpp; World::
+aiStyleName, not hashed); else a map with a scenario (every mission and
+tutorial) is plain, and a skirmish or random map takes pickAiStyle(seed,
+player): splitmix64 of the two, so the pick never follows the AI's own
+random stream. A forced style rides in the replay meta line ("mode=live
+ai=3 style=turtle"); the seed's pick needs nothing, since verify makes
+it again from the seed. The header (replay file and @H) names each
+personality: "pstyle <p> <id> <name>|<text>" (tools/live_match.cpp
+aiStyleLines), which local-engine.js turns into RTS_LOCAL.aiStyle.
 
 
 12. SCENARIOS AND TRIGGERS  (SRS-TRG-001..010, TUT, CMP-001..004)
@@ -740,6 +780,9 @@ Bill's playtest 4 (2026-12-11):
   World::step); orders and other sides are unchanged. Constant, not
   hashed. Header line "pcivil <p>" (replay and @H);
   RTS_LOCAL.civilSides. Mission 7's field folk.
+- "player <id> style <plain|rusher|boomer|turtle>" (map, id 2+): the AI
+  personality for that slot (section 11). Missions are plain without
+  it. Constant, not hashed.
 Mission 9 added (2026-12-11): "when held <p> <x0> <y0> <x1> <y1>":
 who holds the tiles is the one player (1+) with a soldier there while
 no other player has any unit there; 0 is nobody (empty, contested, or

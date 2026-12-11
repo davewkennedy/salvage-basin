@@ -9,6 +9,7 @@
 //                           (one skill for every AI, or one each for
 //                           players 2, 3, ...: free-for-all)
 //            [--flags a,b]  match flags for the scenario ("when flag")
+//            [--style S[,S...]]  AI personality: plain|rusher|boomer|turtle|auto
 //   rts_live --verify F     re-run a saved live replay from its commands
 //                           and check the final hash (determinism).
 //                           F may be a full replay or commands-only.
@@ -130,6 +131,7 @@ int main(int argc, char** argv) {
             else s.aiLevel = std::atoi(v.c_str());
         }
         else if (!std::strcmp(argv[i], "--flags")) s.flags = next();
+        else if (!std::strcmp(argv[i], "--style")) s.styles = next();
         else if (!std::strcmp(argv[i], "--data")) s.dataPath = next();
         else if (!std::strcmp(argv[i], "--seed")) s.seed = std::strtoull(next(), nullptr, 10);
         else if (!std::strcmp(argv[i], "--names")) s.namesPath = next();

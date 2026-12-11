@@ -23,6 +23,10 @@ struct MapPlayer {
     // "player <id> civil": a side of townsfolk. Player 1's idle units
     // do not pick its units as targets (mission 7's field folk).
     bool civil = false;
+    // "player <id> style <plain|rusher|boomer|turtle>": the computer
+    // player's personality on this map (SRS-AI-008); '' = the default
+    // (plain on a mission). Easy and hard only. Not hashed.
+    std::string style;
 };
 
 struct MapEntity {

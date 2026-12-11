@@ -9,6 +9,10 @@
 # adds each level against itself). A same-level pair counts the first
 # seat's wins as "a" and the second's as "b". The last column is the
 # mean length in minutes of the decided matches.
+# A level may name a personality (SRS-AI-008): "3/rusher 2" plays a
+# hard rusher against normal; "1/turtle 1/boomer" easy against easy. A
+# bare level plays what the game would: the seed's pick for easy and
+# hard on these skirmish maps ("plain" forces the old level).
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
 B="${BUILD_DIR:-build}"
@@ -16,10 +20,12 @@ seeds="${1:-12}"
 minutes="${2:-45}"
 jobs=$(nproc 2>/dev/null || echo 4)
 run_one() {  # a b map seed swapped
-    local flag="" lv="$1,$2"
+    local flag="" lv="${1%%/*},${2%%/*}" sa="auto" sb="auto"
+    case "$1" in */*) sa="${1#*/}";; esac
+    case "$2" in */*) sb="${2#*/}";; esac
     if [ "$5" = 1 ]; then flag="--swap-sides"; fi
     local end
-    end=$("$B/rts_headless" --seed "$4" --minutes "$minutes" --map "$3" --ai "$lv" $flag | tail -1)
+    end=$("$B/rts_headless" --seed "$4" --minutes "$minutes" --map "$3" --ai "$lv" --style "$sa,$sb" $flag | tail -1)
     w=$(echo "$end" | grep -o 'winner=-\?[0-9]*' | cut -d= -f2)
     t=$(echo "$end" | grep -o 'final_tick=[0-9]*' | cut -d= -f2)
     echo "$1 $2 $3 $4 $5 $w $t"

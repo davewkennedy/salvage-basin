@@ -69,7 +69,8 @@ button, select {
 }
 button:hover { background: var(--grain), linear-gradient(#6e5b49, #4a3c31); color: #fff6e6; }
 button:active { box-shadow: inset 0 2px 4px rgba(0,0,0,.5); transform: translateY(1px); }
-button:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+button:focus-visible, select:focus-visible, a:focus-visible, summary:focus-visible,
+[tabindex]:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 button:disabled { opacity: .5; cursor: default; }
 button.on { background: linear-gradient(#e8b46a, #c98a3e); color: #231a12; border-color: #6b4a1e; }
 button.tool.icon { padding: 3px 7px; line-height: 0; }
@@ -148,6 +149,7 @@ main { flex: 1; display: flex; min-height: 0; }
 #stuck-text { margin-bottom: 10px; }
 #stuck-text b { color: #ff8a6a; font-size: 17px; }
 .popfull { color: #ff8a6a; }
+.poplost { color: #d8c8a8; font-style: italic; }
 #goal.fade { opacity: 0; }
 #zoom-box { position: absolute; right: 10px; top: 10px; display: flex; flex-direction: column; gap: 3px; z-index: 4; }
 #zoom-box button { width: 30px; height: 28px; padding: 0; font-size: 17px; line-height: 1; }
@@ -465,6 +467,8 @@ button.short { opacity: .75; }
   color: #f0d6a6; font-size: 13px; text-align: left; cursor: pointer; }
 .title-menu .camp-plaque img { width: 20px; height: 28px; }
 .title-menu .camp-plaque small { display: block; font-size: 11px; color: var(--muted); }
+.title-menu .plaques { display: flex; flex-wrap: wrap; gap: 8px; align-self: flex-start; }
+#camp-end .ce-list small { display: block; margin-left: 18px; font-size: 12px; font-style: italic; color: var(--muted); }
 #camp-end { position: fixed; inset: 0; z-index: 110; display: flex; align-items: center; justify-content: center;
   background: radial-gradient(ellipse at center, rgba(20,16,18,.5), rgba(8,7,8,.85)); animation: ec-in .5s ease-out; }
 #camp-end .ce-inner { position: relative; width: min(560px, 92vw); max-height: calc(100vh - 24px); overflow: auto; padding: 0 26px 16px;
@@ -803,3 +807,55 @@ canvas.orbiting { cursor: move; }
 #ford-chip span { display: block; font-weight: normal; font-size: 12px; color: #b9d3e3; }
 #ford-chip[hidden], #ford-chip span[hidden] { display: none; }
 body.photo #ford-chip, #stage:has(#endcard) #ford-chip { visibility: hidden !important; }
+/* Daily challenge: a card beside today's map (the twist's badge, name,
+   rules, today's best and the streak), a chip on the map during the
+   match, and its lines on the end card and in the journal. */
+.title-menu .row.daily-row > .big { flex: 1 1 0; min-width: 0; font-size: 16px; }
+.daily-row #title-postcard { top: 50%; bottom: auto; height: 66px; transform: translateY(-50%) rotate(2.5deg); }
+.daily-row #title-daily:hover #title-postcard { transform: translateY(-50%) rotate(0deg) scale(2.2); }
+#title-challenge .ch-kick { display: block; font-size: 11px; letter-spacing: .14em; color: var(--muted); font-weight: 600; }
+#title-challenge { border-left: 4px solid #d98a3a; position: relative; padding-left: 56px; }
+#title-challenge .ch-icon { position: absolute; left: 10px; top: 10px; width: 38px; height: 38px;
+  filter: drop-shadow(0 2px 3px rgba(0,0,0,.5)); }
+#title-challenge .td-place { display: block; color: #ffd9a0; }
+#title-challenge .ch-rec { margin-top: 3px; color: #e8c48a; }
+#title-challenge .ch-rec span { display: block; }
+#title-challenge .ch-streak { color: #ffd36a; font-weight: 600; }
+#mod-chip { position: absolute; left: 12px; top: 12px; z-index: 6; pointer-events: auto; display: flex; align-items: center;
+  gap: 7px; padding: 4px 10px 4px 4px; border-radius: 20px; border: 1px solid #120d09;
+  background: linear-gradient(rgba(58,46,36,.9), rgba(28,21,16,.92)); box-shadow: 0 3px 10px rgba(0,0,0,.45);
+  font: 600 12px Bahnschrift, "Segoe UI", sans-serif; letter-spacing: .04em; color: var(--ink); }
+#mod-chip img { width: 24px; height: 24px; }
+#mod-chip span { display: flex; flex-direction: column; line-height: 1.15; }
+#mod-chip small { font-weight: 400; font-size: 10px; color: var(--muted); letter-spacing: .06em; text-transform: uppercase; }
+body.photo #mod-chip, #stage:has(#endcard) #mod-chip { visibility: hidden !important; }
+#endcard .ec-mod { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 6px 0 2px; color: var(--muted); }
+#endcard .ec-mod img { width: 26px; height: 26px; }
+#endcard .ec-mod b { color: #ffd9a0; }
+#endcard .ec-ch { margin: 2px 0 2px; letter-spacing: .02em; color: var(--ink); }
+#endcard .ec-ch.won b { color: #9fd67a; }
+#endcard .ec-ch.lost b { color: #e8846e; }
+#journal .jr-ch { background: rgba(217,138,58,.35); }
+#journal .jr-mod { font-style: normal; font-size: 10px; color: #6b5640; }
+#journal .jr-chs { background: rgba(217,138,58,.18) !important; }
+/* Bill 4-3: on a big screen the title was cramped (the heading on two
+   lines, "Random map" wrapping): the wider block and the one-line
+   heading at every height. */
+@media (min-height: 821px) {
+  .title-inner { max-width: 680px; }
+  #title h1 { white-space: nowrap; font-size: clamp(34px, min(6.4vh, 5vw), 64px); }
+}
+#title-daily .td-date { display: block; }
+/* Journal: the last two weeks of daily challenges. */
+#journal .jr-cal { margin: 0 0 10px; }
+#journal .jr-cal > span { display: block; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: #6b5640; margin-bottom: 3px; }
+#journal .jr-cal > div { display: flex; gap: 3px; }
+#journal .jr-day { flex: 1; display: flex; flex-direction: column; align-items: center; padding: 2px 0 3px; border-radius: 3px;
+  border: 1px solid rgba(90,64,40,.2); background: rgba(255,250,238,.3); font-size: 10px; color: #6b5640; position: relative; }
+#journal .jr-day img, #journal .jr-day i { width: 20px; height: 20px; margin: 1px 0; display: block; }
+#journal .jr-day.none img, #journal .jr-day.none i { opacity: .25; }
+#journal .jr-day.tried { background: rgba(217,138,58,.12); }
+#journal .jr-day.won { background: rgba(143,191,106,.35); border-color: rgba(70,120,50,.5); }
+#journal .jr-day.won::after { content: '\2713'; position: absolute; right: 2px; top: 0; color: #2f6a1e; font-weight: 700; }
+#journal .jr-day.today { outline: 2px solid #d98a3a; outline-offset: -1px; }
+#journal .jr-day b { color: #2a1d12; font-size: 11px; }

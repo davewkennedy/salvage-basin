@@ -281,6 +281,11 @@ public:
     // "player <id> civil": player 1's idle units leave its units alone.
     // A map rule, constant, so not hashed.
     bool civil(int p) const { return p > 0 && p < int(civil_.size()) && civil_[size_t(p)]; }
+    // "player <id> style <name>": the map's AI personality for a slot
+    // ('' = none set). Read by resolveAiStyle (rts/ai.h). Not hashed.
+    std::string aiStyleName(int p) const {
+        return p > 0 && p < int(pstyles_.size()) ? pstyles_[size_t(p)] : std::string();
+    }
     // Units and buildings of a kind a player has lost.
     int32_t lost(int p, int kind) const;
 
@@ -392,6 +397,7 @@ private:
     std::vector<uint8_t> civil_;             // [player] MapPlayer::civil
     std::vector<int> ai_;                    // [player] MapPlayer::ai
     std::vector<std::string> pnames_;         // [player] MapPlayer::name
+    std::vector<std::string> pstyles_;        // [player] MapPlayer::style
 
     // Weather (hashed when on, so maps without it hash as before).
     bool stormsOn_ = false, refill_ = false, squalls_ = false;

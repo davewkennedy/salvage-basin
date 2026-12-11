@@ -852,6 +852,12 @@ PASS 16b: mission 6 fords (Hank's priority, Dale's hook shape)
 - Map key: each side's swatch and name are one unbreakable piece, so
   three named sides (M5) sit on one line instead of wrapping
   "Player 1 (you)" over three columns.
+- Rank-up callouts: a unit of yours reaching 2, 5 or 9 kills (the
+  chevron ranks) gets gold words rising off it ("Breaker: Veteran!")
+  and a short brass call (rankUp, a cue). Live only; kills caught up
+  after a jump or a reset (more than 6 at once) are not called out.
+  Not yet seen firing in a scripted test (the M4 plan's units had 1
+  kill each in the first minute); the logic reads kills.log.
 
 PASS 16c: mission 6 on Dale's engine (e43eb81 merged), arc end
 - M6 live (fast clock, seed 1): RTS_LOCAL.fords has the North and
@@ -868,3 +874,173 @@ PASS 16c: mission 6 on Dale's engine (e43eb81 merged), arc end
   nextMission, campaign_6); a later arc's end says "This story is
   complete.". The campaign-complete panel lists the Long Well's five
   missions only (longWellList).
+
+PASS 17 (fresh session, 2026-12-11; rank-ups, mission 7, fords)
+Merged next 61028e4, then Dale's mission 7 (9ba56bd); native and wasm
+rebuilt.
+- Rank-up callouts checked in a real run: Dale's M4 plan (h1, seed 1)
+  at normal speed, the camera on the unit when RtsViewer.rankUp()
+  first answers. "Outrider: Blooded!" rose at 1:20 (unit 14, 2 kills).
+  Fixes from the check: the words rose from the fallen unit, now from
+  the killer (the kill log keeps kx, ky); they last 2.6 s and rise
+  slower; and the old "more than 6 new kills at once" guard let a
+  fast-clock burst through and dropped real ones, so now a kill more
+  than 4 s of game time behind the play head is not called out (a
+  hidden tab catching up). Scratch: boom/rk.js, rk.sh (FAST=0).
+- Mission 7 civilians (Hank's ask): a side whose name has the word
+  folk, families or villagers (M7's "Field folk"), or one in
+  RTS_LOCAL.civilSides ({ 3: 1 }, a hook for later), is civil: an
+  undyed cream (#e4dcc8) in both colour sets, units, minimap, map key
+  and side panel; the hover ring is cream, not red; a right-click on
+  one walks there (cream order marker, a move bark) instead of an
+  attack. Applied when the names arrive (namesCheck now calls
+  applyTeamColours). Hook: RtsViewer.civil(p).
+- Changing sides (Dale's "do convert"): each unit that changes owner
+  in sight gets a soft ring and dust; per group (6 tiles) one line
+  rises from under the group, "Field folk join us!" (pale green) or
+  "Taken by Iron Ferry" (coral), with a chime (join, a rising
+  three-note triangle) or a falling pair (taken); live, one of them
+  says a thank-you bark ("Take us home!"). Replays too (sound at
+  speed 8 or less). Hook: RtsViewer.joins(). Checked live in M7 seed
+  1: riders sent to the Reed Field knoll, 4 folk joined at 0:23.
+- Dry ford at play zoom (1.47): the sand bar read grey, close to rock
+  and fog. Warmer now: less darkening and blue film, tan ripple
+  ridges, the blue puddles kept. Clearly sand against the river.
+- Note for Dale (engine): soldiers may auto-attack field folk in range
+  if the engine treats every other side as an enemy; worth a check.
+
+PASS 17b, Bill's round 4 first batch (viewer items)
+- Raid warning (LOW-MED): a new story line with "raider(s) at/on/near
+  our" (M5's "Ash Wind raiders at our Cistern Hall!") calls
+  raidAlert(): the fighters you can see within 14 tiles of one of
+  your buildings (nearest building first), else your hall, become the
+  last alert; the minimap pings there and an alert toast ("Raiders at
+  your camp: 3 in sight", or "Raiders at your Cistern Hall") follows
+  on a click or J, like "under attack". No new hook needed. Space
+  stays pause (the paused plate and How to play say so); J is the
+  jump key. Hook: RtsViewer.alert(). Checked on M5 with an injected
+  story line: toast, ping, the click glides to the hall.
+- Side panel: a side seen once that has no units or buildings left
+  says "defeated" (and drops "hidden by fog"), even if the sim has not
+  flagged it. More units than room (room buildings lost) shows a
+  quiet italic "(room lost)" with a tip, not the red "full" nag.
+- Sound hint: once, 4 s into the first live match, while sound has
+  never been chosen (no rts.sound), a 9 s toast: "This game has
+  sound: press M, or the speaker button at the top, to turn it on."
+  Remembered in rts.soundHint.
+- Keyboard-only: while a dialog is open (any [role=dialog]: the title,
+  a mission intro, the end card, the journal, the roll, the campaign
+  end), Tab and Shift+Tab go round its own controls (trapTab, capture
+  phase; the topmost open dialog wins) instead of wandering to the bar
+  and panels behind it. Links and the How to play summary now get the
+  same amber focus ring as buttons (they had the browser's thin one).
+  Walked with Tab on the title (14 stops, skirmish to Sound) and the
+  M5 intro (Begin and Back to title, wrapping). Scratch: boom/kb2.json
+  (shot.js "tab" steps print each focused element).
+- Rescue end card (M7): rows Folk brought over, With you at the end,
+  Taken by raiders, Raiders felled, Fighters lost (not counting
+  rescued folk who died), instead of gathered/trained/raised zeros.
+  The tally (civilians changing to player 1, or to another side) is
+  kept in the live ledger frame by frame (so a fast clock misses
+  nothing), or by one pass over a replay's frames. Hook:
+  RtsViewer.rescue(). Checked: a fast M7 run with riders and foot sent
+  by testScript, failed at 7:46, card said 8 / 8 / 0 / 3 / 3.
+- A civil side with nothing left says "none left out there", not
+  "defeated". The army-at-its-largest highlight is skipped when the
+  peak is in the first 10 s (a fixed band is largest at 0:00). The top
+  status line is refreshed when the end card opens (it said "Mission
+  over - No winner" under a "Mission failed" card in M7).
+- Seen, not mine: conceding in a mission leaves you "defeated" while
+  the mission runs on ("The others fight on"); worth a mission-failed
+  end instead (Dale/Hank).
+
+PASS 17c: Dale's M8 and M9 (next ae0ab6b merged)
+- arcEnd is always defined now: the card reads RTS_LOCAL.arcEnd only
+  (the "no next mission" fallback is gone). RTS_LOCAL.moreToCome
+  (M9: "More of the Wet Season is coming.") shows under the result on
+  a won card, where a Next button would be.
+- civil(p) asks the engine first: live RTS_LOCAL.civilSides ([3] in
+  M7, [] elsewhere), replays "pcivil <p>" header lines (new in
+  replay-parse.js as r.pcivil, test in test_parse.js); the folk-name
+  rule is only for older replays with no pcivil lines.
+- Side changes that are not civilians (M9's Rust Gate at 9:00): "Rust
+  Gate side with Iron Ferry" (coral) or "Rust Gate join us!" (green),
+  "Lost to <side>!" when yours go. A whole side turning makes many
+  groups: words on the largest group of each change only, one chime
+  and one bark per frame; a clan joining you barks "We march with you
+  now." (turn set), folk keep the thank-you set. Checked on a headless
+  M9 replay (seed 1, AI player 1): 13 units 3 -> 2 at 10810.
+
+PASS 17d: arc cards for M5, M9, M10 (next 5412db1 merged)
+- End card: a won arc finale says "The <arcName> story is complete."
+  (Dale's RTS_LOCAL.arcName), with "The end of the story" first when
+  arcDone(n) for that arc; "Begin the next story" only when there is a
+  next mission (M5 yes, M10 no). Checked with a faked win on each
+  (rep.end and missionEnd set by hand, all ten missions in rts.done):
+  M5 "The Long Well story is complete." + end / next / replay; M9
+  Next mission (M10 exists now, so moreToCome is ''); M10 "The Wet
+  Season story is complete." + end / replay, no next.
+- Story endings by arc (ARCS in viewer.js: name, missions by number,
+  since tutorials() has no arc field; scene, words, and a line for
+  what came of each mission from the maps' winning lines).
+  showCampaignEnd(arc). Arc 2: "The Channel keeps to its bed", drawn
+  by Art.drawSluiceScene (new: late light, still water holding the
+  sun, three shut sluice gates with winch wheels, swaying reeds,
+  swifts). Arc 1's list now has its lines too.
+- Title: one plaque per finished story (the Wet Season's in steel
+  with a river-blue ribbon), side by side; an ending not yet seen
+  opens once by itself (rts.camp2Seen). The Campaign picker groups
+  its ten missions under "The Long Well" and "The Wet Season"
+  (optgroups; values unchanged).
+
+PASS 18 (fresh session, 2026-12-11 day; Daily challenge, Bill round 4)
+Merged Dale's 5b21888 (Daily challenge engine); native and wasm
+rebuilt. Commits 5c2ec74, 4db8057, 71f431c.
+- Highlight prints with empty ground (fast clock; Bill 4-12), three
+  causes: the storm was logged at the play head, which lags the sim
+  on a fast clock (now the newest frame's tick); an escort has no
+  buildings, so its storm frame sat at the map's middle (now camp,
+  else people, else no storm frame); and army/camp spots were plain
+  averages, which for a split army is empty ground between the halves
+  (now bunchMiddle: the middle of the thickest bunch within 8 tiles).
+  A moment out of your sight (rivals fighting in fog) is drawn with
+  the fog lifted (m.reveal); the match is over. Hook:
+  RtsViewer.highlights() lists moments with near / seen counts.
+  Scratch: boom/hl.js, hl.sh (fast M4), fog1.js (ffa4 replay, fog 1).
+- Daily challenge (Dale: dailyChallenge(), mapMod, kind 'challenge',
+  ?map=challenge; the spec is today's map plus :<mod>):
+  - Title: a card beside Today's map (both 16 px in one row; the
+    postcard is 66 px tall there): a code-drawn badge per twist
+    (modIcon: squalls wind and grit, calm sun on a flat horizon,
+    drought cracked mud and a struck-out drop, lean a slumped sack,
+    rich rusty plates and salt, armed hammer and sling), the twist's
+    name and rules, today's best ("Won today in 14:32 (Hard)", "Tried
+    twice today, not won yet") and the streak.
+  - Map: #mod-chip at the top left (badge, name, "Daily challenge").
+  - End card: the twist's line, "Today's challenge: won/lost" with the
+    streak, and Copy link (the full spec plus &ai, so it is the same
+    map on any day; a toast shows the link if the clipboard says no).
+  - Journal: entries keep mod and challenge (the date); challenge days
+    in localStorage rts.challenge { date: { tries, won, best, ai, mod
+    } } (400 days); a "challenge streak" box. The streak counts days
+    won up to today, or up to yesterday while today is not won.
+    Tearing out the pages clears both.
+  - placeName() takes the 5th spec part. MOD_NAMES in viewer.js is a
+    copy of the engine's names, for replays opened without RTS_LOCAL.
+  - Checked on the real engine: ?map=challenge gave
+    random:lakes:20261211:rot:drought, chip, place name, a conceded
+    loss written to the journal and rts.challenge, the card's streak.
+    Scratch: boom/ch1.sh (J=ch2.json for the play-through).
+- Bill round 4: 4-3 the title over 820 px tall is 680 px wide with a
+  one-line heading (fits at 1920x1080); 4-2 endStatus() sets the top
+  bar again after the end (the end frame comes before missionEnd);
+  4-9 night storms lean grey-blue (by lastTint.night); 4-11 Untouched
+  needs a rival that existed, no idle glow after the end; 4-5 no
+  pop-full nag after the end; 4-7 barks 6 s apart, at most 4 a
+  minute, gather orders one in three; gather/deliver ticks capped
+  (1.5 s / 2 s apart).
+- Minimap storm overlay: the same night lean (stormNight, stormRgb).
+- Journal: a two-week strip of daily challenges under the totals (the
+  day, its twist's badge, green with a tick when won, amber when only
+  tried, faded when not played, today ringed); hover for the twist and
+  the result. Shown once any challenge day is stored.
