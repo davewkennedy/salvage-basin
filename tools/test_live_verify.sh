@@ -150,6 +150,17 @@ grep -q '^end .* conceded=1$' "$c7" || { echo "compact concede end: $(grep '^end
 cmp -s "$out7" "$x7" || { echo "conceded compact round trip differs"; fail=1; }
 rm -f "$s9"
 
+# 10. rts_headless replays say a concede too (Boomhauer, round 6): a hard
+# AI against a normal one with mop-up on seed 1 of the skirmish map ends
+# in normal's concede; the replay's end line and the printed final line
+# both carry " conceded=2", as rts_live and the web write it.
+h10="$bin/verify-headless-concede.rtsr"
+fin=$("$bin/rts_headless" --seed 1 --minutes 30 --ai 3,2 --style plain,plain --mopup 0,1 --replay "$h10" | tail -1)
+grep -q '^end tick=[0-9]* winner=1 hash=[0-9a-f]* conceded=2$' "$h10" ||
+    { echo "headless concede end: $(grep '^end' "$h10")"; fail=1; }
+echo "$fin" | grep -q 'winner=1 .* conceded=2$' || { echo "headless final line: $fin"; fail=1; }
+rm -f "$h10"
+
 rm -f "$out1" "$out2" "$out3" "$c1" "$x1" "$out5" "$c5" "$x5" "$out7" "$c7" "$x7"
 [ $fail = 0 ] && echo "live replay verify: OK" || echo "live replay verify: FAILED"
 exit $fail

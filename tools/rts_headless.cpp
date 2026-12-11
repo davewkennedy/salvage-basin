@@ -16,7 +16,9 @@
 // default is the same phase for both).
 // --replay writes a replay for the browser viewer (viewer/, format in
 // docs/REPLAY-FORMAT.txt): a frame every N ticks (default 10), display
-// names from F (default data/names-salvage-basin.txt).
+// names from F (default data/names-salvage-basin.txt). Its end line,
+// like rts_live's and the web's, ends " conceded=2[,3]" when someone
+// conceded (a mop-up AI); so does the final_tick line printed here.
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -214,9 +216,10 @@ int main(int argc, char** argv) {
     std::printf("ai_commands move=%llu stop=%llu gather=%llu attack=%llu build=%llu train=%llu\n",
                 byType[0], byType[1], byType[2], byType[3], byType[4], byType[5]);
     std::printf("final_tick=%u winner=%d state_hash=%016llx entities=%zu "
-                "commands=%llu rejected=%llu wall=%.2fs (%.0f ticks/s)\n",
+                "commands=%llu rejected=%llu wall=%.2fs (%.0f ticks/s)%s\n",
                 w.tick(), w.winner(), (unsigned long long)w.hash(), w.entities().size(),
                 (unsigned long long)w.stats().commandsApplied,
-                (unsigned long long)w.stats().commandsRejected, secs, w.tick() / secs);
+                (unsigned long long)w.stats().commandsRejected, secs, w.tick() / secs,
+                w.concededText().c_str());
     return 0;
 }
