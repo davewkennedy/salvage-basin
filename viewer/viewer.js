@@ -3390,6 +3390,108 @@
     if (!s) return false;
     return typeof s.has === 'function' ? s.has(id) : (Array.isArray(s) && s.indexOf(id) >= 0);
   }
+  // -------------------------------------------------------------- medals
+  // Small honours on the end card for one side (you in live play; the
+  // winner, or Player 1, in a replay), each earned from what the frames
+  // show. Drawn in code: a brass or steel disc on a ribbon with a mark.
+  var MEDALS = {
+    swift: { name: 'Swift', mark: 'clock', metal: 'gold', rib: ['#c8553d', '#f0d6a6'] },
+    untouched: { name: 'Untouched', mark: 'shield', metal: 'gold', rib: ['#3f7cac', '#f0d6a6'] },
+    prospector: { name: 'Prospector', mark: 'drop', metal: 'brass', rib: ['#4aa3d8', '#1f5f86'] },
+    ironwall: { name: 'Iron Wall', mark: 'wall', metal: 'steel', rib: ['#7d7a73', '#3e3a35'] },
+    warlord: { name: 'Warlord', mark: 'blades', metal: 'brass', rib: ['#8f4a26', '#e0a458'] },
+    comeback: { name: 'Comeback', mark: 'arrow', metal: 'gold', rib: ['#7d9a3b', '#f0d6a6'] },
+    giantkiller: { name: 'Giant Killer', mark: 'star', metal: 'gold', rib: ['#9b3324', '#1b140e'] },
+    veteran: { name: 'Veteran', mark: 'chevrons', metal: 'steel', rib: ['#c9a032', '#5a4630'] }
+  };
+  function earnMedals(p) {
+    if (!rep || !rep.end || !rep.frames.length) return [];
+    var S = matchStats(), np = rep.meta.players || 2, out = [], won = rep.end.winner === p;
+    var tps = rep.meta.tps || 20, mins = rep.end.tick / tps / 60;
+    var others = [];
+    for (var q = 1; q <= np; q++) if (q !== p && S[q]) others.push(q);
+    var cols = [p].concat(others), T = timelineData(cols);
+    if (won && mins < 12) out.push(['swift', 'Won in ' + fmtTime(rep.end.tick)]);
+    if (won && S[p].bLost === 0) out.push(['untouched', 'Won without losing a building']);
+    if (S[p].gathered >= 3000 && others.every(function (q) { return S[p].gathered > S[q].gathered; }))
+      out.push(['prospector', 'Gathered the most: ' + S[p].gathered]);
+    if (mins >= 10 && S[p].lost > 0 && others.every(function (q) { return S[p].lost * 2 <= S[q].lost; }))
+      out.push(['ironwall', 'Lost ' + S[p].lost + ' units, half as many as anyone']);
+    var peak = 0;
+    T.army[p].forEach(function (v) { if (v > peak) peak = v; });
+    if (peak >= 20) out.push(['warlord', 'An army of ' + peak + ' at its height']);
+    // Comeback: after five minutes, your army was under half the
+    // strongest rival's at some point, with that rival at 6 or more.
+    if (won) {
+      for (var i = 0; i < T.t.length; i++) {
+        if (T.t[i] < 5 * 60 * tps) continue;
+        var rival = 0;
+        others.forEach(function (q) { rival = Math.max(rival, T.army[q][i]); });
+        if (rival >= 6 && T.army[p][i] * 2 < rival) { out.push(['comeback', 'Won from ' + T.army[p][i] + ' against ' + rival]); break; }
+      }
+    }
+    var L = window.RTS_LOCAL;
+    if (live && p === 1 && won && L && +L.ai === 3 && !missionInfo()) out.push(['giantkiller', 'Beat the Hard AI']);
+    // A unit of yours with 9 or more kills, counted over the whole
+    // match (as the highlights' top fighter).
+    var K = { n: new Map(), log: [] }, best = 0;
+    creditKills(rep.frames, 0, rep.frames.length - 1, K);
+    K.log.forEach(function (l) { if (l.owner === p && l.n >= 9 && l.n > best) best = l.n; });
+    if (best) out.push(['veteran', 'A fighter with ' + best + ' kills']);
+    return out;
+  }
+  var medalArt = {};
+  function medalIcon(key) {
+    if (medalArt[key]) return medalArt[key];
+    var M = MEDALS[key], d = 2, c = document.createElement('canvas');
+    c.width = 40 * d; c.height = 56 * d;
+    var g = c.getContext('2d');
+    g.scale(d, d);
+    // Ribbon: two tails in the medal's colours.
+    g.fillStyle = M.rib[0];
+    g.beginPath(); g.moveTo(9, 0); g.lineTo(20, 0); g.lineTo(24, 26); g.lineTo(15, 24); g.closePath(); g.fill();
+    g.fillStyle = M.rib[1];
+    g.beginPath(); g.moveTo(20, 0); g.lineTo(31, 0); g.lineTo(25, 24); g.lineTo(16, 26); g.closePath(); g.fill();
+    g.fillStyle = 'rgba(0,0,0,.25)'; g.fillRect(9, 0, 22, 2);
+    // Disc.
+    var metal = { gold: ['#fff0c0', '#e0b04a', '#8a5a1c'], brass: ['#f4d9a0', '#c48a3c', '#6b4520'], steel: ['#f2f2ee', '#a8a296', '#4e4b46'] }[M.metal];
+    var cx = 20, cy = 38, R = 15;
+    g.fillStyle = 'rgba(0,0,0,.35)'; g.beginPath(); g.arc(cx + 1, cy + 2, R, 0, Math.PI * 2); g.fill();
+    var gr = g.createRadialGradient(cx - 5, cy - 6, 1, cx, cy, R);
+    gr.addColorStop(0, metal[0]); gr.addColorStop(0.6, metal[1]); gr.addColorStop(1, metal[2]);
+    g.fillStyle = gr; g.beginPath(); g.arc(cx, cy, R, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = metal[2]; g.lineWidth = 1.2; g.beginPath(); g.arc(cx, cy, R - 2.5, 0, Math.PI * 2); g.stroke();
+    // Mark, struck into the metal (dark with a light edge below).
+    g.save(); g.translate(cx, cy);
+    [[0.8, 'rgba(255,250,235,.55)'], [0, metal[2]]].forEach(function (pass) {
+      g.save(); g.translate(0, pass[0]);
+      g.fillStyle = g.strokeStyle = pass[1]; g.lineWidth = 1.8; g.lineCap = 'round'; g.lineJoin = 'round';
+      var mk = M.mark;
+      g.beginPath();
+      if (mk === 'clock') { g.arc(0, 0, 7, 0, Math.PI * 2); g.moveTo(0, 0); g.lineTo(0, -5); g.moveTo(0, 0); g.lineTo(4, 2); g.stroke(); }
+      else if (mk === 'shield') { g.moveTo(0, -7); g.lineTo(6, -4.5); g.quadraticCurveTo(6, 4, 0, 7.5); g.quadraticCurveTo(-6, 4, -6, -4.5); g.closePath(); g.fill(); }
+      else if (mk === 'drop') { g.moveTo(0, -8); g.quadraticCurveTo(7, 1, 4.5, 5); g.arc(0, 3, 5, 0.5, Math.PI - 0.5); g.quadraticCurveTo(-7, 1, 0, -8); g.fill(); }
+      else if (mk === 'wall') { for (var r = 0; r < 3; r++) for (var k = 0; k < 3 - (r % 2); k++) g.rect(-7 + k * 5 + (r % 2) * 2.5, -6 + r * 4.4, 4, 3.4); g.fill(); }
+      else if (mk === 'blades') { g.moveTo(-6, 6); g.lineTo(6, -6); g.moveTo(6, 6); g.lineTo(-6, -6); g.moveTo(-7, 2); g.lineTo(-2, 7); g.moveTo(7, 2); g.lineTo(2, 7); g.stroke(); }
+      else if (mk === 'arrow') { g.moveTo(-6, 5); g.lineTo(-1, 0); g.lineTo(2, 3); g.lineTo(7, -4); g.moveTo(3, -4); g.lineTo(7, -4); g.lineTo(7, 0); g.stroke(); }
+      else if (mk === 'star') { for (var s = 0; s < 10; s++) { var a = -Math.PI / 2 + s * Math.PI / 5, rr = s % 2 ? 3.2 : 7.5; if (s) g.lineTo(Math.cos(a) * rr, Math.sin(a) * rr); else g.moveTo(Math.cos(a) * rr, Math.sin(a) * rr); } g.closePath(); g.fill(); }
+      else if (mk === 'chevrons') { for (var v = 0; v < 3; v++) { g.moveTo(-6, -3 + v * 4); g.lineTo(0, -7 + v * 4); g.lineTo(6, -3 + v * 4); } g.stroke(); }
+      g.restore();
+    });
+    g.restore();
+    medalArt[key] = c.toDataURL();
+    return medalArt[key];
+  }
+  function medalsHtml(p) {
+    var list;
+    try { list = earnMedals(p); } catch (e) { list = []; }
+    if (!list.length) return '';
+    return '<div class="ec-medals" role="list" aria-label="Medals">' + (live ? '' : '<span class="ec-medals-who">Player ' + p + '</span>') + list.map(function (m, i) {
+      var M = MEDALS[m[0]];
+      return '<div class="ec-medal" role="listitem" style="animation-delay:' + (0.4 + i * 0.18).toFixed(2) + 's" title="' + esc(m[1]) + '">' +
+        '<img alt="" src="' + medalIcon(m[0]) + '"><b>' + M.name + '</b><small>' + esc(m[1]) + '</small></div>';
+    }).join('') + '</div>';
+  }
   // ------------------------------------------------------------- journal
   // A field journal of your matches in this browser (localStorage, the
   // last 60): each live match that ends writes a line (where, against
@@ -3413,7 +3515,8 @@
       ai: +L.ai || 0,
       res: w === 1 ? 'won' : w > 1 ? (conceded(1) ? 'conceded' : 'lost') : 'none',
       ticks: rep.end.tick, tps: rep.meta.tps || 20,
-      gathered: S[1] ? S[1].gathered : 0, trained: S[1] ? S[1].trained : 0, lost: S[1] ? S[1].lost : 0, army: army
+      gathered: S[1] ? S[1].gathered : 0, trained: S[1] ? S[1].trained : 0, lost: S[1] ? S[1].lost : 0, army: army,
+      medals: earnMedals(1).map(function (m) { return m[0]; })
     };
     var j = journalLoad();
     j.push(entry);
@@ -3901,6 +4004,7 @@
       place ? '<p class="ec-kicker">' + esc(place.name) + '</p>' : '') +
       '<h2>' + esc(r.title) + '</h2><p class="ec-detail">' + esc(r.detail) + '</p>' +
       '<p class="ec-time">Match time ' + fmtTime(rep.end.tick) + '</p>' +
+      medalsHtml(live ? 1 : rep.end.winner > 0 ? rep.end.winner : 1) +
       (rep.frames.length >= 10 ? '<div class="ec-tabs" role="tablist"><button role="tab" data-v="scores" aria-selected="true">Scores</button>' +
         '<button role="tab" data-v="timeline" aria-selected="false">Timeline</button></div>' : '') +
       '<div id="ec-scores"><table>' + head + '</tr>' + body + '</table></div><div id="ec-timeline" hidden></div><div class="ec-btns">' + btns +
@@ -5114,6 +5218,19 @@
       if (o.open) openRoll();
       if (o.sheet) showSheet();
       return rollLoad().length;
+    },
+    // Medals for side p (test hook); { all: true } shows every medal on
+    // an open end card (screenshots).
+    medals: function (p, o) {
+      if (o && o.all && $('endcard')) {
+        var box = $('endcard').querySelector('.ec-medals') || $('endcard').querySelector('.ec-time');
+        var html = '<div class="ec-medals">' + Object.keys(MEDALS).map(function (k) {
+          return '<div class="ec-medal"><img alt="" src="' + medalIcon(k) + '"><b>' + MEDALS[k].name + '</b><small>sample</small></div>';
+        }).join('') + '</div>';
+        box.insertAdjacentHTML('afterend', html);
+        if (box.classList.contains('ec-medals')) box.remove();
+      }
+      return earnMedals(p || 1);
     },
     perf: function () { return perf.ms.slice(); },
     laps: function () {

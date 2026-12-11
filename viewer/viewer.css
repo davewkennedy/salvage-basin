@@ -707,3 +707,15 @@ canvas.orbiting { cursor: move; }
 /* Cancel on the "Re-running ..." message (Replays page). */
 #msg-cancel { display: block; margin: 8px auto 2px; padding: 3px 14px; min-height: 0; font-size: 13px; }
 #msg.working { padding-bottom: 22px; }
+/* End card medals: discs on ribbons that drop in one after another. */
+#endcard .ec-medals { display: flex; justify-content: center; flex-wrap: wrap; gap: 4px 14px; margin: -2px auto 12px; max-width: 760px; }
+#endcard .ec-medal { display: grid; grid-template-columns: auto auto; grid-template-rows: auto auto; column-gap: 6px;
+  align-items: center; max-width: 210px; text-align: left;
+  animation: md-drop .6s cubic-bezier(.2,1.5,.4,1) both; }
+#endcard .ec-medal img { grid-row: 1 / 3; width: 30px; height: 42px; filter: drop-shadow(0 2px 3px rgba(0,0,0,.5)); }
+#endcard .ec-medal b { font: 600 11.5px Bahnschrift, "Segoe UI", sans-serif; letter-spacing: .08em; text-transform: uppercase; color: #f2dfbf; align-self: end; }
+#endcard .ec-medal small { font-size: 10px; line-height: 1.25; color: var(--muted); align-self: start; }
+@keyframes md-drop { from { opacity: 0; transform: translateY(-18px) rotate(-8deg); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { #endcard .ec-medal { animation: none; } }
+@media (max-height: 700px) { #endcard .ec-medal small { display: none; } #endcard .ec-medals { margin-bottom: 6px; } }
+#endcard .ec-medals-who { align-self: center; font: 600 10.5px Bahnschrift, "Segoe UI", sans-serif; letter-spacing: .14em; text-transform: uppercase; color: var(--accent); }
