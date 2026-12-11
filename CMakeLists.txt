@@ -88,6 +88,8 @@ find_package(Threads REQUIRED)
 target_link_libraries(rts_live PRIVATE Threads::Threads)
 add_test(NAME live_replay_verify
   COMMAND bash ${CMAKE_SOURCE_DIR}/tools/test_live_verify.sh ${CMAKE_SOURCE_DIR} ${CMAKE_BINARY_DIR})
+add_test(NAME saved_matches_verify
+  COMMAND bash ${CMAKE_SOURCE_DIR}/tools/test_saved_matches.sh ${CMAKE_SOURCE_DIR} ${CMAKE_BINARY_DIR})
 add_test(NAME viewer_smoke
   COMMAND bash ${CMAKE_SOURCE_DIR}/tools/test_viewer_smoke.sh ${CMAKE_SOURCE_DIR} ${CMAKE_BINARY_DIR})
 

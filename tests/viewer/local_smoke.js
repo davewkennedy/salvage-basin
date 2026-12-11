@@ -210,8 +210,14 @@ const newLines = async (n0, re) => (await evalJs(SENT)).slice(n0).filter((l) => 
     const parsed = await evalJs(`(() => { const t = ${JSON.stringify(rep)}; try { const r = RtsReplay.parse(t); return r.frames.length; } catch (e) { return 'error: ' + e.message; } })()`).catch((e) => 'error: ' + e.message);
     check(typeof parsed === 'number' && parsed >= 2, 'the downloaded replay parses (' + parsed + ' frames)');
     const bc = await centre('#download-replay');
-    await click(bc.x, bc.y);  // must not throw (the file itself is not checked)
+    await click(bc.x, bc.y);  // opens the full / small menu
     await sleep(300);
+    const dm = await evalJs(`!!document.getElementById('download-full') && !!document.getElementById('download-small')`);
+    check(dm, 'Download replay offers a full (.rtsr) and a small (.rtsc) file');
+    const sc = await centre('#download-small');
+    if (sc) await click(sc.x, sc.y);  // must not throw (the file itself is not checked)
+    await sleep(300);
+    check(!(await evalJs(`!!document.getElementById('download-menu')`)), 'picking one closes the menu');
 
     // Leaving mid-match asks first (beforeunload is cancelled). New match
     // below reloads the page; it would hang on the dialog if it asked too.
