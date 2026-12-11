@@ -24,6 +24,7 @@
   // link is not lost: show it, with a Copy button. Only links to this
   // same site are shown.
   function mobilePage() {
+    scene();
     var want = '';
     try { want = decodeURIComponent(location.hash.slice(1)); } catch (e) { /* */ }
     var here = location.href.replace(/[#?].*$/, '').replace(/[^\/]*$/, '');
@@ -42,5 +43,21 @@
         try { if (document.execCommand('copy')) done(); } catch (e) { /* */ }
       }
     };
+  }
+  // The title's sunset over the dunes (art.js, drawn in code) behind
+  // the note, gently moving; one still frame with reduced motion.
+  function scene() {
+    var cv = document.getElementById('scene');
+    if (!cv || !window.RtsArt || !cv.getContext) return;
+    var g = cv.getContext('2d'), still = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    var last = 0;
+    function frame(now) {
+      var d = Math.min(2, window.devicePixelRatio || 1), w = Math.round(innerWidth * d), h = Math.round(innerHeight * d);
+      if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+      if (now - last > 33) { last = now; RtsArt.drawTitleScene(g, w, h, now / 1000); }
+      if (!still && !document.hidden) requestAnimationFrame(frame);
+    }
+    document.addEventListener('visibilitychange', function () { if (!document.hidden && !still) requestAnimationFrame(frame); });
+    requestAnimationFrame(frame);
   }
 })();

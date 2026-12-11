@@ -328,6 +328,11 @@ trigger tip
 when time >= 90
 do message Tip: let the two clans bleed each other. Hold the springs by home, build up, and strike the weaker one first.
 
+// Bill 4: the scrap by home runs out by about 14:00.
+trigger heaps
+when time >= 180
+do message Tip: the scrap by home will not last. The old heaps in the middle of the basin are rich, if you can hold them; a {depot} beside them saves the long walk.
+
 // The Ash Wind's scouts know where the Rust Gate camps, so their old
 // feud comes first: they march on the Rust Gate before they find us
 // (Bill 3-4: they burned our hall while our army was away).

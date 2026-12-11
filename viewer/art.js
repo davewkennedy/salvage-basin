@@ -212,6 +212,19 @@
           cr += v; cg += v; cb += v * 0.8;
           // Wet sand near water.
           if (wv > 0.18) { var wf = (wv - 0.18) / 0.32 * 0.28; cr *= 1 - wf; cg *= 1 - wf * 0.9; cb *= 1 - wf * 0.75; }
+          // Shallows (code 3, a ford at low water): dark wet sand under
+          // a thin grey-blue film, ripple bands across it.
+          var sv = field(3, fx, fy) + wob;
+          if (sv > 0.2) {
+            var sf2 = Math.min(1, (sv - 0.2) / 0.3), rip = Math.sin((fx + fy * 0.4) * 5.5 + fbm(fx * 0.6, fy * 0.6, 2) * 6);
+            var shw = rgb(PAL.water);
+            // A sand bar you can walk: wet sand, a hint of the river's
+            // colour, pale ripple ridges and puddles in the troughs.
+            cr = cr * (1 - 0.3 * sf2) + shw[0] * 0.08 * sf2; cg = cg * (1 - 0.27 * sf2) + shw[1] * 0.1 * sf2;
+            cb = cb * (1 - 0.2 * sf2) + shw[2] * 0.14 * sf2;
+            if (rip > 0.6) { var rf = (rip - 0.6) * 2.5 * sf2 * 0.16; cr += 255 * rf * 0.6; cg += 255 * rf * 0.55; cb += 255 * rf * 0.45; }
+            if (rip < -0.8 && fbm(fx * 2.1, fy * 2.1, 2) > 0.55) { cr = cr * 0.6 + shw[0] * 0.4; cg = cg * 0.6 + shw[1] * 0.4; cb = cb * 0.6 + shw[2] * 0.4; }
+          }
           // Shadow cast by rock (light from the upper left).
           var sh = field(1, fx - 0.4, fy - 0.45) + wob;
           if (sh > 0.42) { var sf = Math.min(1, (sh - 0.42) * 5) * 0.3; cr *= 1 - sf; cg *= 1 - sf * 1.05; cb *= 1 - sf * 1.1; }

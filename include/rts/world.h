@@ -274,6 +274,9 @@ public:
     std::string playerName(int p) const {
         return p > 0 && p < int(pnames_.size()) ? pnames_[size_t(p)] : std::string();
     }
+    // "player <id> civil": player 1's idle units leave its units alone.
+    // A map rule, constant, so not hashed.
+    bool civil(int p) const { return p > 0 && p < int(civil_.size()) && civil_[size_t(p)]; }
     // Units and buildings of a kind a player has lost.
     int32_t lost(int p, int kind) const;
 
@@ -372,6 +375,9 @@ private:
     size_t convoyAlive_ = 0;
     bool convoyHalted_ = false;
     uint32_t convoySince_ = 0, convoyPress_ = 0;
+    // The last halt that a "do go" ended: a halt within 10 s of it
+    // takes up the same countdown, silently (Bill 4: night flicker).
+    uint32_t convoyGoneAt_ = 0, convoyLastSince_ = 0, convoyLastPress_ = 0;
     std::string convoyReason_;
     // Scenario fords (mission 6): flooded or not, their open tiles, and
     // the tick of the next tide change (hashed only on maps with fords).
@@ -379,6 +385,7 @@ private:
     std::vector<std::vector<int>> fordTiles_;
     uint32_t tideNext_ = 0;
     bool usesGathered_ = false;  // a trigger asks "when gathered"
+    std::vector<uint8_t> civil_;             // [player] MapPlayer::civil
     std::vector<int> ai_;                    // [player] MapPlayer::ai
     std::vector<std::string> pnames_;         // [player] MapPlayer::name
 
