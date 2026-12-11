@@ -107,6 +107,36 @@ async function go(url) {
       st = await waitState((s) => s.map === 'tutorial_1.txt');
       check(st && st.map === 'tutorial_1.txt' && /Tutorial 1/.test(st.button),
         'startMatch: tutorial 1 starts without asking (' + (st && st.map) + ', ' + (st && st.button) + ')');
+      let story = null;
+      for (let i = 0; i < 40; i++) {
+        await sleep(250);
+        story = await evalJs(`({ title: RTS_LOCAL.storyTitle, log: RTS_LOCAL.storyLog.slice(),
+          objs: RTS_LOCAL.objectives, marks: RTS_LOCAL.marks,
+          box: (document.getElementById('story-objectives') || {}).textContent || '',
+          shown: !!document.getElementById('story-objectives') && !document.getElementById('story-objectives').hidden,
+          flag: document.querySelectorAll('.story-mark').length,
+          goal: !document.getElementById('goal').hidden })`);
+        if (story.log.length >= 2 && story.objs.length) break;
+      }
+      check(story.title === 'Tutorial 1: First steps' && story.shown && /Walk your Salvager to the flag/.test(story.box),
+        'the mission title and objective show, with display names (' + story.box + ')');
+      check(story.log.length >= 2 && /Salvager/.test(story.log[0]) && !/\{/.test(story.log.join(' ')),
+        'mission messages show, {keys} replaced (' + story.log[0] + ')');
+      check(story.marks.indexOf('flag1') >= 0 && story.flag === 1, 'the flag marker is on the map');
+      check(!story.goal, 'the skirmish goal box is hidden in a mission');
+      await shot('modes-4-tutorial.png');
+      // Walk the worker to the flag: the objective completes.
+      await evalJs(`(() => { const s = RtsViewer.state(), r = s.rep, f = r.frames[r.frames.length - 1];
+        let id = 0; f.ents.forEach((e) => { if (e.owner === 1 && r.kinds[e.kind].key === 'worker') id = e.id; });
+        RTS_LOCAL.post('cmd', { type: 'move', units: [id], x: 19, y: 13 }); return id; })()`);
+      let done = null;
+      for (let i = 0; i < 80 && !done; i++) {
+        await sleep(250);
+        done = await evalJs(`RTS_LOCAL.objectives.some((o) => o.id === 'walk' && o.state === 1) ? RTS_LOCAL.objectives : null`);
+      }
+      check(!!done, 'walking to the flag completes the objective (' + JSON.stringify(done) + ')');
+      await sleep(400);
+      await shot('modes-5-tutorial-done.png');
       await evalJs(`setTimeout(() => RTS_LOCAL.startMatch({ kind: 'random', style: 'basin', sym: 'rot', seed: 5 }), 0); 1`);
       await sleep(800);
       st = await waitState((s) => s.map === 'random:basin:5:rot');

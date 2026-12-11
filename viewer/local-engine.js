@@ -105,6 +105,10 @@
     map: mapSpec,    // the map being played ('' = the hand-made map)
     sent: [],        // lines sent to the engine (test hook; last 200)
     mission: mission ? mission.id : '',  // the mission being played
+    storyTitle: '',  // mission state from @T blocks (test hooks)
+    storyLog: [],
+    objectives: [],
+    marks: [],
     events: events,
     post: post,
     replay: replay,
@@ -190,6 +194,7 @@
     var text = b.lines.join('\n');
     var i, c;
     if (tag === '@H') { g.header = text; return; }
+    if (tag === '@T') { story(b.lines); return; }
     if (tag === '@P') {
       g.paused = tickStr === '1';
       for (i = 0; i < clients.length; i++) {
@@ -313,6 +318,152 @@
       status = 400;
     }
     setTimeout(function () { if (done) done(status); }, 0);
+  }
+
+  // ------------------------------------------------- scenario story
+  // @T blocks (tools/rts_live.cpp): mission title, messages, objectives
+  // and map markers, drawn here as an overlay of our own over the map
+  // (no viewer.js change; colours from viewer.css). Texts may name kinds
+  // and resources as {key}: the header's display names replace them.
+  var storyEl = null, objs = [], marks = {}, msgs = [], storyTitle = '';
+  function displayName(key) {
+    var re = new RegExp('(^|\\n)name ' + key.replace(/[^\w]/g, '') + ' ([^\\n]*)');
+    var m = game && game.header ? re.exec(game.header) : null;
+    return m ? m[2] : key;
+  }
+  function storyText(s) {
+    return String(s).replace(/\{(\w+)\}/g, function (_, k) { return displayName(k); });
+  }
+  function el(tag, css, text) {
+    var e = document.createElement(tag);
+    if (css) e.style.cssText = css;
+    if (text !== undefined) e.textContent = text;
+    return e;
+  }
+  function storyRoot() {
+    if (storyEl) return storyEl;
+    var stage = document.getElementById('stage');
+    if (!stage) return null;
+    var box = 'background:rgba(20,12,8,.88);border:1px solid var(--accent,#e0a458);' +
+      'border-radius:6px;color:var(--ink,#eee);font:14px/1.35 sans-serif;';
+    storyEl = {
+      obj: el('div', 'position:absolute;left:10px;top:10px;max-width:320px;padding:8px 10px;' +
+        'z-index:20;pointer-events:none;' + box),
+      log: el('div', 'position:absolute;left:50%;bottom:14px;transform:translateX(-50%);' +
+        'width:min(640px,80%);z-index:20;pointer-events:none;'),
+      banner: el('div', 'position:absolute;left:50%;top:38%;transform:translate(-50%,-50%);' +
+        'padding:14px 24px;font-size:22px;font-weight:bold;color:var(--accent,#e0a458);' +
+        'z-index:21;pointer-events:none;transition:opacity .7s;' + box),
+      marks: el('div', 'position:fixed;left:0;top:0;width:0;height:0;z-index:15;pointer-events:none')
+    };
+    storyEl.obj.id = 'story-objectives';
+    storyEl.log.id = 'story-log';
+    storyEl.banner.id = 'story-banner';
+    storyEl.obj.hidden = storyEl.banner.hidden = true;
+    storyEl.box = box;
+    stage.appendChild(storyEl.obj);
+    stage.appendChild(storyEl.log);
+    stage.appendChild(storyEl.banner);
+    document.body.appendChild(storyEl.marks);
+    requestAnimationFrame(placeMarks);
+    return storyEl;
+  }
+  function drawObjectives() {
+    var r = storyRoot();
+    if (!r) return;
+    r.obj.textContent = '';
+    r.obj.hidden = !objs.length;
+    r.obj.appendChild(el('div', 'font-weight:bold;color:var(--accent,#e0a458);margin-bottom:3px',
+      storyTitle || 'Objectives'));
+    objs.forEach(function (o) {
+      var mark = o.state === 1 ? '✔ ' : o.state === 2 ? '✘ ' : '▸ ';
+      r.obj.appendChild(el('div', o.state === 1 ? 'opacity:.6;text-decoration:line-through' :
+        o.state === 2 ? 'color:#e07a6a' : '', mark + storyText(o.text)));
+    });
+  }
+  function addMessage(text) {
+    var r = storyRoot();
+    if (!r) return;
+    var m = el('div', 'margin-top:6px;padding:7px 12px;transition:opacity .8s;' + r.box,
+      storyText(text));
+    r.log.appendChild(m);
+    msgs.push(m);
+    while (msgs.length > 3) msgs.shift().remove();
+    // Long enough to read: about 4 words a second, at least 9 s.
+    var ms = Math.max(9000, String(text).split(/\s+/).length * 260);
+    setTimeout(function () { m.style.opacity = '0'; }, ms);
+    setTimeout(function () {
+      m.remove();
+      var k = msgs.indexOf(m);
+      if (k >= 0) msgs.splice(k, 1);
+    }, ms + 900);
+  }
+  function showBanner(text) {
+    var r = storyRoot();
+    if (!r) return;
+    r.banner.textContent = text;
+    r.banner.hidden = false;
+    r.banner.style.opacity = '1';
+    setTimeout(function () { r.banner.style.opacity = '0'; }, 4500);
+    setTimeout(function () { r.banner.hidden = true; }, 5300);
+  }
+  function placeMarks() {
+    requestAnimationFrame(placeMarks);
+    if (!storyEl || !window.RtsViewer) return;
+    var cv = document.getElementById('map');
+    var cr = cv ? cv.getBoundingClientRect() : null;
+    Object.keys(marks).forEach(function (id) {
+      var m = marks[id], p = RtsViewer.toPage(m.x * 256 + 128, m.y * 256 + 128);
+      var inside = cr && p.x >= cr.left && p.x <= cr.right && p.y >= cr.top && p.y <= cr.bottom;
+      m.el.hidden = !inside;
+      m.el.style.left = (p.x - window.scrollX) + 'px';
+      m.el.style.top = (p.y - window.scrollY) + 'px';
+    });
+  }
+  function story(lines) {
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', function () { story(lines); });
+      return;
+    }
+    if (!storyRoot()) return;
+    // A mission: the skirmish goal box does not apply.
+    var goal = document.getElementById('goal');
+    if (goal) goal.hidden = true;
+    lines.forEach(function (l) {
+      var sp = l.indexOf(' '), tag = sp < 0 ? l : l.slice(0, sp), rest = sp < 0 ? '' : l.slice(sp + 1);
+      var f = rest.split(' ');
+      if (tag === 'reset') {
+        objs = [];
+        Object.keys(marks).forEach(function (id) { marks[id].el.remove(); });
+        marks = {};
+      } else if (tag === 'title') {
+        if (storyTitle !== rest) showBanner(rest);
+        storyTitle = rest;
+        api.storyTitle = rest;
+      } else if (tag === 'msg') {
+        addMessage(rest);
+        api.storyLog.push(storyText(rest));
+      } else if (tag === 'obj') {
+        var o = { id: f[0], state: +f[1], text: f.slice(2).join(' ') }, found = false;
+        objs.forEach(function (x, i) { if (x.id === o.id) { objs[i] = o; found = true; } });
+        if (!found) objs.push(o);
+      } else if (tag === 'mark') {
+        if (marks[f[0]]) marks[f[0]].el.remove();
+        var me = el('div', 'position:fixed;transform:translate(-50%,-100%);text-align:center;' +
+          'white-space:nowrap;font:bold 13px sans-serif;color:var(--accent,#e0a458);' +
+          'text-shadow:0 0 3px #000,0 0 3px #000');
+        me.className = 'story-mark';
+        me.appendChild(el('div', '', storyText(f.slice(3).join(' '))));
+        me.appendChild(el('div', 'font-size:22px;line-height:1', '⚑'));
+        storyEl.marks.appendChild(me);
+        marks[f[0]] = { x: +f[1], y: +f[2], el: me };
+      } else if (tag === 'unmark') {
+        if (marks[f[0]]) { marks[f[0]].el.remove(); delete marks[f[0]]; }
+      }
+    });
+    api.objectives = objs.map(function (o) { return { id: o.id, state: o.state, text: storyText(o.text) }; });
+    api.marks = Object.keys(marks);
+    drawObjectives();
   }
 
   // The replay so far (rts_replay()); cb(text).
