@@ -287,6 +287,17 @@ void World::applyCommand(const Command& c) {
         if (group && !c.queue) assignSlots(ids, x, y);
         break;
     }
+    case CmdType::AttackMove: {
+        // No group flow: each walks its own path (the fights split a
+        // group anyway).
+        if (ids.empty()) return reject(RejectReason::NoUnits);
+        Order o;
+        o.type = OrderType::AttackMove;
+        o.x = clampI(c.x, 0, grid_.w - 1);
+        o.y = clampI(c.y, 0, grid_.h - 1);
+        for (EntityId id : ids) assignOrder(*findMut(id), o, c.queue);
+        break;
+    }
     case CmdType::Rally: {
         int applied = 0;
         const Entity* node = c.target ? find(c.target) : nullptr;
@@ -413,7 +424,7 @@ void World::assignOrder(Entity& e, const Order& o, bool queue) {
     e.waitUntil = 0;  // a new order starts at once, from no fixed side
     e.approachTarget = 0;
     if (o.type != OrderType::Move) e.moveGroup = 0;
-    if (o.type == OrderType::Move) startMove(e, Goal::tile(o.x, o.y));
+    if (o.type == OrderType::Move || o.type == OrderType::AttackMove) startMove(e, Goal::tile(o.x, o.y));
 }
 
 void World::finishOrder(Entity& e) {
@@ -426,7 +437,8 @@ void World::finishOrder(Entity& e) {
         e.queue.erase(e.queue.begin());
         e.order = o;
         e.moveGroup = 0;
-        if (o.type == OrderType::Move) startMove(e, Goal::tile(o.x, o.y));
+        if (o.type == OrderType::Move || o.type == OrderType::AttackMove)
+            startMove(e, Goal::tile(o.x, o.y));
     } else {
         e.order = Order{};
         e.moveGroup = 0;
@@ -856,12 +868,12 @@ void World::updateUnit(Entity& e) {
     // Still waiting after being blocked (see blockedRetry).
     const bool waiting = tick_ < e.waitUntil;
 
-    switch (e.order.type) {
-    case OrderType::Idle: {
-        if (kd.attack <= 0 || kd.carry > 0 || kd.sight <= 0) break;
-        if (tick_ % 8 != 0) break;  // same tick for all: ID phases broke mirroring
+    // The nearest enemy in sight it can reach or hit from here (idle
+    // soldiers and attack-moves). unitsFirst: any unit before any building.
+    auto acquire = [&](bool unitsFirst) -> const Entity* {
         int64_t lim = int64_t(sightOf(kd)) * TILE_SUB;
         int64_t bd = lim * lim + 1;
+        bool bestUnit = false;
         const Entity* best = nullptr;
         for (auto& t : ents_) {
             if (!t.alive || t.owner == 0 || t.owner == e.owner) continue;
@@ -869,17 +881,40 @@ void World::updateUnit(Entity& e) {
             if (e.owner == 1 && civil(t.owner)) continue;  // townsfolk ("civil")
             if (!visible(e.owner, tileOf(t.pos.x), tileOf(t.pos.y))) continue;
             int64_t d = dist2(e.pos, t.pos);
+            const bool unit = unitsFirst && K(D, t).isUnit();
+            if (unitsFirst && bestUnit && !unit) continue;
             // Only targets it can walk to or already hit from here (an
             // unreachable one made it give up and re-acquire forever:
             // Peggy N3).
-            if (d < bd && (inContact(e, t, kd.range) || canReach(e, t))) {
+            if ((d < bd || (unit && !bestUnit)) && (inContact(e, t, kd.range) || canReach(e, t))) {
                 bd = d;
                 best = &t;
+                bestUnit = unit;
             }
         }
+        return best;
+    };
+    switch (e.order.type) {
+    case OrderType::Idle: {
+        if (kd.attack <= 0 || kd.carry > 0 || kd.sight <= 0) break;
+        if (tick_ % 8 != 0) break;  // same tick for all: ID phases broke mirroring
+        const Entity* best = acquire(false);
         if (best) {
             e.order = Order{OrderType::Attack, best->id, 0, 0, true};
         }
+        break;
+    }
+    case OrderType::AttackMove: {
+        if (kd.attack > 0 && kd.carry == 0 && kd.sight > 0 && tick_ % 8 == 0) {
+            if (const Entity* best = acquire(true)) {
+                // Fight it; the walk waits at the front of the queue.
+                e.queue.insert(e.queue.begin(), e.order);
+                stopMoving(e);
+                e.order = Order{OrderType::Attack, best->id, 0, 0, true};
+                break;
+            }
+        }
+        if (!e.moving && !e.needPath) finishOrder(e);
         break;
     }
     case OrderType::Move:
@@ -1028,6 +1063,17 @@ void World::updateUnit(Entity& e) {
         if (!t || !t->alive) {
             finishOrder(e);
             break;
+        }
+        // An attack-move hitting a building turns on any unit that comes
+        // in sight (units first, as when it chose).
+        if (e.order.autoAcquired && !K(D, *t).isUnit() && !e.queue.empty() &&
+            e.queue.front().type == OrderType::AttackMove && tick_ % 8 == 0) {
+            const Entity* u = acquire(true);
+            if (u && K(D, *u).isUnit()) {
+                stopMoving(e);
+                e.order.target = u->id;
+                t = findMut(u->id);
+            }
         }
         if (e.order.autoAcquired) {
             int64_t lim = int64_t(kd.sight) * 2 * TILE_SUB;
@@ -1247,7 +1293,8 @@ void World::steerUnit(Entity& e) {
         if (!stuck) {
             e.progressAnchor = e.pos;
             e.stuckCount = 0;
-        } else if (++e.stuckCount >= 3 && e.order.type == OrderType::Move) {
+        } else if (++e.stuckCount >= 3 &&
+                   (e.order.type == OrderType::Move || e.order.type == OrderType::AttackMove)) {
             stopMoving(e);
             e.arrived = true;
         } else if (!e.useFlow) {
@@ -1344,7 +1391,7 @@ void World::separate() {
         int64_t my = py[k] < -maxPush ? -maxPush : (py[k] > maxPush ? maxPush : py[k]);
         e.pos.x += int32_t(mx);
         e.pos.y += int32_t(my);
-        if (arrive[k] && e.order.type == OrderType::Move) {
+        if (arrive[k] && (e.order.type == OrderType::Move || e.order.type == OrderType::AttackMove)) {
             stopMoving(e);
             e.arrived = true;
         }
