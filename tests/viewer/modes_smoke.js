@@ -137,10 +137,13 @@ async function go(url) {
       check(!!done, 'walking to the flag completes the objective (' + JSON.stringify(done) + ')');
       await sleep(400);
       await shot('modes-5-tutorial-done.png');
-      await evalJs(`setTimeout(() => RTS_LOCAL.startMatch({ kind: 'random', style: 'basin', sym: 'rot', seed: 5 }), 0); 1`);
+      await evalJs(`setTimeout(() => RTS_LOCAL.startMatch({ kind: 'random', style: 'basin', sym: 'rot', seed: 5, ai: 'hard' }), 0); 1`);
       await sleep(800);
       st = await waitState((s) => s.map === 'random:basin:5:rot');
       check(st && st.map === 'random:basin:5:rot', 'startMatch: a random map (' + (st && st.map) + ')');
+      const ai = await evalJs('({ level: RTS_LOCAL.ai, meta: RtsViewer.state().rep.meta.ai, button: document.getElementById("map-button").textContent })');
+      check(ai.level === 3 && ai.meta === 3 && /Hard AI/.test(ai.button),
+        'startMatch: a hard AI, in the replay header too (' + JSON.stringify(ai) + ')');
     }
   } catch (e) {
     check(false, e.message);
