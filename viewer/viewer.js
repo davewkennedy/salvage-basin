@@ -1780,8 +1780,67 @@
   }
   function updateKills() {
     var fi = frameIndex();
-    if (kills.rep !== rep || fi < kills.upto) kills = { rep: rep, upto: 0, n: new Map(), log: [] };
-    if (fi > kills.upto) { creditKills(rep.frames, kills.upto, fi, kills); kills.upto = fi; }
+    if (kills.rep !== rep || fi < kills.upto) {
+      kills = { rep: rep, upto: 0, n: new Map(), log: [] };
+      cleanTerrain();
+    }
+    if (fi > kills.upto) {
+      creditKills(rep.frames, kills.upto, fi, kills);
+      scarTerrain(kills.upto, fi);
+      kills.upto = fi;
+    }
+  }
+  // Scars: a building that falls leaves its burnt footprint painted
+  // into the terrain picture for good (no cost per frame): a scorched
+  // pad, the charred stubs of its corner posts and a few fallen beams.
+  // A jump back restores the clean terrain (kept once) and repaints.
+  var terrainClean = null;
+  function cleanTerrain() {
+    if (!terrain) return;
+    var g = terrain.canvas.getContext('2d');
+    if (!terrainClean || terrainClean.rep !== rep) {
+      var c = document.createElement('canvas');
+      c.width = terrain.canvas.width; c.height = terrain.canvas.height;
+      c.getContext('2d').drawImage(terrain.canvas, 0, 0);
+      terrainClean = { rep: rep, canvas: c };
+      return;
+    }
+    // Art.buildTerrain may leave alpha or blending set on this context.
+    g.save();
+    g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = 'copy'; g.filter = 'none';
+    g.drawImage(terrainClean.canvas, 0, 0);
+    g.restore();
+  }
+  function scarTerrain(from, to) {
+    if (!terrain) return;
+    if (!terrainClean || terrainClean.rep !== rep) cleanTerrain();
+    var fr = rep.frames, S = sub(), T = terrain.canvas.width / rep.w, g = terrain.canvas.getContext('2d');
+    for (var i = from + 1; i <= to; i++) {
+      var a = fr[i - 1], b = fr[i];
+      a.ents.forEach(function (e) {
+        var k = rep.kinds[e.kind];
+        if (k.cat !== 'b' || b.ents.has(e.id) || !e.built) return;
+        var x = e.x / S, y = e.y / S, h = k.size / 2, R = (e.id * 2654435761) >>> 0;
+        var rnd = function () { R ^= R << 13; R >>>= 0; R ^= R >>> 17; R ^= R << 5; R >>>= 0; return R / 4294967296; };
+        g.save();
+        g.setTransform(T, 0, 0, T, x * T, y * T);
+        g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; g.filter = 'none';
+        var gr = g.createRadialGradient(0, 0, h * 0.2, 0, 0, h * 1.15);
+        gr.addColorStop(0, 'rgba(38,26,18,.55)'); gr.addColorStop(0.7, 'rgba(48,34,22,.3)'); gr.addColorStop(1, 'rgba(48,34,22,0)');
+        g.fillStyle = gr;
+        g.fillRect(-h * 1.2, -h * 1.2, h * 2.4, h * 2.4);
+        g.strokeStyle = 'rgba(30,20,12,.22)'; g.lineWidth = 0.06; g.setLineDash([0.3, 0.2]);
+        g.strokeRect(-h * 0.85, -h * 0.85, h * 1.7, h * 1.7); g.setLineDash([]);
+        g.fillStyle = 'rgba(22,15,10,.8)';
+        [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(function (c) { g.fillRect(c[0] * h * 0.85 - 0.07, c[1] * h * 0.85 - 0.07, 0.14, 0.14); });
+        g.lineWidth = 0.08; g.strokeStyle = 'rgba(26,18,12,.5)'; g.lineCap = 'round';
+        for (var j = 0; j < 3 + Math.floor(rnd() * 3); j++) {
+          var bx = (rnd() - 0.5) * h * 1.4, by = (rnd() - 0.5) * h * 1.4, ba = rnd() * Math.PI, bl = 0.3 + rnd() * h * 0.6;
+          g.beginPath(); g.moveTo(bx - Math.cos(ba) * bl / 2, by - Math.sin(ba) * bl / 2); g.lineTo(bx + Math.cos(ba) * bl / 2, by + Math.sin(ba) * bl / 2); g.stroke();
+        }
+        g.restore();
+      });
+    }
   }
   function rankOf(n) { return n >= 9 ? 3 : n >= 5 ? 2 : n >= 2 ? 1 : 0; }
   var RANK_NAMES = ['', 'Blooded', 'Veteran', 'Hero of the basin'];
@@ -2031,10 +2090,10 @@
     var seed = (+rep.meta.seed || 1) >>> 0, h = (seed * 2246822519 + 3266489917) >>> 0;
     var rnd = function () { h ^= h << 13; h >>>= 0; h ^= h >>> 17; h ^= h << 5; h >>>= 0; return h / 4294967296; };
     var r = rnd(), kind = r < 0.4 ? 'clear' : r < 0.8 ? 'scattered' : 'broken';
-    var per = kind === 'clear' ? 0 : kind === 'scattered' ? 4 : 8;
+    var per = kind === 'clear' ? 0 : kind === 'scattered' ? 2.5 : 4.5;
     var n = Math.round(per * rep.w * rep.h / 1600), M = 10, clouds = [];
     for (var i = 0; i < n; i++) {
-      var c = { x: rnd() * (rep.w + 2 * M), y: rnd() * (rep.h + 2 * M), r: 4 + rnd() * 6, a: 0.12 + rnd() * 0.1 };
+      var c = { x: rnd() * (rep.w + 2 * M), y: rnd() * (rep.h + 2 * M), r: 6 + rnd() * 7, a: 0.12 + rnd() * 0.1 };
       var cv = document.createElement('canvas'), S = 96;
       cv.width = cv.height = S;
       var g = cv.getContext('2d');

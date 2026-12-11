@@ -487,6 +487,10 @@ unscrolled; the CHECK 7 attack on a remembered building is in place.
   opens once by itself when a replay plays to its end.
 - Dry lightning on broken-sky nights (tilt sky bolt, faint flash,
   thunder with sound on).
+- Ruins: a fallen building leaves a burnt footprint (scorched pad,
+  corner stubs, beams) painted into the terrain picture, so it costs
+  nothing per frame; a jump back restores a clean copy and repaints.
+  Cloud shadows made larger and fewer (they read as blotches).
 - Test hooks: placeName(), weather(), kills(), camera({ film, mini,
   goalCheck, director, bolt }).
 
