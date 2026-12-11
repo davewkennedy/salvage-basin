@@ -339,7 +339,10 @@ WHAT'S NEW
      5 carry-over    -     100%        -      99%      4/5 plain (was 0/5)
    "Before" is the 12-10 build and maps. "After" is commit 79d97cc.
    M1 draws: hard 40 then 29, normal 79 then 60 (bots never store the
-   water, so the raids go on). *M4: the bot puts the bearers to work,
+   water, so the raids go on). M1's hard-seat drop is the bots: the
+   map only gained a name. M1 did not get harder for a person: the
+   plain plan still wins 5/5, now in 14:55-15:52 (15-17 min before),
+   and the rash plan still wins 4/5. *M4: the bot puts the bearers to work,
    so they never travel; judge M4 by the escort plan. Normal-seat M2
    and M3 match exactly, because normal is frozen. The hard-seat gains
    there come from the hard AI changes.
