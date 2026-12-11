@@ -68,6 +68,31 @@
     return { spec: 'random:' + STYLES[day % 3] + ':' + s + ':' + (Math.floor(day / 3) % 2 ? 'mirror' : 'rot'),
       seed: s, date: iso };
   }
+  // The daily challenge: today's map with a twist (a 5th spec part the
+  // sim reads, rts/mapgen.h). The twist turns with the days, its own
+  // way, so a style does not always get the same one. Today's map stays
+  // as it is; the challenge is a separate choice (?map=challenge).
+  var MODS = {
+    squalls: { name: 'Squall season', text: 'Dust storms every three minutes or so, the first at two.' },
+    calm: { name: 'Still air', text: 'No dust storms today.' },
+    drought: { name: 'Drought', text: 'The springs do not refill.' },
+    lean: { name: 'Lean times', text: 'Everyone starts with half the usual stock.' },
+    rich: { name: 'Salvage find', text: 'Everyone starts with 400 scrap and 200 salt.' },
+    armed: { name: 'Armed camps', text: 'Everyone starts with two Breakers and a Slinger.' }
+  };
+  var MOD_IDS = ['squalls', 'calm', 'drought', 'lean', 'rich', 'armed'];
+  function modInfo(spec) {
+    var m = /^random:\w+:\d+:\w+:(\w+)$/.exec(spec || '');
+    return m && MODS[m[1]] ? { id: m[1], name: MODS[m[1]].name, text: MODS[m[1]].text } : null;
+  }
+  function dailyChallenge(now) {
+    var d = dailyMap(now);
+    var day = Math.floor(Date.UTC(Math.floor(d.seed / 10000), Math.floor(d.seed / 100) % 100 - 1,
+      d.seed % 100) / 86400000);
+    var id = MOD_IDS[(day * 5 + Math.floor(day / 6)) % 6];
+    var spec = d.spec + ':' + id;
+    return { spec: spec, seed: d.seed, date: d.date, mod: modInfo(spec) };
+  }
   // Missions (maps/<id>.txt, with scenario triggers). A mission started
   // from startMatch stays for this tab (sessionStorage), so New match
   // restarts it; a skirmish or random start clears it.
@@ -116,7 +141,7 @@
   } catch (e) { /* no storage */ }
   aiList[0] = aiLevel;
   function ffaPlayers(spec) {
-    var m = /:ffa([34])$/.exec(spec || '');
+    var m = /:ffa([34])(?::\w+)?$/.exec(spec || '');
     return m ? +m[1] : 2;
   }
   // The mission the Map menu offers: the one being played, unless it is
@@ -142,10 +167,13 @@
     // A cut-short link ("?map=%" or "%E0%A4%A") throws URIError; keep
     // the raw text so it ends in the "not understood" notice below.
     try { urlMap = decodeURIComponent(urlMap); } catch (e) { /* keep raw */ }
-    var um = /^random:(basin|canyon|lakes):(\d{1,10})(?::(rot|mirror|ffa3|ffa4))?$/.exec(urlMap);
-    if (um && +um[2] < 4294967296) {
+    var um = /^random:(basin|canyon|lakes):(\d{1,10})(?::(rot|mirror|ffa3|ffa4)(?::(\w+))?)?$/.exec(urlMap);
+    if (um && +um[2] < 4294967296 && (!um[4] || MODS[um[4]])) {
       seed = +um[2];
-      mapSpec = 'random:' + um[1] + ':' + seed + ':' + (um[3] || 'rot');
+      mapSpec = 'random:' + um[1] + ':' + seed + ':' + (um[3] || 'rot') + (um[4] ? ':' + um[4] : '');
+    } else if (urlMap === 'challenge') {
+      seed = dailyChallenge().seed;
+      mapSpec = dailyChallenge().spec;
     } else if (urlMap === 'daily') {
       seed = dailyMap().seed;
       mapSpec = dailyMap().spec;
@@ -188,8 +216,16 @@
   function mapLabel(spec) {
     var t = /^maps\/(\w+)\.txt$/.exec(spec || '');
     if (t && missionOf(t[1])) return missionOf(t[1]).title;
-    var m = /^random:(\w+):(\d+):(\w+)$/.exec(spec || '');
+    var m = /^random:(\w+):(\d+):(\w+)(?::(\w+))?$/.exec(spec || '');
     if (!m) return 'Skirmish (hand-made map)' + aiTag();
+    if (spec === dailyChallenge().spec) {
+      return 'Daily challenge (' + dailyMap().date + ', ' + STYLE_NAME[m[1]] + ': ' + MODS[m[4]].name + ')' +
+        aiTag(spec);
+    }
+    if (m[4]) {
+      return 'Random ' + STYLE_NAME[m[1]] + ' #' + m[2] + (m[3] === 'mirror' ? ', mirrored' : '') + ', ' +
+        MODS[m[4]].name + aiTag(spec);
+    }
     if (spec === dailyMap().spec) return "Today's map (" + dailyMap().date + ', ' + STYLE_NAME[m[1]] + ')' + aiTag(spec);
     return 'Random ' + STYLE_NAME[m[1]] + ' #' + m[2] + (m[3] === 'mirror' ? ', mirrored' : '') + aiTag(spec);
   }
@@ -241,7 +277,7 @@
     //                not finished yet a line for the win card: "More of
     //                the Wet Season is coming."
     //   night        null on a day map, else { dawnTick } (sim ticks,
-    //                20 a second; 0 = no dawn given). Mission 4: 14400.
+    //                20 a second; 0 = no dawn given). Mission 4: 9600.
     //   playerNames  a mission's clan names by player number, from the
     //                header's "pname" lines ({ 2: 'Ash Wind' }); {} if none
     //   civilSides   players that are townsfolk (header "pcivil <p>", map
@@ -256,6 +292,10 @@
     //                (inclusive) that flood at high water; nextTick is
     //                the tick of the next tide change (0 none). Mission 6.
     //   fordsVersion goes up by one on every ford change
+    //   mapMod       null, or the twist of a random map that has one
+    //                (the daily challenge, or its shared link):
+    //                { id, name, text }, e.g. { id: 'squalls', name:
+    //                'Squall season', text: 'Dust storms every ...' }
     canvasMarks: false,
     night: null,
     convoy: null,
@@ -263,6 +303,7 @@
     fordsVersion: 0,
     playerNames: {},
     civilSides: [],
+    mapMod: modInfo(mapSpec),
     endHow: '',
     campaignDone: function () { return arcDone(1); },
     arcDone: arcDone,
@@ -300,6 +341,10 @@
     //   startMatch({ kind: 'daily', ai }) plays today's map (?map=daily).
     //   dailyMap()   { spec, seed, date } of today's map (local days)
     dailyMap: function () { return dailyMap(); },
+    //   startMatch({ kind: 'challenge', ai }) plays the daily challenge
+    //     (?map=challenge): today's map with a twist.
+    //   dailyChallenge()  { spec, seed, date, mod: { id, name, text } }
+    dailyChallenge: function () { return dailyChallenge(); },
     //   testScript(text, fast) test hook: the next match started (after
     //     startMatch's reload) feeds these "tick line" commands for
     //     player 1 at those sim ticks, and with fast runs the clock flat
@@ -977,11 +1022,11 @@
     if (!ais.slice(0, 3).every(function (v) { return AI_NAMES[v]; })) return false;
     var players = c.players === undefined ? 2 : +c.players;
     if (players !== 2 && players !== 3 && players !== 4) return false;
-    if (kind === 'daily') {
+    if (kind === 'daily' || kind === 'challenge') {
       // A link, so the address bar shows what to share.
       try { localStorage.setItem(AI_KEY, String(lv)); sessionStorage.removeItem(MISSION_KEY); } catch (e) { /* no storage */ }
       newMatchReload = true;
-      location.href = location.pathname + '?map=daily' + location.hash;
+      location.href = location.pathname + '?map=' + (kind === 'daily' ? 'daily' : 'challenge') + location.hash;
       return true;
     } else if (kind === 'tutorial') {
       if (!missionOf(c.mission)) return false;
@@ -1038,7 +1083,7 @@
     var opt = function (v, t, cur) {
       return '<option value="' + v + '"' + (v === cur ? ' selected' : '') + '>' + t + '</option>';
     };
-    var cur = /^random:(\w+):(\d+):(\w+)$/.exec(mapSpec || '');
+    var cur = /^random:(\w+):(\d+):(\w+)(?::\w+)?$/.exec(mapSpec || '');
     // A random map opened from a link shows its own style and layout;
     // otherwise the player's remembered choice (which may be "Any").
     var fromLink = cur && urlMap !== undefined;
@@ -1055,7 +1100,8 @@
     p.innerHTML =
       '<div style="' + HEAD_CSS + 'margin-bottom:8px">Choose a map</div>' +
       '<label style="display:block;margin:4px 0"><input type="radio" name="mm-kind" value="random"' +
-      (!mission && mapSpec !== dailyMap().spec && (mapSpec || choice.kind === 'random') ? ' checked' : '') +
+      (!mission && mapSpec !== dailyMap().spec && mapSpec !== dailyChallenge().spec &&
+        (mapSpec || choice.kind === 'random') ? ' checked' : '') +
       '> Random map: a new one every match</label>' +
       '<div style="margin:2px 0 8px 22px">' +
       '<label>Style <select id="mm-style">' + opt('any', 'Any', curStyle) +
@@ -1073,6 +1119,9 @@
       'the same map: share it with a friend.</div></div>' +
       '<label style="display:block;margin:4px 0"><input type="radio" name="mm-kind" value="daily"' +
       (mapSpec === dailyMap().spec ? ' checked' : '') + '> Today&rsquo;s map: the same for everyone today</label>' +
+      '<label style="display:block;margin:4px 0"><input type="radio" name="mm-kind" value="challenge"' +
+      (mapSpec === dailyChallenge().spec ? ' checked' : '') + '> Daily challenge: today&rsquo;s map, with a twist (' +
+      dailyChallenge().mod.name + ')</label>' +
       '<label style="display:block;margin:4px 0"><input type="radio" name="mm-kind" value="skirmish"' +
       (!mapSpec && choice.kind !== 'random' ? ' checked' : '') + '> Skirmish: the hand-made map</label>' +
       '<label style="display:block;margin:4px 0"><input type="radio" name="mm-kind" value="tutorial"' +
@@ -1112,6 +1161,12 @@
       if (c.kind === 'daily') {
         q('mm-link').textContent = 'Map: ' + mapLabel(dailyMap().spec) + '. Link: ' +
           location.origin + location.pathname + '?map=daily' + aiParam(dailyMap().spec, c.ais);
+        return;
+      }
+      if (c.kind === 'challenge') {
+        var dc = dailyChallenge();
+        q('mm-link').textContent = 'Map: ' + mapLabel(dc.spec) + '. ' + dc.mod.text + ' Link: ' +
+          location.origin + location.pathname + '?map=challenge' + aiParam(dc.spec, c.ais);
         return;
       }
       q('mm-link').textContent = c.kind !== 'random' ? '' : spec ?

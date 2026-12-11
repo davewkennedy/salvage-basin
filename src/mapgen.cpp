@@ -15,6 +15,7 @@
 //      image tiles (World's spawn rule could break a tie differently).
 #include "rts/mapgen.h"
 
+#include <algorithm>
 #include <cstdlib>
 #include <sstream>
 
@@ -29,6 +30,9 @@ namespace {
 constexpr int HQ_SIZE = 3;
 const char* const kNodeKind[NUM_RES] = {"node_a", "node_b", "node_c", "node_d"};
 
+
+// Units a generated map starts with (they stand on a tile, no footprint).
+bool isStartUnit(const std::string& k) { return k == "worker" || k == "melee_a" || k == "ranged_a"; }
 
 struct Gen {
     MapGenParams p;
@@ -243,6 +247,16 @@ struct Gen {
                 if (owners[k]) ents.push_back({"worker", owners[k], ix[k], iy[k], 0});
             }
         }
+        // "armed": two foot soldiers and a slinger left of each HQ (in
+        // its cleared disk).
+        if (p.mod == "armed")
+            for (int i = 0; i < 3; ++i) {
+                int x = hx - 1, y = hy + i, ix[4], iy[4], n = imgs(x, y, ix, iy);
+                for (int k = 0; k < n; ++k) {
+                    keep[size_t(idx(ix[k], iy[k]))] = 1;
+                    if (owners[k]) ents.push_back({i < 2 ? "melee_a" : "ranged_a", owners[k], ix[k], iy[k], 0});
+                }
+            }
         // Near each base: a water hole, scrap, crops and salt.
         bool ok = cluster(0, 2, 2, cx, cy, 5, 8) && cluster(1, 3, 3, cx, cy, 7, 10) &&
                   cluster(3, 2, 1, cx, cy, 6, 10) && cluster(2, 1, 2, cx, cy, 7, 11) &&
@@ -305,7 +319,7 @@ struct Gen {
         for (bool more = true; more;) {
             more = false;
             for (auto& e : ents) {
-                if (e.kind == "hq" || e.kind == "worker" || seen[size_t(idx(e.x, e.y))]) continue;
+                if (e.kind == "hq" || isStartUnit(e.kind) || seen[size_t(idx(e.x, e.y))]) continue;
                 if (touches(e.x, e.y, 1)) {
                     seen[size_t(idx(e.x, e.y))] = 2;
                     more = true;
@@ -313,7 +327,7 @@ struct Gen {
             }
         }
         for (auto& e : ents) {
-            bool isHq = e.kind == "hq", isUnit = e.kind == "worker";
+            bool isHq = e.kind == "hq", isUnit = isStartUnit(e.kind);
             bool ok = isUnit ? seen[size_t(idx(e.x, e.y))] != 0
                              : touches(e.x, e.y, isHq ? HQ_SIZE : 1);
             if (!ok) {
@@ -378,7 +392,7 @@ bool parseMapSpec(const std::string& specIn, MapGenParams& out) {
     std::istringstream in(spec);
     std::string tok;
     while (std::getline(in, tok, ':')) part.push_back(tok);
-    if (part.size() < 3 || part.size() > 4) return false;
+    if (part.size() < 3 || part.size() > 5) return false;
     MapGenParams p;
     if (part[1] == "basin") p.style = MapStyle::Basin;
     else if (part[1] == "canyon") p.style = MapStyle::Canyon;
@@ -391,7 +405,12 @@ bool parseMapSpec(const std::string& specIn, MapGenParams& out) {
     unsigned long long v = std::strtoull(s.c_str(), nullptr, 10);
     if (v > 0xffffffffULL) return false;
     p.seed = uint32_t(v);
-    if (part.size() == 4) {
+    if (part.size() == 5) {
+        const auto& mods = mapMods();
+        if (std::find(mods.begin(), mods.end(), part[4]) == mods.end()) return false;
+        p.mod = part[4];
+    }
+    if (part.size() >= 4) {
         if (part[3] == "rot") p.sym = MapSym::Rotate;
         else if (part[3] == "mirror") p.sym = MapSym::Mirror;
         else if (part[3] == "ffa4" || part[3] == "ffa3") {
@@ -408,7 +427,13 @@ bool parseMapSpec(const std::string& specIn, MapGenParams& out) {
 std::string mapSpecName(const MapGenParams& p) {
     return std::string("random:") + mapStyleName(p.style) + ":" + std::to_string(p.seed) + ":" +
            (p.sym == MapSym::Rotate ? "rot" : p.sym == MapSym::Mirror ? "mirror"
-            : p.players >= 4 ? "ffa4" : "ffa3");
+            : p.players >= 4 ? "ffa4" : "ffa3") +
+           (p.mod.empty() ? "" : ":" + p.mod);
+}
+
+const std::vector<std::string>& mapMods() {
+    static const std::vector<std::string> mods = {"squalls", "calm", "drought", "lean", "rich", "armed"};
+    return mods;
 }
 
 bool generateMap(const MapGenParams& p, MapDef& out, std::string& err, MapGenReport* report) {
@@ -456,6 +481,15 @@ bool generateMap(const MapGenParams& p, MapDef& out, std::string& err, MapGenRep
     // that refill (water is the resource that lasts).
     m.storms = true;
     m.refill = true;
+    // The daily challenge's twist (the layout above is the same).
+    if (p.mod == "squalls") m.squalls = true;
+    if (p.mod == "calm") m.storms = false;
+    if (p.mod == "drought") m.refill = false;
+    for (auto& pl : m.players) {
+        if (p.mod == "lean")
+            for (int r = 0; r < NUM_RES; ++r) pl.stock[r] /= 2;
+        if (p.mod == "rich") pl.stock[1] = 400, pl.stock[2] = 200;
+    }
     for (size_t i = 0; i < m.entities.size(); ++i) m.entities[i].line = int(i) + 1;
     if (report) {
         rep.nearAmount.assign(size_t(np), std::vector<int32_t>(NUM_RES, 0));
@@ -500,7 +534,7 @@ bool generateMap(const MapGenParams& p, MapDef& out, std::string& err, MapGenRep
 bool checkMapReachable(const MapDef& m, std::string& why) {
     std::vector<uint8_t> occ(size_t(m.w) * m.h, 0);
     auto sizeOf = [](const std::string& k) {
-        if (k == "worker" || k.rfind("unit", 0) == 0) return 0;
+        if (isStartUnit(k) || k.rfind("unit", 0) == 0) return 0;
         return k == "hq" ? HQ_SIZE : 1;
     };
     for (auto& e : m.entities) {
@@ -588,7 +622,7 @@ std::string mapToText(const MapDef& m, const std::string& comment) {
         s += '\n';
     }
     s += "end\n";
-    if (m.storms) s += "weather storms\n";
+    if (m.storms) s += m.squalls ? "weather squalls\n" : "weather storms\n";
     if (m.refill) s += "springs refill\n";
     for (auto& p : m.players) {
         s += "player " + std::to_string(p.id) + " stock";
