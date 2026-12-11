@@ -137,7 +137,7 @@ then checks that rts.done records the win with no hand edit, the Map
 menu offers mission 2, and mission 2 brings the veterans and counts
 down.
 campaign_1_winnable is now a scripted plain plan against the mission's
-easy AI on 5 seeds. All five win in 16-17 minutes. It replaces a hard
+easy AI on 5 seeds. All five win in 15-17 minutes. It replaces a hard
 AI in our seat, which won 4 seeds in 40 (seed 7 was one).
 check_no_float is green. Normal AI is unchanged: the two-AI
 determinism test still ends at hash a3477cae2c731791. The
