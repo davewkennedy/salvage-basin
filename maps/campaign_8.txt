@@ -1,0 +1,335 @@
+map 1
+// Campaign mission 8: The Pump House. A night raid with a fixed band:
+// no hall and no training. The Iron Ferry's island camp is round the
+// old pump house in the Old Channel; three rafts are tied up at its
+// landing (east). Burn them and get back to our shore (west). Watchers
+// stand at posts (player 2, "ai none"); a watcher that has us in sight
+// for a few seconds blows the horn, and the camp comes out. Made by a
+// one-off script; the file is the source now.
+size 80 50
+rows
+################################################################################
+#.................~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+#.................~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+#.................~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+#..###............~~~~~~~~~~~~~~~~~~~.........###...................~~~~~~~~~~~#
+#..###............~~~~~~~~~~~~~~~.............###...................~~~~~~~~~~~#
+#..###........................................###.......................~~~~~~~#
+#.............................................###.......................~~~~~~~#
+#.................~~~~~~~~~~~~~~..............###........................~~~~~~#
+#.................~~~~~~~~~~~~~~..............###........................~~~~~~#
+#.................~~~~~~~~~~~~~~.........................................~~~~~~#
+#.................~~~~~~~~~~~~~~.........................................~~~~~~#
+#.................~~~~~~~~~~~~~~........#####............................~~~~~~#
+#.................~~~~~~~~~~~~~~........#####............................~~~~~~#
+#............##...~~~~~~~~~~~~~~........#####............................~~~~~~#
+#............##...~~~~~~~~~~~~~~........#####.............###............~~~~~~#
+#............##...~~~~~~~~~~~~~~..........................###............~~~~~~#
+#.................~~~~~~~~~~~~~~..........................###............~~~~~~#
+#.................~~~~~~~~~~~~~~..........................###............~~~~~~#
+#.................~~~~~~~~~~~~~~..............................##.........~~~~~~#
+#.................~~~~~~~~~~~~~~..............................##.........~~~~~~#
+#.................~~~~~~~~~~~~~~..............................##.........~~~~~~#
+#.................~~~~~~~~~~~~~~.........................................~~~~~~#
+#.................~~~~~~~~~~~~~~.........................................~~~~~~#
+#........................................................................~~~~~~#
+#........................................................................~~~~~~#
+#........................................................................~~~~~~#
+#.................~~~~~~~~~~~~~~.........................................~~~~~~#
+#.................~~~~~~~~~~~~~~.........................................~~~~~~#
+#.................~~~~~~~~~~~~~~..............................##.........~~~~~~#
+#.................~~~~~~~~~~~~~~..............................##.........~~~~~~#
+#.................~~~~~~~~~~~~~~..............................##.........~~~~~~#
+#.................~~~~~~~~~~~~~~..........................###............~~~~~~#
+#.................~~~~~~~~~~~~~~..........................###............~~~~~~#
+#.................~~~~~~~~~~~~~~........#####.............###............~~~~~~#
+#.................~~~~~~~~~~~~~~........#####.............###............~~~~~~#
+#.................~~~~~~~~~~~~~~........#####............................~~~~~~#
+#.................~~~~~~~~~~~~~~........#####............................~~~~~~#
+#.................~~~~~~~~~~~~~~.........................................~~~~~~#
+#.................~~~~~~~~~~~~~~.........................................~~~~~~#
+#.........###.....~~~~~~~~~~~~~~..............###........................~~~~~~#
+#.........###.....~~~~~~~~~~~~~~..............###........................~~~~~~#
+#.........###.....~~~~~~~~~~~~~~..............###.......................~~~~~~~#
+#.................~~~~~~~~~~~~~~..............###.......................~~~~~~~#
+#.................~~~~~~~~~~~~~~~.............###..................~~~~~~~~~~~~#
+#.................~~~~~~~~~~~~~~~~~~~~........###..................~~~~~~~~~~~~#
+#.................~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+#.................~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+#.................~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#
+################################################################################
+end
+// The band.
+entity melee_a 1 8 23
+entity melee_a 1 8 25
+entity melee_a 1 8 27
+entity melee_a 1 9 24
+entity ranged_a 1 6 23
+entity ranged_a 1 6 25
+entity ranged_a 1 6 27
+entity fast_a 1 10 22
+entity fast_a 1 10 28
+// The Iron Ferry: the pump house (a hall), three rafts (lean-tos) at
+// the landing, and the watchers (slingers) at their posts. The camp
+// that comes out at the horn is foot soldiers and riders.
+entity hq 2 52 25
+entity shelter 2 70 12
+entity shelter 2 70 25
+entity shelter 2 70 38
+// The causeway's end: three.
+entity ranged_a 2 34 23
+entity ranged_a 2 34 27
+entity ranged_a 2 36 25
+// The Reed Bank's end: one.
+entity ranged_a 2 35 8
+// Round the pump house: four.
+entity ranged_a 2 49 22
+entity ranged_a 2 55 22
+entity ranged_a 2 49 28
+entity ranged_a 2 55 28
+// By the rafts: one each.
+entity ranged_a 2 67 12
+entity ranged_a 2 67 25
+entity ranged_a 2 67 38
+// A patrol of two riders walks the island north and south.
+entity fast_a 2 60 10
+entity fast_a 2 61 10
+player 1 stock 0 0 0 0
+player 2 stock 0 0 0 0 ai none
+player 2 name Iron Ferry
+
+title Mission 8: The Pump House
+night
+dawn 600
+victory none
+// The watchers and the camp stay on the island.
+leash 2 32 4 72 45
+// The two ways over, dry at night. They flood at first light.
+ford reeds 18 6 31 7 the Reed Bank
+ford causeway 18 24 31 26 the causeway
+
+trigger intro
+do message The Iron Ferry took the lowlands, and the rain still has not stopped. Their rafts go where they like, and whatever the water touches, they take.
+do message Tonight the rafts are tied up at the landing below the old Pump House, on the island in the Old Channel. Without them the Iron Ferry is just a camp on a rock.
+do message We go in the dark with nine, no more. Burn the three rafts and get back to our shore before first light.
+do objective rafts Burn the three rafts at the Pump House landing before first light {until 600}
+do objective quiet Do not let a watcher sound the horn (optional)
+do mark nraft 70 12 North raft
+do mark mraft 70 25 Middle raft
+do mark sraft 70 38 South raft
+do mark cause 35 25 Watchers' fire
+
+trigger tip
+when time >= 10
+do message Tip: at night we see little, and so do they. A watcher needs a few breaths to be sure of us, so strike it fast with everyone, or keep out of its sight. Three or more at one post take too long to silence, and two riders patrol the island.
+
+trigger guides
+when flag won_campaign_7
+do message The Old Mill folk we brought home know the island. They mark every watch post for us, and one of their sons comes with his sling.
+do spawn ranged_a 1 6 21 1
+do mark reed 35 8 Watch post
+do mark house 52 22 Watch post
+do mark nraft 70 12 North raft (watched)
+do mark mraft 70 25 Middle raft (watched)
+do mark sraft 70 38 South raft (watched)
+do reveal 1 32 4 72 45 20
+
+trigger nosound
+when flag !won_campaign_7
+when time >= 20
+do message Our scouts saw a fire at the causeway's end. There will be other watchers on the island that we cannot see from here.
+
+// The patrol: north to south and back, a minute each way.
+trigger patrol_s every 60
+when stock 2 3 == 0
+when time >= 5
+do send 2 60 40 fast_a
+
+trigger patrol_n every 60
+when stock 2 3 == 0
+when time >= 35
+do send 2 60 10 fast_a
+
+// The watch posts. A watcher that has us in its post for a few seconds
+// blows the horn (once: player 2's crops count the horns). The camp then
+// comes out, and every watcher runs to the post that called.
+trigger eyes_cause
+when stock 2 3 == 0
+when area 1 army 32 21 38 29 >= 1
+when area 2 army 32 21 38 29 >= 1
+do message The watcher at the causeway's end has seen something. Silence it fast, or get out of its sight!
+
+trigger horn_cause hold 5
+when stock 2 3 == 0
+when area 1 army 32 21 38 29 >= 1
+when area 2 army 32 21 38 29 >= 1
+do message A horn at the causeway's end! The camp is coming out.
+do give 2 3 1
+do fail quiet
+do spawn melee_a 2 52 29 8
+do spawn fast_a 2 52 30 2
+do send 2 35 25 melee_a
+do send 2 35 25 fast_a
+
+trigger clear_cause
+when area 2 army 32 21 38 29 == 0
+do unmark cause
+
+trigger eyes_reed
+when stock 2 3 == 0
+when area 1 army 32 5 38 11 >= 1
+when area 2 army 32 5 38 11 >= 1
+do message The watcher at the Reed Bank's end has seen something. Silence it fast, or get out of its sight!
+
+trigger horn_reed hold 5
+when stock 2 3 == 0
+when area 1 army 32 5 38 11 >= 1
+when area 2 army 32 5 38 11 >= 1
+do message A horn at the Reed Bank's end! The camp is coming out.
+do give 2 3 1
+do fail quiet
+do spawn melee_a 2 52 29 8
+do spawn fast_a 2 52 30 2
+do send 2 35 8 melee_a
+do send 2 35 8 fast_a
+
+trigger clear_reed
+when area 2 army 32 5 38 11 == 0
+do unmark reed
+
+trigger eyes_house
+when stock 2 3 == 0
+when area 1 army 46 19 58 31 >= 1
+when area 2 army 46 19 58 31 >= 1
+do message The watcher at the pump house has seen something. Silence it fast, or get out of its sight!
+
+trigger horn_house hold 5
+when stock 2 3 == 0
+when area 1 army 46 19 58 31 >= 1
+when area 2 army 46 19 58 31 >= 1
+do message A horn at the pump house! The camp is coming out.
+do give 2 3 1
+do fail quiet
+do spawn melee_a 2 52 29 8
+do spawn fast_a 2 52 30 2
+do send 2 52 22 melee_a
+do send 2 52 22 fast_a
+
+trigger clear_house
+when area 2 army 46 19 58 31 == 0
+do unmark house
+
+trigger eyes_nraft
+when stock 2 3 == 0
+when area 1 army 64 8 72 16 >= 1
+when area 2 army 64 8 72 16 >= 1
+do message The watcher at the north raft has seen something. Silence it fast, or get out of its sight!
+
+trigger horn_nraft hold 5
+when stock 2 3 == 0
+when area 1 army 64 8 72 16 >= 1
+when area 2 army 64 8 72 16 >= 1
+do message A horn at the north raft! The camp is coming out.
+do give 2 3 1
+do fail quiet
+do spawn melee_a 2 52 29 8
+do spawn fast_a 2 52 30 2
+do send 2 67 12 melee_a
+do send 2 67 12 fast_a
+
+trigger eyes_mraft
+when stock 2 3 == 0
+when area 1 army 64 21 72 29 >= 1
+when area 2 army 64 21 72 29 >= 1
+do message The watcher at the middle raft has seen something. Silence it fast, or get out of its sight!
+
+trigger horn_mraft hold 5
+when stock 2 3 == 0
+when area 1 army 64 21 72 29 >= 1
+when area 2 army 64 21 72 29 >= 1
+do message A horn at the middle raft! The camp is coming out.
+do give 2 3 1
+do fail quiet
+do spawn melee_a 2 52 29 8
+do spawn fast_a 2 52 30 2
+do send 2 67 25 melee_a
+do send 2 67 25 fast_a
+
+trigger eyes_sraft
+when stock 2 3 == 0
+when area 1 army 64 34 72 42 >= 1
+when area 2 army 64 34 72 42 >= 1
+do message The watcher at the south raft has seen something. Silence it fast, or get out of its sight!
+
+trigger horn_sraft hold 5
+when stock 2 3 == 0
+when area 1 army 64 34 72 42 >= 1
+when area 2 army 64 34 72 42 >= 1
+do message A horn at the south raft! The camp is coming out.
+do give 2 3 1
+do fail quiet
+do spawn melee_a 2 52 29 8
+do spawn fast_a 2 52 30 2
+do send 2 67 38 melee_a
+do send 2 67 38 fast_a
+
+
+// The rafts (lean-tos). Each burns when nothing of it is left.
+trigger burn_n
+when area 2 shelter 69 11 71 13 == 0
+do unmark nraft
+do message The north raft burns.
+
+trigger burn_m
+when area 2 shelter 69 24 71 26 == 0
+do unmark mraft
+do message The middle raft burns.
+
+trigger burn_s
+when area 2 shelter 69 37 71 39 == 0
+do unmark sraft
+do message The south raft burns.
+
+trigger allburnt
+when fired burn_n
+when fired burn_m
+when fired burn_s
+do complete rafts
+do message All three rafts are burning, and the light wakes the camp. They run for the causeway to cut us off.
+do objective out Bring the band home to our shore (west)
+do mark home 9 25 Our shore
+do spawn melee_a 2 52 29 4
+do send 2 35 25 melee_a
+
+trigger firstlight
+when time >= 480
+do message The sky is grey in the east. Two minutes to first light, and then the water comes up over the crossings.
+
+// Home: three or more of the band on our shore, the rafts burnt.
+trigger quietdone
+when fired allburnt
+when stock 2 3 == 0
+when area 1 army 1 1 17 48 >= 3
+do complete quiet
+
+trigger home
+when fired allburnt
+when area 1 army 1 1 17 48 >= 3
+do complete out
+do unmark home
+do message The rafts burn down to the waterline behind us. The Iron Ferry wakes up a camp on a rock, and the river is ours to cross again.
+do win 1
+
+trigger fallen hold 2
+when units 1 army < 3
+do fail rafts
+do message Too few of the band are left to finish the night's work. The survivors slip into the reeds, and the Iron Ferry keeps its rafts.
+do lose 1
+
+trigger dawn
+when time >= 600
+do flood reeds
+do flood causeway
+do fail rafts
+do message First light, and the water is over the crossings. The Iron Ferry sees us now, and the night's work is undone.
+do lose 1

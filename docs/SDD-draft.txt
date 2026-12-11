@@ -713,8 +713,31 @@ Mission 7 added (2026-12-11):
 - "do flood <ford>" / "do drain <ford>": setFord by trigger, said as
   a Flood line (next=0 with no tide); a repeat does nothing. A map
   should not mix them with "tide", which moves every ford at once.
+Bill's playtest 4 (2026-12-11):
+- A "do halt" within 10 s of the "do go" that ended the last halt
+  takes up that halt's since and press ticks and says no message
+  (World keeps convoyGoneAt_, convoyLastSince_, convoyLastPress_,
+  hashed on convoy maps only). Mission 4's "go" triggers are "every 2
+  hold 4", so raiders flickering in and out of sight at night no
+  longer restart the halt.
+- "when convoy due": the convoy is halted and its press tick has come.
+  Mission 4 presses on with it (it was 75 s of raiders in sight
+  without a break, which a flicker also broke).
+- "player <id> civil" (map, id 2+): townsfolk. Player 1's idle units
+  skip that side's units when they pick a target (Idle in
+  World::step); orders and other sides are unchanged. Constant, not
+  hashed. Header line "pcivil <p>" (replay and @H);
+  RTS_LOCAL.civilSides. Mission 7's field folk.
+Mission 9 added (2026-12-11): "when held <p> <x0> <y0> <x1> <y1>":
+who holds the tiles is the one player (1+) with a soldier there while
+no other player has any unit there; 0 is nobody (empty, contested, or
+only workers). It reads the World and keeps no state, so nothing new
+is hashed. Mission 9's watches use it three ways each (ours, theirs,
+nobody) with "fired !" to fire exactly one, and its decision converts
+a whole player with "do convert" over the map. Arc ends are set in
+viewer/local-engine.js MISSIONS ("arcEnd: true"), not in the map.
  (tests/test_tutorial.cpp scripts a
-player through each one) and maps/campaign_1..7.txt.
+player through each one) and maps/campaign_1..9.txt.
 
 
 13. WEATHER AND WATER  (SRS-WTH-001..006; src/weather.cpp)

@@ -91,6 +91,11 @@ bool MapDef::parse(const std::string& text, const std::string& file, MapDef& out
             std::string& nm = m.players[size_t(id - 1)].name;
             nm = raw.substr(raw.find(" name ") + 6);
             while (!nm.empty() && nm.back() == ' ') nm.pop_back();
+        } else if (w[0] == "player" && w.size() == 3 && w[2] == "civil") {
+            int id = 0;
+            if (!toInt(w[1], id) || id < 2 || id > int(m.players.size()))
+                return fail(lineNo, "'player <id> civil' (2+) after that player's stock line");
+            m.players[size_t(id - 1)].civil = true;
         } else if (w[0] == "player") {
             MapPlayer p;
             bool aiPart = w.size() == 5 + NUM_RES && w[3 + NUM_RES] == "ai";

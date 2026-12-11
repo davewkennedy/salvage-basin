@@ -44,6 +44,12 @@
 //                                    <seconds> (or never)
 //   when lost <player> <what> <cmp> <n>       units/buildings it lost
 //   when flooded [!]<ford id>        that ford is under water (! = dry)
+//   when held <player> <x0> <y0> <x1> <y1>   that player has a soldier
+//                                    in the tiles and no other player has
+//                                    any unit there (player 0: nobody
+//                                    holds them: empty, or contested)
+//   when convoy due                  the convoy is halted and its press-on
+//                                    time has come
 //   when flag [!]<name>              a match flag is set (! = is not);
 //                                    flags come with the match setup,
 //                                    e.g. won_campaign_1 (carry-over)
@@ -87,7 +93,7 @@
 namespace rts {
 
 enum class CondType : uint8_t {
-    Time, Units, Buildings, Area, Stock, Fired, Lost, Flag, Flooded, Gathered
+    Time, Units, Buildings, Area, Stock, Fired, Lost, Flag, Flooded, Gathered, Held, ConvoyDue
 };
 enum class ActType : uint8_t {
     Message, Objective, Complete, Fail, Spawn, Reveal, Give, Send, Mark, Unmark, Win, Lose,
