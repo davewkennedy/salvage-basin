@@ -1044,3 +1044,58 @@ rebuilt. Commits 5c2ec74, 4db8057, 71f431c.
   day, its twist's badge, green with a tick when won, amber when only
   tried, faded when not played, today ringed); hover for the twist and
   the result. Shown once any challenge day is stored.
+
+PASS 19 (2026-12-11 day; Bill round 5 viewer items, AI personalities)
+Merged next b44a489, then 3a08225 (Dale's AI personalities); native and
+wasm rebuilt. Commits a164dcd (Bill r5), then the AI styles commit.
+- M6 tide clock: while the water is low and no 20 s warning is up, the
+  ford chip is a quiet one-liner, "Next high water in 2:10" (the
+  soonest dry ford's nextTick; class .quiet). The warning and "Low
+  water in" chips are unchanged. Checked on M6 seed 1: 3:50 at 0:10.
+- M7 rescued folk: folkSet(p, frameIndex) = units that came over from
+  a civil side (rescueTally joined/taken, plus the newest frame, as
+  the ledger lags one) to a side with no hall. They are never idle
+  workers (no glow, "." skips them), the side panel says "Field folk
+  N" instead of Salvagers (a civil side's people too), and the
+  selection panel and hover tip say "Field folk" (civil-owned ones:
+  "waiting for help"). folkName() is the civil side's name. Checked:
+  4 joined at 0:23, "Idle Salvagers: 0", "Field folk 4 / Army 11".
+- Untouched also needs a building of yours (built, or there at the
+  start). The idle glow is off once rep.end, RTS_LOCAL.missionEnd or
+  the end card is there.
+- Top bar at 1366 keeps one row: at 1000 px and wider the header does
+  not wrap; #live-status and #groups shrink with an ellipsis (groups
+  have a full-text title); the word "Groups" hides under 1500 px.
+  Measured: 1366 ends at 1354 px, 1180 still one row.
+- Items 5 (weir scrap row on the M6 card) and 6 (attack-move) wait on
+  Dale's hooks; neither is in next yet.
+- AI personalities (Dale, SRS-AI-008): replay-parse reads "pstyle <p>
+  <id> <name>|<text>" into r.pstyles (test in test_parse.js).
+  aiStyleOf(p): live RTS_LOCAL.aiStyle, else rep.pstyles; known ids
+  only (STYLE_NAMES rusher/boomer/turtle). Side panel: under a rival's
+  name, a badge and "Wall-keepers today" (named sides: "Iron Ferry
+  are Raiders today"; replays drop "today") with the hint below, also
+  under fog. End card: "Their plan: Raiders - <hint>" (free-for-all
+  and replays: "P3's plan:"). Title: the Skirmish card adds "their
+  plan <badge> Wall-keepers" when RTS_LOCAL.aiStyles forces one.
+  Badges drawn in modIcon: st-rusher two charging chevrons, st-boomer
+  a gabled hall and a roof going up, st-turtle a block wall and a
+  pennant. Scratch: boom/r5c.json, r5d.json, r5e.json (title).
+- Judgement: the title badge shows even when Normal is picked (normal
+  plays no plan); its tooltip says so.
+- Attack-move (Dale's command 8, SRS-CMD-007): A arms it while you
+  have units selected (amove); the next left-click on the map sends {
+  type: 'attackmove', units, x, y, queue } (Shift keeps it armed for
+  more points); Esc or right-click disarms (Esc then keeps the
+  selection). The pointer gets a pulsing red-orange sight ring and a
+  plate "Attack-move: left-click where to go" (drawAmoveCursor, screen
+  space). Units on order 6 draw an orange dashed line and an X to the
+  spot; the selection panel says "Attack-move to (x, y)". Parser:
+  ORDER_NAMES[6] 'Attack-move', CMD_NAMES[8] 'AttackMove'. How to
+  play and a title tip teach it. NEEDS Dale: 'attackmove: 8' in the
+  TYPES maps of viewer/local-engine.js and tools/live_server.js (not
+  my files; asked via Hank).
+- M6 end card: countedObjectives() reads "N/M" from
+  RTS_LOCAL.objectives (Dale's {gathered} tag); a line naming the
+  weir gives a "Scrap for the weir 412 of 800" row (green when met),
+  above Objectives done.

@@ -17,6 +17,7 @@
   var fogView = 0;          // 0 all, else player
   var selected = [];        // entity ids
   var placing = -1;         // live: building kind being placed
+  var amove = false;        // live: A pressed, the next left-click attack-moves
   var mouse = { x: 0, y: 0, in: false };
   var drag = null;          // live: {x0, y0, x1, y1} in canvas px
   var view = { tile: 8, dpr: 1 };
@@ -896,6 +897,30 @@
   function streakText(n) { return n + (n === 1 ? ' day' : ' days'); }
   // A small badge per twist, drawn in code (32 px, 2x).
   var modArt = {};
+  // AI personalities (Dale, SRS-AI-008): live RTS_LOCAL.aiStyle { p: {
+  // id, name, text } }, replays "pstyle" header lines (rep.pstyles).
+  // Easy and hard rivals on skirmish and random maps only.
+  var STYLE_NAMES = { rusher: 'Raiders', boomer: 'Builders', turtle: 'Wall-keepers' };
+  function aiStyleOf(p) {
+    if (!rep) return null;
+    var L = window.RTS_LOCAL, s = live ? L && L.aiStyle && L.aiStyle[p] : rep.pstyles && rep.pstyles[p];
+    return s && s.id && STYLE_NAMES[s.id] ? s : null;
+  }
+  // Under the side's name: "Iron Ferry are Raiders today", or for an
+  // unnamed side just "Raiders today" (the heading says "Player 2").
+  function styleLine(p, s) {
+    var who = pName(p), when = live ? ' today' : '';
+    return /^Player \d+$/.test(who) ? s.name + when : who + ' are ' + s.name + when;
+  }
+  // The title's skirmish card, when a link or the Map menu chose the
+  // rivals' plan for this tab (RTS_LOCAL.aiStyles, e.g. "turtle").
+  function forcedPlan() {
+    var L = window.RTS_LOCAL, ids = L && typeof L.aiStyles === 'string' ? L.aiStyles.split(',') : [];
+    ids = ids.filter(function (v, i) { return STYLE_NAMES[v] && ids.indexOf(v) === i; });
+    if (!ids.length) return '';
+    return ' <span class="plan" title="Easy and hard rivals play this plan (normal has none)">&middot; their plan <img alt="" src="' + modIcon('st-' + ids[0]) + '">' +
+      esc(ids.map(function (v) { return STYLE_NAMES[v]; }).join(', ')) + '</span>';
+  }
   function modIcon(id) {
     if (modArt[id]) return modArt[id];
     var d = 2, c = document.createElement('canvas');
@@ -966,6 +991,30 @@
       g.strokeStyle = '#d9b27a'; g.lineWidth = 1.4;
       g.beginPath(); g.moveTo(24, 26); g.quadraticCurveTo(13, 22, 10, 9); g.stroke();
       g.fillStyle = '#9a9088'; g.beginPath(); g.arc(10, 9, 2.6, 0, Math.PI * 2); g.fill();
+    } else if (id === 'st-rusher') {
+      // Raiders: two chevrons charging, dust kicked up behind.
+      line('#e07a52', 3, [9, 9, 16, 16, 9, 23]);
+      line('#f0b07a', 3, [17, 9, 24, 16, 17, 23]);
+      g.fillStyle = '#b98a52';
+      [[4, 12], [3, 17], [5, 21]].forEach(function (p) { g.fillRect(p[0], p[1], 1.8, 1.8); });
+    } else if (id === 'st-boomer') {
+      // Builders: a gabled hall, a second roof rising beside it.
+      g.fillStyle = '#8a6a48'; g.fillRect(6, 17, 12, 9);
+      g.fillStyle = '#c48a3c'; g.beginPath(); g.moveTo(4, 18); g.lineTo(12, 10); g.lineTo(20, 18); g.closePath(); g.fill();
+      g.fillStyle = '#6b5236'; g.fillRect(19, 20, 8, 6);
+      line('#e8c48a', 1.3, [18, 21, 23, 15, 28, 21]);
+      line('#d9b27a', 1.2, [23, 15, 23, 11]); line('#d9b27a', 1.2, [21, 12, 25, 12]);
+      g.fillStyle = '#2a1e14'; g.fillRect(10, 21, 4, 5);
+    } else if (id === 'st-turtle') {
+      // Wall-keepers: a block wall with a pennant over it.
+      g.fillStyle = '#8f8a80';
+      for (var row = 0; row < 3; row++) for (var col = 0; col < 4; col++) {
+        var bx = 4 + col * 6 + (row % 2 ? 3 : 0);
+        if (bx > 24) continue;
+        g.fillRect(bx, 16 + row * 4, 5.2, 3.2);
+      }
+      line('#d9b27a', 1.3, [16, 16, 16, 5]);
+      g.fillStyle = '#c9584a'; g.beginPath(); g.moveTo(16.5, 5); g.lineTo(24, 7.5); g.lineTo(16.5, 10); g.closePath(); g.fill();
     } else {
       g.fillStyle = '#e8c48a'; g.font = 'bold 16px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('?', 16, 17);
     }
@@ -1994,6 +2043,7 @@
     lap('bars+orders+marks');
     if (placing >= 0 && mouse.in) drawGhost();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
+    if (live && !photo) drawAmoveCursor();
     if (drag) {
       ctx.fillStyle = 'rgba(255,233,168,.08)';
       ctx.fillRect(Math.min(drag.x0, drag.x1), Math.min(drag.y0, drag.y1),
@@ -2512,7 +2562,9 @@
       var k = rep.kinds[d.e.kind], e = d.e;
       if (k.cat !== 'u') return;
       var p = scr(d.x, d.y), q = null, col = '#ffe14d';
-      if (e.order === 1) q = scr((e.ox + 0.5) * sub(), (e.oy + 0.5) * sub());
+      if (e.order === 1 || e.order === 6) q = scr((e.ox + 0.5) * sub(), (e.oy + 0.5) * sub());
+      if (e.order === 6) col = '#ff9a4a';  // attack-move: orange
+      else if (e.order === 1) { /* move */ }
       else if (e.target && byId.has(e.target)) {
         var td = byId.get(e.target);
         q = scr(td.x, td.y);
@@ -2531,7 +2583,7 @@
       ctx.stroke();
       ctx.setLineDash([]);
       ctx.globalAlpha = 1;
-      if (e.order === 1) {
+      if (e.order === 1 || e.order === 6) {
         var s = Math.max(3 * view.dpr, view.tile * 0.15);
         ctx.strokeStyle = col;
         ctx.lineWidth = Math.max(1.5, view.tile / 12);
@@ -3485,13 +3537,18 @@
       var out = P.defeated || (p !== 1 && sideSeen[p] && wk + army + bld + nfolk === 0);
       html += '<div class="pl' + (fogView && p !== fogView ? ' slim' : '') + ' p' + p + '"><div class="name">' + esc(pName(p)) +
         (live && p === 1 ? ' (you)' : '') + (out ? (civil(p) ? ' <span class="kv">none left out there</span>' : ' <span class="defeated">defeated</span>') : '') + '</div>';
+      // The rival's plan (AI personality) and its one-line hint.
+      var sty = !out && !(live && p === 1) && aiStyleOf(p);
+      var styHtml = !sty ? '' : '<div class="aistyle"><img alt="" src="' + modIcon('st-' + sty.id) + '"><span>' +
+        esc(styleLine(p, sty)) + '<small>' + esc(sty.text) + '</small></span></div>';
       if (fogView && p !== fogView) {
         if (out) { html += '</div>'; continue; }
         // Under one player's fog the others' economy is hidden, live and
         // in replays (switch Fog to All to see everything).
-        html = html.replace(/<\/div>$/, ' <span class="kv">(hidden by fog)</span></div>') + '</div>';
+        html = html.replace(/<\/div>$/, ' <span class="kv">(hidden by fog)</span></div>') + styHtml + '</div>';
         continue;
       }
+      html += styHtml;
       html += '<div class="res">';
       for (var r = 0; r < 4; r++) html += '<span data-tip="' + esc(resTip(r)) + '"><img class="ri" alt="" src="' + Art.resourceIcon(r, 32) + '"><span class="kv">' + esc(resName(r)) + '</span> ' + P.stock[r] + '</span>';
       html += '</div>';
@@ -3562,7 +3619,7 @@
         if (k.cat !== 'n') rows.push(['HP', e.hp + ' / ' + k.hp]);
         if (k.cat === 'u') {
           var o = R.ORDER_NAMES[e.order] || ('order ' + e.order);
-          if (e.order === 1) o += ' to (' + e.ox + ', ' + e.oy + ')';
+          if (e.order === 1 || e.order === 6) o += ' to (' + e.ox + ', ' + e.oy + ')';
           else if (e.target) {
             var te = fr.ents.get(e.target);
             o += ' ' + (te ? esc(kindName(te.kind)) + (te.owner ? ' (P' + te.owner + ')' : '') : '#' + e.target);
@@ -3835,11 +3892,17 @@
     var p = canvasPos(ev);
     if (ev.button === 0 && placing < 0 && markClick(p)) return;
     if (ev.button === 2) {
+      if (amove) { amove = false; return; }
       if (placing >= 0) { placing = -1; updateBuildPanel(); return; }
       if (live) rightClick(p, ev.shiftKey);
       return;
     }
     if (ev.button !== 0) return;
+    if (live && amove) {
+      attackMove(p, ev.shiftKey);
+      if (!ev.shiftKey) amove = false;
+      return;
+    }
     if (live && placing >= 0) {
       var g = ghostTile();
       var builders = ownSelected().filter(function (e) { return rep.kinds[e.kind].canBuild; });
@@ -4122,6 +4185,47 @@
     fx.marker(x, y, col);
     Sfx.play('command');
   }
+  // Attack-move: every selected unit of yours walks to the tile and
+  // fights what it sees on the way (workers just walk; Dale's engine).
+  function attackMove(p, queue) {
+    var units = ownSelected().filter(function (e) { return rep.kinds[e.kind].cat === 'u'; });
+    var s = toSub(p.x, p.y), tx = Math.floor(s.x / sub()), ty = Math.floor(s.y / sub());
+    if (!units.length || tx < 0 || ty < 0 || tx >= rep.w || ty >= rep.h) return;
+    coach.commanded = true;
+    send({ type: 'attackmove', units: units.map(function (e) { return e.id; }), x: tx, y: ty, queue: queue });
+    barkFor(units, 'attack');
+    cmdMark('255,140,74', s.x / sub(), s.y / sub());
+  }
+  // The pointer while attack-move is armed: a red-orange sight ring
+  // round the cursor and a small plate saying what a click does.
+  function drawAmoveCursor() {
+    if (!amove || !mouse.in) return;
+    if (!ownSelected().some(function (e) { return rep.kinds[e.kind].cat === 'u'; })) { amove = false; return; }
+    var d = view.dpr, x = mouse.x, y = mouse.y, r = 11 * d, pulse = 0.5 + 0.5 * Math.sin(animT * 6);
+    ctx.save();
+    ctx.lineWidth = 2 * d;
+    ctx.strokeStyle = 'rgba(0,0,0,.55)';
+    ctx.beginPath(); ctx.arc(x, y, r + d, 0, Math.PI * 2); ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,' + Math.round(120 + 40 * pulse) + ',74,.95)';
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke();
+    // Four ticks pointing in, like a sight.
+    [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(function (o) {
+      ctx.beginPath();
+      ctx.moveTo(x + o[0] * (r + 5 * d), y + o[1] * (r + 5 * d));
+      ctx.lineTo(x + o[0] * (r - 4 * d), y + o[1] * (r - 4 * d));
+      ctx.stroke();
+    });
+    var lab = 'Attack-move: left-click where to go';
+    ctx.font = '600 ' + Math.round(12 * d) + 'px Bahnschrift, "Segoe UI", sans-serif';
+    var tw = ctx.measureText(lab).width + 14 * d, th = 20 * d;
+    var lx = Math.min(canvas.width - tw - 4 * d, x + r + 8 * d), ly = Math.max(4 * d, y - r - th - 2 * d);
+    plateSmall(lx, ly, tw, th);
+    ctx.fillStyle = '#ffd0a8';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(lab, lx + tw / 2, ly + th / 2 + 0.5 * d);
+    ctx.restore();
+  }
   function rightClick(p, queue) {
     var units = ownSelected();
     if (units.length) coach.commanded = true;
@@ -4215,8 +4319,20 @@
   window.addEventListener('keydown', function (ev) {
     if (ev.target.tagName === 'INPUT' || ev.target.tagName === 'SELECT') return;
     if (ev.key === ' ') { togglePlay(); ev.preventDefault(); }
-    if (ev.key === 'Escape') { placing = -1; selected = []; updateBuildPanel(); }
+    if (ev.key === 'Escape') {
+      if (amove) { amove = false; return; }  // Esc first drops attack-move, keeps the selection
+      placing = -1; selected = []; updateBuildPanel();
+    }
     if (live && ev.key === '.') nextIdle();
+    // Attack-move (Dale's command 8): A, then left-click the ground.
+    // The units walk there and fight what they meet on the way.
+    if (live && (ev.key === 'a' || ev.key === 'A') && !ev.ctrlKey && !ev.altKey && !ev.metaKey &&
+        !document.querySelector('#info-body button[data-key="A"]')) {
+      if (ownSelected().some(function (e) { return rep.kinds[e.kind].cat === 'u'; }) && !rep.end) {
+        amove = true; placing = -1; updateBuildPanel();
+      }
+      ev.preventDefault();
+    }
     if (live && ev.key === ',') selectArmy();
     // Train / Build hotkeys: a selected building's Train buttons first,
     // else the Build buttons of a selected worker.
@@ -5252,6 +5368,21 @@
     st.textContent = missionInfo() ? result(rep.end.winner).title : full;
     st.title = full;
   }
+  // Objectives with a running count, from RTS_LOCAL.objectives: [{ label,
+  // n, of }]. The label: "Scrap for the weir" when the line names one,
+  // else "<Resource> brought home" by the resource it names.
+  function countedObjectives() {
+    var L = window.RTS_LOCAL, out = [];
+    (L && Array.isArray(L.objectives) ? L.objectives : []).forEach(function (o) {
+      var t = String(o && o.text || ''), m = /(\d+)\s*\/\s*(\d+)/.exec(t);
+      if (!m) return;
+      var res = '';
+      for (var r = 0; r < 4 && !res; r++) if (new RegExp('\\b' + resName(r) + '\\b', 'i').test(t)) res = resName(r);
+      var label = /\bweir\b/i.test(t) ? (res || 'Scrap') + ' for the weir' : (res || 'Count') + (res ? ' brought home' : '');
+      out.push({ label: label, n: +m[1], of: +m[2] });
+    });
+    return out;
+  }
   function showEndCard() {
     if (!rep || !rep.end || $('endcard')) return;
     var r = result(rep.end.winner), S = matchStats(), np = rep.meta.players || 2;
@@ -5324,6 +5455,11 @@
           (S[p].out ? '<small> out ' + fmtTime(S[p].out) + '</small>' : '') + '</td>';
       }).join('') + '</tr>' + body;
     }
+    // A counted objective (M6's weir, Dale's {gathered} tag: "...: 412/800
+    // (3:10 left)") gets its own row, "Scrap for the weir 412 of 800".
+    if (mi && live && cols.length === 1) countedObjectives().forEach(function (c) {
+      body = '<tr><td>' + esc(c.label) + '</td><td' + (c.n >= c.of ? ' class="top"' : '') + '>' + c.n + ' of ' + c.of + '</td></tr>' + body;
+    });
     if (mi && mi.objs[1]) body = '<tr><td>Objectives done</td><td>' + mi.objs[0] + ' of ' + mi.objs[1] + '</td></tr>' + body;
     var L = window.RTS_LOCAL;
     var canStart = !!(L && typeof L.startMatch === 'function');
@@ -5364,6 +5500,12 @@
           (cs.now ? ' <span class="nowrap">&middot; Challenge streak ' + streakText(cs.now) + '</span>' : '') + '</p>';
       }
       if (live && /^https?:$/.test(location.protocol)) btns += '<button id="ec-share" title="A link to this map and its twist, for anyone">Copy link</button>';
+    }
+    // The rivals' plans (AI personalities): "Their plan: Raiders".
+    for (var sp = 1; sp <= (rep.meta.players || 2); sp++) {
+      var sst = !(live && sp === 1) && aiStyleOf(sp);
+      if (sst) modLine += '<p class="ec-mod ec-plan"><img alt="" src="' + modIcon('st-' + sst.id) + '"><span>' +
+        ((rep.meta.players || 2) > 2 || !live ? esc(pShort(sp)) + "'s plan: " : 'Their plan: ') + '<b>' + esc(sst.name) + '</b> &middot; ' + esc(sst.text) + '</span></p>';
     }
     card.innerHTML = '<div class="ec-inner">' + (mi ? '<p class="ec-kicker">' + esc(mi.title) + '</p>' :
       place ? '<p class="ec-kicker">' + esc(place.name) + '</p>' : '') +
@@ -5786,7 +5928,7 @@
     try { localStorage.setItem('rts.helpOpen', helpBox.open ? '1' : '0'); } catch (e) { /* no storage */ }
   });
   $('help').innerHTML = window.RTS_LIVE
-    ? '<b>Goal:</b> destroy every enemy unit and building.<br>Hover over anything on the map for its name.<br><b>Play:</b> left-click or drag to select your units; right-click ground to move, a resource to gather, an enemy to attack, your unfinished building to help build. Shift queues. S stops. "." or the Idle button picks the next idle worker; "," selects your whole army. Double-click a unit for all of its kind on screen. Click again on a crowd for the next unit in it. Wheel or +/- zooms; arrow keys, the middle mouse button, the screen edges or the minimap move around; H goes home. Q W E R T: the Train or Build buttons (the letter is on each button). Ctrl+1-9 (or Alt+1-9) stores the selection as a group, Shift+number adds to it, the number selects it, twice looks at it. With a building selected, right-click sets its rally point. With a worker selected, pick a building on the right and click to place it. Select a building to train units. <b>View:</b> V tilts the board, [ and ] turn it; Alt+drag (or Shift+middle-drag) swings the camera around freely, Alt+wheel turns. P is photo mode.'
+    ? '<b>Goal:</b> destroy every enemy unit and building.<br>Hover over anything on the map for its name.<br><b>Play:</b> left-click or drag to select your units; right-click ground to move, a resource to gather, an enemy to attack, your unfinished building to help build. Shift queues. S stops. A then left-click the ground attack-moves: they walk there and fight whatever they meet on the way (Esc or right-click cancels). "." or the Idle button picks the next idle worker; "," selects your whole army. Double-click a unit for all of its kind on screen. Click again on a crowd for the next unit in it. Wheel or +/- zooms; arrow keys, the middle mouse button, the screen edges or the minimap move around; H goes home. Q W E R T: the Train or Build buttons (the letter is on each button). Ctrl+1-9 (or Alt+1-9) stores the selection as a group, Shift+number adds to it, the number selects it, twice looks at it. With a building selected, right-click sets its rally point. With a worker selected, pick a building on the right and click to place it. Select a building to train units. <b>View:</b> V tilts the board, [ and ] turn it; Alt+drag (or Shift+middle-drag) swings the camera around freely, Alt+wheel turns. P is photo mode.'
     : 'Hover over anything on the map for its name.<br><b>Keys:</b> space plays or pauses. Click to select; shift-click adds. Fog shows what one player could see. Wheel or +/- zooms; arrow keys, the middle mouse button or the minimap move around. <b>View:</b> V tilts the board, [ and ] turn it; Alt+drag (or Shift+middle-drag) swings the camera around freely, Alt+wheel turns. P is photo mode.';
 
   // ---------------------------------------------------------- view tools
@@ -6354,7 +6496,7 @@
       '<h1>Salvage Basin</h1>' +
       '<p class="tag">Water is power. Scrap is everything else.</p>' +
       '<div class="title-menu">' +
-      '<button id="title-skirmish" class="big">Skirmish<small>The hand-made basin, you against the computer</small></button>' +
+      '<button id="title-skirmish" class="big">Skirmish<small>The hand-made basin, you against the computer' + forcedPlan() + '</small></button>' +
       (canRandom ? '<div class="row"><button id="title-random" class="big">Random map<small>A new basin every match</small></button>' +
         '<select id="title-style" title="Map style"><option value="any">Any style</option><option value="basin">Open basin</option>' +
         '<option value="canyon">Canyon</option><option value="lakes">Dry lakes</option></select>' +
@@ -6522,6 +6664,7 @@
     'Right-click a building you saw earlier, even in the fog, to send an attack at it.',
     '"." picks the next idle Salvager. H looks at home.',
     'Ctrl+1 to 9 keeps a group; press the number to get it back, twice to look at it.',
+    'A, then left-click the ground: your fighters walk there and take on anything they meet on the way.',
     'P is photo mode. Every picture you save goes on the Roll, and the Roll prints a contact sheet.',
     'V tilts the board. Alt+drag swings the camera all the way around.',
     'Today\'s map is the same basin for everyone, all day.',
