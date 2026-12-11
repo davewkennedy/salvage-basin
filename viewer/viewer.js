@@ -3944,6 +3944,7 @@
       '<button id="photo-grid" title="Rule-of-thirds grid (not saved)">Grid</button>' +
       '<button id="photo-border" title="A film border, saved with the picture">Border</button>' +
       '<button id="photo-save" class="primary">Save picture</button>' +
+      '<button id="photo-roll" title="This session\'s pictures: a contact sheet">Roll <span>' + rollLoad().length + '</span></button>' +
       '<button id="photo-exit" title="Leave photo mode (P or Esc)">Done</button>');
     document.body.appendChild(bar);
     $('photo-light').oninput = function () { phaseTest = +this.value / 1000; if (!opts.day) { opts.day = true; viewMenuState(); } };
@@ -3953,6 +3954,7 @@
     $('photo-mini').onclick = function () { photo.mini = !photo.mini; this.classList.toggle('on', photo.mini); };
     $('photo-border').onclick = function () { photo.border = !photo.border; this.classList.toggle('on', photo.border); };
     $('photo-save').onclick = savePhoto;
+    $('photo-roll').onclick = function () { if ($('photo-sheet')) closeRoll(); else openRoll(); };
     $('photo-exit').onclick = leavePhoto;
     resize();
   }
@@ -3963,6 +3965,7 @@
     phaseTest = p.phase;
     document.body.classList.remove('photo');
     if ($('photo-bar')) $('photo-bar').remove();
+    closeRoll();
     if (live && !p.wasPaused && !(rep && rep.end)) { post('go'); setLivePaused(false); }
     if (!live && !p.wasPaused) togglePlay();
     resize();
@@ -4075,6 +4078,7 @@
     draw();
     drawPhotoFrame(true);
     selected = keepSel; mouse.in = keepIn;
+    rollAdd();
     var name = 'salvage-basin-' + new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-') + '.png';
     canvas.toBlob(function (b) {
       if (!b) { toast('Could not make the picture', 'info'); return; }
@@ -4087,11 +4091,232 @@
       Sfx.play('ui');
     }, 'image/png');
   }
+
+  // ------------------------------------------------ the roll (contact sheet)
+  // Every picture saved in photo mode this session is kept as a small
+  // JPEG in sessionStorage (it survives New match, which reloads the
+  // page, and goes when the tab closes). Roll opens the strip: click a
+  // frame to ring it in grease pencil as a keeper, Sheet lays them all
+  // out as one contact sheet (film strips with sprocket holes and edge
+  // numbers on a paper print) to save as a PNG.
+  var ROLL_KEY = 'rts.roll', ROLL_MAX = 12, ROLL_W = 480;
+  var rollMem = null;
+  function rollLoad() {
+    if (rollMem) return rollMem;
+    rollMem = [];
+    try { rollMem = JSON.parse(sessionStorage.getItem(ROLL_KEY) || '[]') || []; } catch (e) { rollMem = []; }
+    return rollMem;
+  }
+  function rollStore() {
+    var r = rollLoad();
+    for (;;) {
+      try { sessionStorage.setItem(ROLL_KEY, JSON.stringify(r)); return; } catch (e) {
+        if (r.length <= 1) return;  // too big even alone: keep it in memory only
+        r.shift();
+      }
+    }
+  }
+  function rollAdd() {
+    var W = canvas.width, H = canvas.height;
+    if (!W || !H) return;
+    var c = document.createElement('canvas');
+    c.width = ROLL_W; c.height = Math.max(1, Math.round(ROLL_W * H / W));
+    var g = c.getContext('2d');
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(canvas, 0, 0, c.width, c.height);
+    var pn = rep && placeName(rep.meta.map);
+    var r = rollLoad();
+    r.push({ src: c.toDataURL('image/jpeg', 0.86), place: pn ? pn.name : mapTitle(), t: fmtTime(Math.floor(headTick)),
+      film: (FILMS[photo && photo.film] || FILMS[0]).name, keep: false, at: Date.now() });
+    while (r.length > ROLL_MAX) r.shift();
+    rollStore();
+    if ($('photo-roll')) {
+      var b = $('photo-roll');
+      b.querySelector('span').textContent = r.length;
+      b.classList.remove('wind'); void b.offsetWidth; b.classList.add('wind');
+    }
+    if ($('photo-sheet')) openRoll();
+  }
+  function mapTitle() {
+    var m = rep && String(rep.meta.map || '');
+    return m ? m.replace(/^.*[\\/]/, '').replace(/\.\w+$/, '').replace(/[_-]+/g, ' ') : 'Salvage Basin';
+  }
+  function closeRoll() {
+    if ($('photo-sheet')) $('photo-sheet').remove();
+    if ($('ps-print')) $('ps-print').remove();
+    if ($('photo-roll')) $('photo-roll').classList.remove('on');
+  }
+  function openRoll() {
+    if ($('photo-sheet')) $('photo-sheet').remove();
+    var r = rollLoad();
+    var frames = r.map(function (f, i) {
+      return '<button class="ps-frame' + (f.keep ? ' keeper' : '') + '" data-i="' + i + '" title="Ring it as a keeper (click again to rub it out)">' +
+        '<span class="ps-num">' + (i + 1) + 'A</span><img alt="" src="' + f.src + '">' +
+        '<span class="ps-cap"><b>' + esc(f.place) + '</b><i>' + esc(f.t) + ' · ' + esc(f.film) + '</i></span></button>';
+    }).join('');
+    var p = el('div', { id: 'photo-sheet', role: 'dialog', 'aria-label': 'The roll: pictures saved this session' },
+      '<div class="ps-head"><b>The roll</b><small>' + (r.length ? r.length + ' of ' + ROLL_MAX + ' frames · click a frame to ring a keeper' :
+        'Empty. Every Save picture adds a frame here.') + '</small></div>' +
+      (r.length ? '<div class="ps-strip">' + frames + '</div>' : '') +
+      '<div class="ps-btns">' + (r.length ? '<button id="ps-sheet" class="primary">Contact sheet</button><button id="ps-clear">Clear roll</button>' : '') +
+      '<button id="ps-close">Close</button></div>');
+    document.body.appendChild(p);
+    if ($('photo-roll')) $('photo-roll').classList.add('on');
+    Array.prototype.forEach.call(p.querySelectorAll('.ps-frame'), function (b) {
+      b.onclick = function () {
+        var f = r[+b.getAttribute('data-i')];
+        f.keep = !f.keep;
+        b.classList.toggle('keeper', f.keep);
+        rollStore();
+        Sfx.play('ui');
+      };
+    });
+    $('ps-close').onclick = closeRoll;
+    if ($('ps-clear')) $('ps-clear').onclick = function () {
+      r.length = 0; rollStore();
+      if ($('photo-roll')) $('photo-roll').querySelector('span').textContent = '0';
+      openRoll();
+    };
+    if ($('ps-sheet')) $('ps-sheet').onclick = showSheet;
+  }
+  // Load every frame, then paint the sheet; cb(canvas).
+  function buildSheet(cb) {
+    var r = rollLoad().slice(), left = r.length, imgs = [];
+    if (!left) { cb(null); return; }
+    r.forEach(function (f, i) {
+      var im = new Image();
+      im.onload = im.onerror = function () { imgs[i] = im; if (--left === 0) cb(paintSheet(r, imgs)); };
+      im.src = f.src;
+    });
+  }
+  function paintSheet(r, imgs) {
+    var n = r.length, cols = n <= 3 ? n : n <= 4 ? 2 : n <= 9 ? 3 : 4, rows = Math.ceil(n / cols);
+    var FW = 360, FH = 225, GAP = 14, EDGE = 34, M = 48, HEAD = 92, STRIP = FH + 2 * EDGE, SGAP = 22, FOOT = 46;
+    var W = M * 2 + cols * FW + (cols - 1) * GAP + 2 * GAP, H = HEAD + rows * STRIP + (rows - 1) * SGAP + FOOT + M / 2;
+    var c = document.createElement('canvas');
+    c.width = W; c.height = H;
+    var g = c.getContext('2d');
+    // Paper: warm white with a faint tooth and a darker edge.
+    g.fillStyle = '#efe7d8'; g.fillRect(0, 0, W, H);
+    var R = 7;
+    for (var k = 0; k < 2600; k++) {
+      R = (R * 1103515245 + 12345) & 0x7fffffff;
+      var x = R % W; R = (R * 1103515245 + 12345) & 0x7fffffff;
+      g.fillStyle = (R & 1) ? 'rgba(120,96,64,.06)' : 'rgba(255,255,255,.25)';
+      g.fillRect(x, R % H, 2, 1);
+    }
+    var vg = g.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.3, W / 2, H / 2, Math.hypot(W, H) / 2);
+    vg.addColorStop(0, 'rgba(90,64,36,0)'); vg.addColorStop(1, 'rgba(90,64,36,.16)');
+    g.fillStyle = vg; g.fillRect(0, 0, W, H);
+    // Heading, in the hand of whoever printed it.
+    g.fillStyle = '#2a1f16'; g.textBaseline = 'alphabetic'; g.textAlign = 'left';
+    g.font = '600 30px Bahnschrift, "Segoe UI", sans-serif';
+    g.fillText('SALVAGE BASIN', M, 52);
+    var hw = g.measureText('SALVAGE BASIN').width;
+    g.font = '400 18px Bahnschrift, "Segoe UI", sans-serif';
+    g.fillStyle = '#6b5640';
+    g.fillText('CONTACT SHEET  ·  ' + n + (n === 1 ? ' FRAME' : ' FRAMES'), M + hw + 18, 52);
+    g.textAlign = 'right';
+    var d = new Date(r[r.length - 1].at || Date.now());
+    g.fillText(d.toISOString().slice(0, 10), W - M, 52);
+    g.fillStyle = 'rgba(42,31,22,.5)'; g.fillRect(M, 66, W - 2 * M, 1.5);
+    // Strips.
+    for (var row = 0; row < rows; row++) {
+      var y0 = HEAD + row * (STRIP + SGAP), inRow = Math.min(cols, n - row * cols);
+      var sw = inRow * FW + (inRow - 1) * GAP + 2 * GAP, sx = M;
+      g.save();
+      g.shadowColor = 'rgba(40,24,10,.35)'; g.shadowBlur = 8; g.shadowOffsetY = 3;
+      g.fillStyle = '#17120d'; g.fillRect(sx, y0, sw, STRIP);
+      g.restore();
+      g.fillStyle = '#efe7d8';
+      for (var hx = sx + 9; hx < sx + sw - 14; hx += 22) {
+        roundRect(g, hx, y0 + 5, 12, 9, 2); roundRect(g, hx, y0 + STRIP - 14, 12, 9, 2);
+      }
+      for (var ci = 0; ci < inRow; ci++) {
+        var i = row * cols + ci, f = r[i], im = imgs[i];
+        var fx0 = sx + GAP + ci * (FW + GAP), fy0 = y0 + EDGE;
+        g.fillStyle = '#050403'; g.fillRect(fx0, fy0, FW, FH);
+        if (im && im.width) {
+          var s = Math.max(FW / im.width, FH / im.height), dw = im.width * s, dh = im.height * s;
+          g.save(); g.beginPath(); g.rect(fx0, fy0, FW, FH); g.clip();
+          g.drawImage(im, fx0 + (FW - dw) / 2, fy0 + (FH - dh) / 2, dw, dh);
+          g.restore();
+        }
+        // Edge print: frame number above, place and time below.
+        g.font = '11px Consolas, monospace'; g.fillStyle = '#d98f3c'; g.textAlign = 'left'; g.textBaseline = 'middle';
+        g.fillText('▸ ' + (i + 1) + 'A', fx0 + 2, y0 + 24);
+        g.textAlign = 'right'; g.fillStyle = 'rgba(217,143,60,.55)';
+        g.fillText('SALVAGE BASIN', fx0 + FW - 2, y0 + 24);
+        g.textAlign = 'left'; g.fillStyle = 'rgba(240,214,166,.85)';
+        g.fillText(clip(g, f.place + '  ·  ' + f.t + '  ·  ' + f.film, FW - 4), fx0 + 2, y0 + STRIP - 24);
+        if (f.keep) greaseRing(g, fx0 + FW / 2, fy0 + FH / 2, FW / 2 + 5, FH / 2 + 8, i);
+      }
+    }
+    // Footer note in pencil.
+    var keepers = r.filter(function (f) { return f.keep; }).length;
+    g.font = 'italic 15px "Segoe Print", "Comic Sans MS", cursive'; g.fillStyle = 'rgba(70,56,44,.8)';
+    g.textAlign = 'left'; g.textBaseline = 'alphabetic';
+    g.fillText(keepers ? keepers + (keepers === 1 ? ' keeper' : ' keepers') + ' ringed' : 'no keepers ringed yet', M, H - M / 2 - 4);
+    return c;
+  }
+  function roundRect(g, x, y, w, h, rr) {
+    g.beginPath();
+    g.moveTo(x + rr, y); g.arcTo(x + w, y, x + w, y + h, rr); g.arcTo(x + w, y + h, x, y + h, rr);
+    g.arcTo(x, y + h, x, y, rr); g.arcTo(x, y, x + w, y, rr); g.closePath(); g.fill();
+  }
+  function clip(g, s, w) {
+    if (g.measureText(s).width <= w) return s;
+    while (s.length > 1 && g.measureText(s + '…').width > w) s = s.slice(0, -1);
+    return s + '…';
+  }
+  // A grease-pencil ring: two loose passes that do not quite close.
+  function greaseRing(g, cx, cy, rx, ry, seed) {
+    g.save();
+    g.lineCap = 'round'; g.lineJoin = 'round';
+    for (var pass = 0; pass < 2; pass++) {
+      var a0 = -2.2 + pass * 0.35 + (seed % 3) * 0.2, len = Math.PI * 2 + 0.45, wob = 0.03 + pass * 0.015;
+      g.strokeStyle = pass ? 'rgba(214,52,36,.55)' : 'rgba(214,52,36,.88)';
+      g.lineWidth = pass ? 3 : 5;
+      g.beginPath();
+      for (var s = 0; s <= 64; s++) {
+        var a = a0 + len * s / 64, wv = 1 + wob * Math.sin(a * 3 + seed + pass) + 0.02 * Math.sin(a * 7 + pass * 2);
+        var x = cx + Math.cos(a) * rx * wv, y = cy + Math.sin(a) * ry * wv - 3 * Math.sin(a * 0.5);
+        if (s) g.lineTo(x, y); else g.moveTo(x, y);
+      }
+      g.stroke();
+    }
+    g.restore();
+  }
+  function showSheet() {
+    buildSheet(function (c) {
+      if (!c) return;
+      if ($('ps-print')) $('ps-print').remove();
+      var o = el('div', { id: 'ps-print', role: 'dialog', 'aria-label': 'Contact sheet' },
+        '<div class="pr-img"></div><div class="pr-btns"><button id="ps-save" class="primary">Save sheet</button>' +
+        '<button id="ps-back">Back to the roll</button></div>');
+      c.style.width = '100%'; c.style.height = 'auto';
+      o.querySelector('.pr-img').appendChild(c);
+      o.querySelector('.pr-img').style.maxWidth = 'min(100%, calc((100vh - 120px) * ' + (c.width / c.height).toFixed(3) + '))';
+      document.body.appendChild(o);
+      $('ps-back').onclick = function () { o.remove(); };
+      $('ps-save').onclick = function () {
+        c.toBlob(function (b) {
+          if (!b) { toast('Could not make the sheet', 'info'); return; }
+          var a = document.createElement('a');
+          a.href = URL.createObjectURL(b);
+          a.download = 'salvage-basin-contact-sheet-' + new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-') + '.png';
+          document.body.appendChild(a); a.click();
+          setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+          Sfx.play('ui');
+        }, 'image/png');
+      };
+    });
+  }
   window.addEventListener('keydown', function (ev) {
     if (ev.target.tagName === 'INPUT' || ev.target.tagName === 'SELECT' || ev.ctrlKey || ev.altKey || ev.metaKey) return;
     if (titleOpen) return;
     if (ev.key === 'p' || ev.key === 'P') togglePhoto();
-    if (photo && ev.key === 'Escape') leavePhoto();
+    if (photo && ev.key === 'Escape') { if ($('ps-print')) $('ps-print').remove(); else if ($('photo-sheet')) closeRoll(); else leavePhoto(); }
     if (ev.key === 'm' || ev.key === 'M') toggleSound();
     if (ev.key === 'n' || ev.key === 'N') toggleDay();
     if (ev.key === 'l' || ev.key === 'L') toggleLife();
@@ -4440,6 +4665,18 @@
       if (o.director !== undefined && !!o.director !== !!director) toggleDirector();
       if (o.bolt) { bolt.wait = 0; }
       return { zoom: cam.zoom, cx: cam.cx, cy: cam.cy, angle: cam.angle, mode: proj.mode };
+    },
+    // Photo roll hooks: { add } takes a picture (no download), { keep: i }
+    // rings frame i, { open }, { sheet } shows the contact sheet,
+    // { clear }; returns the frame count.
+    roll: function (o) {
+      o = o || {};
+      if (o.clear) { rollLoad().length = 0; rollStore(); }
+      if (o.add && photo) { draw(); drawPhotoFrame(true); rollAdd(); }
+      if (o.keep !== undefined && rollLoad()[o.keep]) { rollLoad()[o.keep].keep = true; rollStore(); }
+      if (o.open) openRoll();
+      if (o.sheet) showSheet();
+      return rollLoad().length;
     },
     perf: function () { return perf.ms.slice(); },
     laps: function () {
