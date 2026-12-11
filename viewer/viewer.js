@@ -856,6 +856,7 @@
   }
   function lookAt(tx, ty) {
     glide = null;
+    directorOff();
     cam.cx = tx;
     cam.cy = ty;
     applyCam();
@@ -864,7 +865,100 @@
   // other camera move cancels it.
   var glide = null;
   function glideTo(tx, ty) {
+    directorOff();
     glide = { x0: cam.cx, y0: cam.cy, x1: tx, y1: ty, t: 0, dur: 0.55 };
+  }
+  // Director camera (View menu or C; replays, or live once the match
+  // is over or you are out and watching): the camera finds the action
+  // by itself like a match broadcast. Every 2 s it scores 8-tile
+  // patches of the map by fighting units and fresh falls (only what
+  // the fog view can see), cuts with a slow glide to a new hot spot,
+  // follows it smoothly, and between fights drifts to the biggest
+  // army. Tilted, the board turns slowly too. Any pan, minimap click
+  // or alert jump hands the camera back.
+  var director = null;
+  function directorAllowed() { return !live || watching || !!(rep && rep.end); }
+  function toggleDirector() {
+    if (!rep) return;
+    if (director) { directorOff(true); return; }
+    if (!directorAllowed()) { toast('The director camera is for replays and for watching after a match', 'info'); return; }
+    director = { next: 0, tx: cam.cx, ty: cam.cy, label: '' };
+    if (!$('director-chip')) $('stage').appendChild(el('div', { id: 'director-chip', role: 'status' }, '<i></i>Director<span></span>'));
+    viewMenuState();
+  }
+  function directorOff(said) {
+    if (!director) return;
+    director = null;
+    if ($('director-chip')) $('director-chip').remove();
+    viewMenuState();
+    if (said) toast('Director camera off', 'info');
+  }
+  function directorPick() {
+    var fr = rep.frames[frameIndex()], prev = rep.frames[Math.max(0, frameIndex() - 6)], B = 8, cells = {}, S = sub();
+    var add = function (x, y, w) {
+      var key = Math.floor(x / B) + ',' + Math.floor(y / B), c = cells[key];
+      if (!c) c = cells[key] = { w: 0, x: 0, y: 0 };
+      c.w += w; c.x += x * w; c.y += y * w;
+    };
+    fr.ents.forEach(function (e) {
+      var k = rep.kinds[e.kind];
+      if (k.cat !== 'u' || !canSee(fr, fogView, e)) return;
+      if (e.order === 4) add(e.x / S, e.y / S, k.carry > 0 ? 0.5 : 1);
+    });
+    prev.ents.forEach(function (e) {
+      var k = rep.kinds[e.kind];
+      if (fr.ents.has(e.id) || k.cat === 'n' || !canSee(prev, fogView, e)) return;
+      add(e.x / S, e.y / S, k.cat === 'b' ? 6 : 3);
+    });
+    var best = null;
+    Object.keys(cells).forEach(function (key) {
+      var c = cells[key];
+      // Neighbouring patches count half, so a fight on a patch edge is
+      // not split in two.
+      var p = key.split(',').map(Number), w = c.w;
+      [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(function (d) { var n = cells[(p[0] + d[0]) + ',' + (p[1] + d[1])]; if (n) w += n.w / 2; });
+      if (!best || w > best.w) best = { w: w, x: c.x / c.w, y: c.y / c.w };
+    });
+    if (best && best.w >= 3) return { x: best.x, y: best.y, label: 'the fighting' };
+    // No fight: the biggest army of any side (or of yours, live).
+    var armies = {};
+    fr.ents.forEach(function (e) {
+      var k = rep.kinds[e.kind];
+      if (k.cat !== 'u' || k.carry > 0 || !canSee(fr, fogView, e)) return;
+      var a = armies[e.owner] || (armies[e.owner] = { n: 0, x: 0, y: 0 });
+      a.n++; a.x += e.x / S; a.y += e.y / S;
+    });
+    var big = null;
+    Object.keys(armies).forEach(function (o) { var a = armies[o]; if (a.n >= 3 && (!big || a.n > big.n)) big = { n: a.n, x: a.x / a.n, y: a.y / a.n, o: +o }; });
+    if (big) return { x: big.x, y: big.y, label: (live && big.o === 1 ? 'your' : 'Player ' + big.o + "'s") + ' army' };
+    return null;
+  }
+  function updateDirector(dt) {
+    if (!director || !rep) return;
+    if (!directorAllowed()) { directorOff(); return; }
+    director.next -= dt;
+    if (director.next <= 0) {
+      director.next = 2;
+      var t = directorPick();
+      if (t) {
+        var far = Math.hypot(t.x - director.tx, t.y - director.ty) > 10;
+        director.tx = t.x; director.ty = t.y;
+        if (far) glide = { x0: cam.cx, y0: cam.cy, x1: t.x, y1: t.y, t: 0, dur: 1.8 };
+        if (t.label !== director.label && $('director-chip')) {
+          director.label = t.label;
+          $('director-chip').querySelector('span').textContent = ' · ' + t.label;
+        }
+      }
+    }
+    if (!glide) {
+      var f = Math.min(1, dt * 0.8);
+      cam.cx += (director.tx - cam.cx) * f;
+      cam.cy += (director.ty - cam.cy) * f;
+      if (!proj.isTop() && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        cam.angle += dt * 0.025; cam.angleTo = cam.angle;
+      }
+      applyCam();
+    }
   }
   function updateGlide(dt) {
     if (!glide) return;
@@ -885,6 +979,7 @@
   }
   function panBy(dxPx, dyPx) {
     glide = null;
+    directorOff();
     var d = proj.screenDelta(dxPx, dyPx);
     cam.cx += d.x;
     cam.cy += d.y;
@@ -3392,6 +3487,7 @@
       updatePan(dt);
       updateTurn(dt);
       updateGlide(dt);
+      updateDirector(dt);
       updateGroupsLabel();
       updateIdle();
       updateTip();
@@ -3530,6 +3626,7 @@
   }
   function viewMenuState() {
     if ($('life-btn')) $('life-btn').setAttribute('aria-checked', opts.life ? 'true' : 'false');
+    if ($('dir-btn')) $('dir-btn').setAttribute('aria-checked', director ? 'true' : 'false');
     if ($('day-btn')) $('day-btn').setAttribute('aria-checked', opts.day ? 'true' : 'false');
     if ($('tilt-btn')) $('tilt-btn').setAttribute('aria-checked', opts.tilt && !leavingTilt ? 'true' : 'false');
     var preset = !opts.tilt || leavingTilt ? 'top' : cam.pitchTo === PITCH.low ? 'low' : 'tilted';
@@ -3560,6 +3657,7 @@
     item('day-btn', 'Day and night', 'N', toggleDay);
     item('tilt-btn', 'Tilt view (2.5D)', 'V', function () { setTilt(!opts.tilt); });
     item('life-btn', 'Wildlife and dust devils', 'L', toggleLife);
+    item('dir-btn', 'Director camera', 'C', toggleDirector);
     item('fx-btn', 'Reduce effects (faster)', '', function () {
       opts.fx = lowFx() ? 'full' : 'low';
       try { localStorage.setItem('rts.fx', opts.fx); } catch (e) { /* */ }
@@ -3783,6 +3881,7 @@
     if (ev.key === 'm' || ev.key === 'M') toggleSound();
     if (ev.key === 'n' || ev.key === 'N') toggleDay();
     if (ev.key === 'l' || ev.key === 'L') toggleLife();
+    if (ev.key === 'c' || ev.key === 'C') toggleDirector();
     if (ev.key === 'v' || ev.key === 'V') { setTilt(!opts.tilt); viewMenuState(); }
     if (ev.key === '[') turnBy(-1);
     if (ev.key === ']') turnBy(1);
@@ -4117,6 +4216,7 @@
       if (o.birds) fx.feedBirds(o.birds[0], o.birds[1]);
       lookAt(o.x !== undefined ? o.x : cam.cx, o.y !== undefined ? o.y : cam.cy);
       if (o.goalCheck) goalClearOfHome();
+      if (o.director !== undefined && !!o.director !== !!director) toggleDirector();
       return { zoom: cam.zoom, cx: cam.cx, cy: cam.cy, angle: cam.angle, mode: proj.mode };
     },
     perf: function () { return perf.ms.slice(); },

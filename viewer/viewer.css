@@ -568,3 +568,14 @@ body.photo #story-banner, body.photo #storm-chip, body.photo #watching, body.pho
 #goal.low { top: auto; bottom: 18px; }
 #photo-bar button, #photo-bar label { white-space: nowrap; }
 #photo-bar select { font-size: 13px; }
+/* Director camera chip: a small "on air" light. */
+#director-chip { position: absolute; left: 12px; bottom: 12px; z-index: 6; pointer-events: none;
+  padding: 4px 10px 4px 8px; border-radius: 3px; font: 600 12px Bahnschrift, "Segoe UI", sans-serif;
+  letter-spacing: .12em; text-transform: uppercase; color: #f6e2bd; background: rgba(22,16,11,.78);
+  border: 1px solid rgba(224,164,88,.5); }
+#director-chip span { letter-spacing: .04em; text-transform: none; font-weight: 400; color: var(--muted); }
+#director-chip i { display: inline-block; width: 8px; height: 8px; margin-right: 7px; border-radius: 50%;
+  background: #e2402c; box-shadow: 0 0 6px #e2402c; animation: dir-rec 1.4s ease-in-out infinite; }
+@keyframes dir-rec { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { #director-chip i { animation: none; } }
+body.photo #director-chip { display: none; }
