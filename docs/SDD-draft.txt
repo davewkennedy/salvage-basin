@@ -203,6 +203,22 @@ Steps, all integer and from one PCG32 (seed, style):
      style after 8).
 Random maps turn on "weather storms" and "springs refill" (section 13).
 
+Free-for-all (SRS-FFA-001..006): layout "ffa4" or "ffa3" (MapSym::Quad,
+MapGenParams.players), 88 x 72. Terrain is drawn in the top-left
+quarter and copied under both mirrors; every later placement goes to
+all four images: (x,y) player 1, (W-1-x,H-1-y) player 2, (W-1-x,y)
+player 3, (x,H-1-y) player 4. ffa3 places no base in player 4's
+corner (its resources stay, so it is open ground worth taking). The
+reach check and nearAmount run per player; rts_mapgen --check covers
+the two layouts beside rot and mirror. 2-player layouts draw from the
+RNG exactly as before, so their maps and hashes are unchanged.
+Skills: LiveSetup.aiLevels (players 2, 3, ...), rts_live --ai 3,1,2,
+wasm rts_set_ai_list, meta "mode=live ai=3,1,2"; --verify reads the
+list back. rts_headless --ai takes up to four values. The web Map menu
+has Players 2/3/4 and a skill row per rival (local-engine.js, rts.ai.list).
+A defeated player's units are gone; the match runs until one side is
+left (the human may watch the rest or start a new match).
+
 
 5. PATHFINDING  (SRS-MOV-001, 002, 005, 008)
 ------------------------------------------------------------------------------

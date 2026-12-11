@@ -73,6 +73,7 @@ function wrap(M) {
       startMap: M._rts_start_map ? M.cwrap('rts_start_map', 'number', ['number', 'string']) : null,
       setAi: M._rts_set_ai ? M.cwrap('rts_set_ai', null, ['number']) : null,
       setFlags: M._rts_set_flags ? M.cwrap('rts_set_flags', null, ['string']) : null,
+      setAiList: M._rts_set_ai_list ? M.cwrap('rts_set_ai_list', null, ['string']) : null,
       input: M.cwrap('rts_input', null, ['string']),
       tick: M.cwrap('rts_tick', 'string', []),
       replay: M.cwrap('rts_replay', 'string', []),
@@ -115,6 +116,7 @@ function handle(m) {
       gen = m.gen;
       if (api.setAi) api.setAi(m.ai | 0);
       if (api.setFlags) api.setFlags(String(m.flags || ''));
+      if (api.setAiList) api.setAiList(String(m.ais || ''));
       var rc = m.map && api.startMap ? api.startMap(m.seed >>> 0, String(m.map))
         : api.start(m.seed >>> 0);
       if (rc !== 0) throw new Error('rts_start(' + m.seed + (m.map ? ', ' + m.map : '') + ') returned ' + rc);

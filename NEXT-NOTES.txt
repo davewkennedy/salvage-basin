@@ -23,9 +23,9 @@ WHAT'S NEW
    last three messages and flags on the map.
 4. Campaign missions 1, 2 and 3.
    "The Dry Season": race the Rust Gate clan to the springs of the
-   Green Hollow. A scripted dust storm at 1:40, store 600 water while
-   raids come every 3 minutes, then raze their HQ. You lose if your HQ
-   falls.
+   Green Hollow. A scripted dust storm at 1:40, store 300 water while
+   raids come every 2 minutes (a tip says to build a drop-off by the
+   springs), then raze their HQ. You lose if your HQ falls.
    "The Salt Road": hold a canyon camp for eight minutes against four
    raider waves and a squall, with a supply drop at 5:00. Doing nothing
    loses; a hard AI in your seat holds.
@@ -68,6 +68,27 @@ WHAT'S NEW
    for everyone on a UTC day. The seed is the date (20261210), and the
    style and layout turn with the days. RTS_LOCAL.dailyMap() and
    startMatch({kind: 'daily'}) let a title screen offer it.
+10. Free-for-all: 3 or 4 players on a random map.
+   "random:canyon:9:ffa4" (or ffa3) is an 88 x 72 map with four-way
+   symmetry: every start is the image of the others under both
+   mirrors. In ffa3 the fourth corner stays open ground with its
+   resources. Each rival has its own skill: Map menu "Players 2/3/4"
+   and a skill row per rival, rts_live --ai 3,1,2, rts_headless --ai
+   2,3,1,2, wasm rts_set_ai_list. The replay meta keeps the list
+   ("mode=live ai=3,1,2"), and a replay verifies with that list only.
+   rts_mapgen --check now sweeps rot, mirror, ffa3 and ffa4.
+11. Bill's playtest batch 1 (all fixed, with tests): T4 "Raid beaten"
+   waits for the last raider; flags moved off walled-in heaps, and a
+   test checks every flag is reachable; campaign 1 retuned (300 water,
+   raids really come, a newcomer plan finishes in under 11 min); T2
+   tips and objective text; the storm chip counts sim time; the camera
+   glides to each new flag.
+12. Hooks for Boomhauer's end card and canvas flags: RTS_LOCAL.marks
+   [{id,x,y,text}], canvasMarks, nextMission, missionEnd {won,text},
+   spawned (ids from a new @T "spawn <ids>" story line), players and
+   ais. Every mission's win and lose trigger says its own closing line
+   (tested); a concede gets a plain "Mission failed." line instead of
+   whatever briefing came last.
 
 HOW TO TRY IT
 ------------------------------------------------------------------------------
@@ -75,6 +96,7 @@ HOW TO TRY IT
             Boomhauer's title screen). Try "Mission 1: The Dry Season".
   Headless: build/rts_headless --map random:lakes:7 --ai 1,3
             build/rts_live --map maps/campaign_1.txt --ai 3
+            build/rts_headless --map random:basin:3:ffa4 --ai 2,3,1,2
             build/rts_mapgen random:canyon:42:mirror     (prints the map)
             build/rts_mapgen --check 100                 (fairness sweep)
             bash tools/ai_levels.sh 6 40                 (level vs level)
@@ -82,11 +104,13 @@ HOW TO TRY IT
 
 TESTS
 ------------------------------------------------------------------------------
-86 unit tests, plus CTest 8/8 (mapgen_check is new). Wasm parity
-passes. Web smoke and modes smoke pass; modes smoke covers the Map
-menu, tutorial 1 to its first objective, a hard AI on a random map, and
-the campaign start. check_no_float is green. Normal AI is unchanged:
-the two-AI determinism test still ends at hash a3477cae2c731791. The
+95 unit tests, plus CTest 8/8 (mapgen_check is new; live verify now
+covers a 4-player match). Wasm parity passes. Web smoke and modes
+smoke pass; modes smoke covers the Map menu, tutorial 1 to its first
+objective (flags, glide, spawned ids), a hard AI on a random map, a
+4-player free-for-all, the campaign start and a conceded mission.
+check_no_float is green. Normal AI is unchanged: the two-AI
+determinism test still ends at hash a3477cae2c731791. The
 12 saved replays in rts-game/matches verify as before: 6 match, and
 the 6 older ones mismatched before this run too (the 12-08 build gives
 the same split).
@@ -111,8 +135,14 @@ JUDGEMENT CALLS (David: change any of these)
   a camp here" works.
 - The AI level rides in the replay meta line ("mode=live ai=N"), and
   verify reads it. Normal is byte-for-byte the old AI.
-- Campaign raids only come while the Rust Gate army is 5 or less. That
-  stops the rival snowballing, and hard-AI-as-player wins it.
+- Campaign 1 raids come every 2 minutes while the Rust Gate army is 9
+  or less (it was 5, and the AI keeps 6, so they never came). A hard
+  AI in the player's seat still wins it.
+- Free-for-all: when you are defeated the match goes on between the
+  computer players; you can watch or start a new one. No alliances.
+  The menu's "Opponent" skill is opponent 2's; 3 and 4 have their own.
+- The end card's mission text is the closing line of the trigger that
+  ended it, if said within 2 ticks of the end; else a plain line.
 - Easy may be too easy and hard isn't brutal. No level cleans up the
   last few stragglers well, so many AI-vs-AI games end with no winner.
   A human finishes them fine.

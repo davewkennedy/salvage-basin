@@ -40,12 +40,28 @@ bool parseLiveCmd(const std::string& line, Command& c) {
     return true;
 }
 
-std::vector<BasicAi> makeLiveAis(const World& w, uint64_t seed, int aiLevel) {
+std::vector<int> parseAiLevels(const std::string& s) {
+    std::vector<int> v;
+    size_t a = 0;
+    while (a <= s.size()) {
+        size_t b = s.find(',', a);
+        if (b == std::string::npos) b = s.size();
+        int n = std::atoi(s.substr(a, b - a).c_str());
+        v.push_back(n >= 1 && n <= 3 ? n : 0);
+        a = b + 1;
+    }
+    return v;
+}
+
+std::vector<BasicAi> makeLiveAis(const World& w, uint64_t seed, int aiLevel,
+                                 const std::vector<int>& aiLevels) {
     std::vector<BasicAi> ais;
     for (int p = 2; p <= w.numPlayers(); ++p) {
         if (w.aiLevel(p) <= 0) continue;  // "ai none" stays idle
         AiConfig cfg;
         cfg.level = aiLevel > 0 ? aiLevel : w.aiLevel(p);
+        if (size_t(p - 2) < aiLevels.size() && aiLevels[size_t(p - 2)] > 0)
+            cfg.level = aiLevels[size_t(p - 2)];
         ais.emplace_back(p, seed, cfg);
     }
     return ais;
@@ -173,7 +189,11 @@ bool verifyLiveReplay(const std::string& text, const std::string& label, LiveSet
             auto p = line.find(" seed=");
             if (p != std::string::npos) s.seed = std::strtoull(line.c_str() + p + 6, nullptr, 10);
             auto ai = line.find(" ai=");
-            if (ai != std::string::npos) s.aiLevel = std::atoi(line.c_str() + ai + 4);
+            if (ai != std::string::npos) {
+                std::string v = line.substr(ai + 4, line.find(' ', ai + 4) - ai - 4);
+                if (v.find(',') != std::string::npos) s.aiLevels = parseAiLevels(v);
+                else s.aiLevel = std::atoi(v.c_str());
+            }
             auto ev = line.find(" every=");
             if (ev != std::string::npos) every = std::max(1, std::atoi(line.c_str() + ev + 7));
             auto mo = line.find(" mode=");
@@ -224,7 +244,7 @@ bool verifyLiveReplay(const std::string& text, const std::string& label, LiveSet
         result = "error: " + err;
         return false;
     }
-    std::vector<BasicAi> ais = makeLiveAis(w, s.seed, s.aiLevel);
+    std::vector<BasicAi> ais = makeLiveAis(w, s.seed, s.aiLevel, s.aiLevels);
     ReplayWriter writer;
     DisplayNames names;
     if (expand) {
@@ -293,12 +313,17 @@ bool LiveMatch::start(const LiveSetup& s, std::FILE* replay, Sink sink, std::str
     rf_ = replay;
     // The AI level rides on the meta line's mode field: "mode=live ai=3".
     std::string mode = s_.aiLevel > 0 ? "live ai=" + std::to_string(s_.aiLevel) : "live";
+    if (!s_.aiLevels.empty()) {
+        mode = "live ai=";
+        for (size_t i = 0; i < s_.aiLevels.size(); ++i)
+            mode += (i ? "," : "") + std::to_string(s_.aiLevels[i]);
+    }
     if (!s_.flags.empty()) mode += " flags=" + s_.flags;
     file_.begin(rf_, w_, mapName_, s_.seed, s_.every, &names_, mode);
     block("@H", ReplayWriter::headerText(w_, mapName_, s_.seed, s_.every, &names_, mode));
     block("@K " + std::to_string(w_.tick()), stream_.frameText(w_, false));
     if (w_.hasScenario() || w_.hasWeather()) block("@T " + std::to_string(w_.tick()), storyText(w_, true));
-    ais_ = makeLiveAis(w_, s_.seed, s_.aiLevel);
+    ais_ = makeLiveAis(w_, s_.seed, s_.aiLevel, s_.aiLevels);
     return true;
 }
 

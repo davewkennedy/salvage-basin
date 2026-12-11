@@ -401,3 +401,44 @@ TEST(campaign_1_newcomer_pace) {
     CHECK_MSG(doneAt > 0 && doneAt <= 11 * 60, "water done at " + std::to_string(doneAt) + " s");
     CHECK_MSG(raids >= 2, std::to_string(raids) + " raids");
 }
+
+TEST(mission_endings_have_their_own_words) {
+    // The end card shows the closing message of the trigger that ended
+    // the mission: every win and lose trigger says one first, and every
+    // mission that can be lost (one with a rival) has a lose trigger.
+    // (Hank: a quick loss showed the opening briefing.)
+    const char* files[] = {"tutorial_1.txt", "tutorial_2.txt", "tutorial_3.txt", "tutorial_4.txt",
+                           "campaign_1.txt", "campaign_2.txt", "campaign_3.txt"};
+    for (const char* f : files) {
+        MapDef m;
+        std::string err;
+        REQUIRE(MapDef::loadFile(std::string(RTS_SOURCE_DIR) + "/maps/" + f, m, err));
+        int loses = 0, wins = 0;
+        for (auto& t : m.scenario.triggers) {
+            bool said = false;
+            for (auto& a : t.acts) {
+                if (a.type == ActType::Message) said = true;
+                if (a.type == ActType::Win || a.type == ActType::Lose) {
+                    CHECK_MSG(said, std::string(f) + ": trigger " + t.id + " ends without a message");
+                    (a.type == ActType::Win ? wins : loses)++;
+                }
+            }
+        }
+        CHECK_MSG(wins > 0, std::string(f) + ": no win");
+        bool rival = std::string(f) == "tutorial_4.txt" || std::string(f).rfind("campaign_", 0) == 0;
+        CHECK_MSG(!rival || loses > 0, std::string(f) + ": no lose trigger");
+    }
+    // And a real loss: campaign 2 with the camp burned down ends on the
+    // lose line, not on a briefing.
+    Bot b("campaign_2.txt");
+    int hx = -1, hy = -1;
+    for (auto& e : b.w.entities())
+        if (e.owner == 1 && b.w.data().kinds[e.kind].name == "hq") hx = tileOf(e.pos.x), hy = tileOf(e.pos.y);
+    REQUIRE(hx >= 0);
+    uint16_t mk = uint16_t(b.w.data().find("melee_a"));
+    for (int i = 0; i < 30; ++i) b.w.spawnForSetup(mk, 2, hx - 4 + i % 10, hy + 3 + i / 10);
+    b.run(6 * 60, [] {});
+    REQUIRE(b.w.winner() == 2);
+    REQUIRE(!b.said.empty());
+    CHECK_MSG(b.said.back().find("fallen") != std::string::npos, b.said.back());
+}

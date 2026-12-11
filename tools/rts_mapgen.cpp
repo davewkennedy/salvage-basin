@@ -35,7 +35,10 @@ bool sameMap(const MapDef& a, const MapDef& b) {
 
 // Every tile equals its image; every entity has an image entity of the
 // same kind (owner 1 <-> 2, nodes stay neutral).
-bool symmetric(const MapDef& m, MapSym sym, std::string& why) {
+bool symmetricQuad(const MapDef& m, int players, std::string& why);
+
+bool symmetric(const MapDef& m, MapSym sym, std::string& why, int players = 2) {
+    if (sym == MapSym::Quad) return symmetricQuad(m, players, why);
     auto imgT = [&](int x, int y, int& ox, int& oy) {
         ox = m.w - 1 - x;
         oy = sym == MapSym::Rotate ? m.h - 1 - y : y;
@@ -65,6 +68,59 @@ bool symmetric(const MapDef& m, MapSym sym, std::string& why) {
     return true;
 }
 
+// Free-for-all: terrain and nodes mirror left-right and top-bottom;
+// player p's entities are player 1's under the flip of its corner (2
+// both, 3 left-right, 4 top-bottom); with 3 players the bottom-left
+// corner holds no player's entities.
+bool symmetricQuad(const MapDef& m, int players, std::string& why) {
+    for (int y = 0; y < m.h; ++y)
+        for (int x = 0; x < m.w; ++x) {
+            uint8_t v = m.terrain[size_t(y * m.w + x)];
+            if (v != m.terrain[size_t(y * m.w + (m.w - 1 - x))] ||
+                v != m.terrain[size_t((m.h - 1 - y) * m.w + x)]) {
+                why = "terrain differs at " + std::to_string(x) + "," + std::to_string(y);
+                return false;
+            }
+        }
+    auto has = [&](const std::string& kind, int owner, int x, int y) {
+        for (auto& f : m.entities)
+            if (f.kind == kind && f.owner == owner && f.x == x && f.y == y) return true;
+        return false;
+    };
+    int perPlayer[5] = {0, 0, 0, 0, 0};
+    for (auto& e : m.entities) {
+        int s = e.kind == "hq" ? 3 : 1;
+        int fx = m.w - e.x - s, fy = m.h - e.y - s;
+        if (e.owner == 0) {
+            if (!has(e.kind, 0, fx, e.y) || !has(e.kind, 0, e.x, fy)) {
+                why = e.kind + " at " + std::to_string(e.x) + "," + std::to_string(e.y) +
+                      " has no image";
+                return false;
+            }
+            continue;
+        }
+        if (e.owner < 1 || e.owner > players) {
+            why = "owner " + std::to_string(e.owner);
+            return false;
+        }
+        ++perPlayer[e.owner];
+        if (e.owner != 1) continue;
+        const int ox[4] = {0, fx, fx, e.x}, oy[4] = {0, fy, e.y, fy};
+        for (int p = 2; p <= players; ++p)
+            if (!has(e.kind, p, ox[p - 1], oy[p - 1])) {
+                why = e.kind + " of player 1 at " + std::to_string(e.x) + "," +
+                      std::to_string(e.y) + " has no image for player " + std::to_string(p);
+                return false;
+            }
+    }
+    for (int p = 2; p <= players; ++p)
+        if (perPlayer[p] != perPlayer[1]) {
+            why = "player " + std::to_string(p) + " starts with a different count";
+            return false;
+        }
+    return true;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -83,7 +139,7 @@ int main(int argc, char** argv) {
         MapGenParams p;
         if (!parseMapSpec(spec, p)) {
             std::fprintf(stderr, "not a map spec: '%s' (random:<basin|canyon|lakes>:<seed>"
-                                 "[:rot|mirror])\n", spec.c_str());
+                                 "[:rot|mirror|ffa4|ffa3])\n", spec.c_str());
             return 2;
         }
         MapDef m;
@@ -94,12 +150,13 @@ int main(int argc, char** argv) {
             return 1;
         }
         std::printf("%s", mapToText(m, mapSpecName(p)).c_str());
-        std::printf("// attempts=%d pockets_filled=%d rock=%d water=%d choke=%d near(r=%d) "
-                    "P1=%d/%d/%d/%d P2=%d/%d/%d/%d\n",
+        std::printf("// attempts=%d pockets_filled=%d rock=%d water=%d choke=%d near(r=%d)",
                     r.attempts, r.pocketsFilled, r.rockTiles, r.waterTiles, r.chokeTiles,
-                    r.fairRadius, r.nearAmount[0][0], r.nearAmount[0][1], r.nearAmount[0][2],
-                    r.nearAmount[0][3], r.nearAmount[1][0], r.nearAmount[1][1],
-                    r.nearAmount[1][2], r.nearAmount[1][3]);
+                    r.fairRadius);
+        for (size_t pl = 0; pl < r.nearAmount.size(); ++pl)
+            std::printf(" P%zu=%d/%d/%d/%d", pl + 1, r.nearAmount[pl][0], r.nearAmount[pl][1],
+                        r.nearAmount[pl][2], r.nearAmount[pl][3]);
+        std::printf("\n");
         return 0;
     }
     auto data = std::make_shared<GameData>();
@@ -112,12 +169,13 @@ int main(int argc, char** argv) {
     long chokeSum[3] = {0, 0, 0}, waterSum[3] = {0, 0, 0}, rockSum[3] = {0, 0, 0};
     long cnt[3] = {0, 0, 0};
     for (int st = 0; st < 3; ++st)
-        for (int sy = 0; sy < 2; ++sy)
+        for (int sy = 0; sy < 4; ++sy)
             for (int s = 1; s <= check; ++s) {
+                static const char* const kSym[4] = {"rot", "mirror", "ffa4", "ffa3"};
                 MapGenParams p;
-                p.style = MapStyle(st);
-                p.sym = MapSym(sy);
-                p.seed = uint32_t(s);
+                parseMapSpec(std::string("random:") + mapStyleName(MapStyle(st)) + ":" +
+                                 std::to_string(s) + ":" + kSym[sy],
+                             p);
                 std::string name = mapSpecName(p), why;
                 auto bad = [&](const std::string& w) {
                     if (++failures <= 20) std::printf("FAIL %s: %s\n", name.c_str(), w.c_str());
@@ -137,9 +195,10 @@ int main(int argc, char** argv) {
                 ++cnt[st];
                 if (!MapDef::loadFile(name, b, err) || !sameMap(a, b))
                     bad("the same spec gave a different map");
-                if (!symmetric(a, p.sym, why)) bad("not symmetric: " + why);
+                if (!symmetric(a, p.sym, why, p.players)) bad("not symmetric: " + why);
                 if (!checkMapReachable(a, why)) bad("reachability: " + why);
-                if (r.nearAmount[0] != r.nearAmount[1]) bad("unequal resources near the HQs");
+                for (size_t pl = 1; pl < r.nearAmount.size(); ++pl)
+                    if (r.nearAmount[0] != r.nearAmount[pl]) bad("unequal resources near the HQs");
                 int near = 0;
                 for (int v : r.nearAmount[0]) near += v;
                 if (r.nearAmount[0][0] < 4 || r.nearAmount[0][1] < 9) bad("too few base resources");

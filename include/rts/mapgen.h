@@ -7,6 +7,9 @@
 //     style  basin | canyon | lakes
 //     seed   0 .. 4294967295
 //     sym    rot (180-degree rotation, default) | mirror (left-right)
+//            | ffa4 | ffa3: free-for-all, mirrored left-right and
+//            top-bottom (four corner starts, 88 x 72); ffa3 leaves the
+//            bottom-left corner empty (its resources stay)
 // MapDef::loadFile("random:canyon:42") (also "maps/random:canyon:42")
 // calls generateMap.
 #pragma once
@@ -19,13 +22,14 @@
 namespace rts {
 
 enum class MapStyle : uint8_t { Basin = 0, Canyon = 1, Lakes = 2 };
-enum class MapSym : uint8_t { Rotate = 0, Mirror = 1 };
+enum class MapSym : uint8_t { Rotate = 0, Mirror = 1, Quad = 2 };
 
 struct MapGenParams {
     MapStyle style = MapStyle::Basin;
     MapSym sym = MapSym::Rotate;
     uint32_t seed = 1;
-    int w = 72, h = 56;
+    int w = 72, h = 56;   // Quad: 88 x 72 (parseMapSpec sets it)
+    int players = 2;      // Quad: 3 or 4
 };
 
 // What the generator checked (and what the fairness test reads).
@@ -35,7 +39,7 @@ struct MapGenReport {
     int pocketsFilled = 0;     // cut-off open tiles turned to rock
     int fairRadius = 16;       // tiles around each HQ centre
     // Resource amount within fairRadius of each player's HQ.
-    std::vector<std::vector<int32_t>> nearAmount;  // [player 0..1][res]
+    std::vector<std::vector<int32_t>> nearAmount;  // [player 0..n-1][res]
     int chokeTiles = 0;        // open tiles with rock on two opposite sides
     int waterTiles = 0;
     int rockTiles = 0;
@@ -45,7 +49,7 @@ bool parseMapSpec(const std::string& spec, MapGenParams& out);
 std::string mapSpecName(const MapGenParams& p);  // "random:canyon:42:rot"
 const char* mapStyleName(MapStyle s);
 
-// Builds a 2-player map. Never fails for a valid spec: if no layout of
+// Builds a 2-player map (3-4 for ffa). Never fails for a valid spec: if no layout of
 // the style passes the checks in a few attempts, it falls back to an
 // open basin, which always does.
 bool generateMap(const MapGenParams& p, MapDef& out, std::string& err,
