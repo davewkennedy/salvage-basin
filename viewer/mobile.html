@@ -29,30 +29,7 @@
     <button id="copy" type="button">Copy link</button>
   </div>
 </main>
-<script>
-// phone-check.js sends the page that was asked for after the "#", so
-// a shared map link is not lost: show it, with a Copy button. Only
-// links to this same site are shown.
-(function () {
-  var want = '';
-  try { want = decodeURIComponent(location.hash.slice(1)); } catch (e) { /* */ }
-  var here = location.href.replace(/[#?].*$/, '').replace(/[^\/]*$/, '');
-  if (want.indexOf(here) !== 0 || /mobile\.html/.test(want)) want = here;
-  var a = document.getElementById('link'), b = document.getElementById('copy');
-  a.href = want;
-  a.textContent = want;
-  document.getElementById('go').style.display = 'block';
-  b.onclick = function () {
-    var done = function () { b.textContent = 'Copied'; setTimeout(function () { b.textContent = 'Copy link'; }, 2000); };
-    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(want).then(done, function () { pick(); });
-    else pick();
-    function pick() {
-      var r = document.createRange(); r.selectNodeContents(a);
-      var s = getSelection(); s.removeAllRanges(); s.addRange(r);
-      try { if (document.execCommand('copy')) done(); } catch (e) { /* */ }
-    }
-  };
-})();
-</script>
+<!-- No inline script (the CSP forbids it): phone-check.js fills the link. -->
+<script src="phone-check.js"></script>
 </body>
 </html>
