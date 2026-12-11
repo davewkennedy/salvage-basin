@@ -243,7 +243,7 @@ async function go(url) {
       await shot('modes-5-tutorial-done.png');
       const badStyle = await evalJs(`RTS_LOCAL.startMatch({ kind: 'random', aiStyle: 'dancer' })`);
       check(badStyle === false, 'startMatch refuses an unknown AI personality');
-      await evalJs(`setTimeout(() => RTS_LOCAL.startMatch({ kind: 'random', style: 'basin', sym: 'rot', seed: 5, ai: 'hard', aiStyle: 'turtle' }), 0); 1`);
+      await evalJs(`setTimeout(() => RTS_LOCAL.startMatch({ kind: 'random', style: 'basin', sym: 'rot', seed: 5, ai: 'hard', aiStyle: 'turtle', mopUp: true }), 0); 1`);
       await sleep(800);
       st = await waitState((s) => s.map === 'random:basin:5:rot');
       check(st && st.map === 'random:basin:5:rot', 'startMatch: a random map (' + (st && st.map) + ')');
@@ -255,6 +255,9 @@ async function go(url) {
       check(sty.s[2] && sty.s[2].id === 'turtle' && sty.s[2].name === 'Wall-keepers' &&
         sty.s[2].text.length > 20 && sty.asked === 'turtle' && sty.meta === 'turtle',
         'startMatch: a chosen AI personality, named in RTS_LOCAL.aiStyle (' + JSON.stringify(sty) + ')');
+      // Mop-up (opt-in): remembered, and in the replay's meta line.
+      const mop = await evalJs('({ on: RTS_LOCAL.mopUp, meta: RtsViewer.state().rep.meta.mopup })');
+      check(mop.on === true && mop.meta === 1, 'startMatch: mop-up on, meta mopup=1 (' + JSON.stringify(mop) + ')');
       // Attack-move by name (Bill round 5): the unit walks with order 6.
       const amId = await evalJs(`(() => { const r = RtsViewer.state().rep, f = r.frames[r.frames.length - 1];
         let id = 0; f.ents.forEach((e) => { if (e.owner === 1 && r.kinds[e.kind].cat === 'u' && !id) id = e.id; });
@@ -270,7 +273,7 @@ async function go(url) {
       // Free-for-all: 4 players, each computer player its own skill.
       const badFfa = await evalJs(`RTS_LOCAL.startMatch({ kind: 'random', players: 5 })`);
       check(badFfa === false, 'startMatch refuses 5 players');
-      await evalJs(`setTimeout(() => RTS_LOCAL.startMatch({ kind: 'random', style: 'canyon', seed: 9, players: 4, ais: ['hard', 'easy', 'normal'] }), 0); 1`);
+      await evalJs(`setTimeout(() => RTS_LOCAL.startMatch({ kind: 'random', style: 'canyon', seed: 9, players: 4, ais: ['hard', 'easy', 'normal'], mopUp: false }), 0); 1`);
       await sleep(800);
       st = await waitState((s) => s.map === 'random:canyon:9:ffa4');
       check(st && st.map === 'random:canyon:9:ffa4', 'startMatch: a 4-player free-for-all map (' + (st && st.map) + ')');

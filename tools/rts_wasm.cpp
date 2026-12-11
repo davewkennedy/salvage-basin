@@ -10,6 +10,8 @@
 //                                      random map spec (rts/mapgen.h)
 //   void rts_set_ai(int level)         AI skill for later matches (0
 //                                      the map's, 1 easy .. 3 hard)
+//   void rts_set_mopup(int on)         1 = a beaten AI ends later
+//                                      matches (last stand, concede)
 //   int rts_start(unsigned seed)       new match (default map, data and
 //                                      names; player 1 human, the rest
 //                                      basic AI), paused; 0 = ok
@@ -49,6 +51,7 @@ int g_aiLevel = 0;      // rts_set_ai: for the next match
 std::string g_flags;    // rts_set_flags: for the next match
 std::vector<int> g_aiLevels;  // rts_set_ai_list: for the next match
 std::string g_styles;         // rts_set_styles: for the next match
+bool g_mopUp = false;         // rts_set_mopup: for the next match
 
 void endMatch() {
     g_match.reset();
@@ -73,6 +76,7 @@ EMSCRIPTEN_KEEPALIVE int rts_start_map(unsigned seed, const char* map) {
     s.flags = g_flags;
     s.aiLevels = g_aiLevels;
     s.styles = g_styles;
+    s.mopUp = g_mopUp;
     g_rf = std::fopen(kReplayPath, "wb");
     if (!g_rf) return 2;
     auto m = std::make_unique<LiveMatch>();
@@ -106,6 +110,8 @@ EMSCRIPTEN_KEEPALIVE void rts_set_styles(const char* list) {
     for (const char* p = list ? list : ""; *p && g_styles.size() < 64; ++p)
         if (std::isalnum(static_cast<unsigned char>(*p)) || *p == ',' || *p == '-') g_styles += *p;
 }
+// Mop-up for the next match (AiConfig::mopUp): 1 on, 0 off.
+EMSCRIPTEN_KEEPALIVE void rts_set_mopup(int on) { g_mopUp = on != 0; }
 // Match flags for the next rts_start / rts_start_map ("a,b"; "" = none).
 EMSCRIPTEN_KEEPALIVE void rts_set_flags(const char* flags) {
     g_flags.clear();

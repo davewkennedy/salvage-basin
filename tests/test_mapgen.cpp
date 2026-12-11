@@ -322,11 +322,14 @@ TEST(mapgen_daily_mods) {  // SRS-RMG-009: the daily challenge's twists
         CHECK_MSG(st[0] == (mod == "lean" ? 100 : 200) && st[1] == (mod == "lean" ? 100 : mod == "rich" ? 400 : 200) &&
                       st[2] == (mod == "lean" ? 50 : mod == "rich" ? 200 : 100),
                   spec + ": stock");
-        int melee[3] = {0, 0, 0}, ranged[3] = {0, 0, 0};
+        int melee[3] = {0, 0, 0}, ranged[3] = {0, 0, 0}, sheds[3] = {0, 0, 0};
         for (auto& e : m.entities) {
             if (e.kind == "melee_a") ++melee[e.owner];
             if (e.kind == "ranged_a") ++ranged[e.owner];
+            if (e.kind == "shelter") ++sheds[e.owner];
         }
+        // "armed" brings a lean-to for its soldiers' room (Peggy, 12-11).
+        CHECK_MSG(sheds[1] == (mod == "armed" ? 1 : 0) && sheds[2] == sheds[1], spec + ": lean-tos");
         bool armed = mod == "armed";
         CHECK_MSG(melee[1] == (armed ? 2 : 0) && melee[2] == melee[1] && ranged[1] == (armed ? 1 : 0) &&
                       ranged[2] == ranged[1],

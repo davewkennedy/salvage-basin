@@ -1885,8 +1885,10 @@ TEST(campaign_10_rash_ends_cleanly) {
 TEST(mission_concede_ends_it) {
     // Boomhauer: a concede in a mission with two rivals left player 1
     // defeated while the match ran on. It ends now, with no winner; the
-    // web build then shows the concede line.
-    for (const char* f : {"campaign_9.txt", "campaign_10.txt", "campaign_7.txt"}) {
+    // web build then shows the concede line. Peggy (12-11): a one-player
+    // lesson (tutorials 1-3) ran on after a concede too.
+    for (const char* f : {"campaign_9.txt", "campaign_10.txt", "campaign_7.txt", "tutorial_1.txt", "tutorial_2.txt",
+                          "tutorial_3.txt"}) {
         Bot b(f);
         b.run(2, [] {});
         b.cmd(CmdType::Concede, {}, 0, 0);

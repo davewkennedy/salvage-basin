@@ -32,7 +32,7 @@ if(EMSCRIPTEN)
   target_link_options(rts_wasm PRIVATE
     -sMODULARIZE=1 -sEXPORT_NAME=createRtsModule
     -sENVIRONMENT=web,worker,node -sALLOW_MEMORY_GROWTH=1
-    "-sEXPORTED_FUNCTIONS=_rts_start,_rts_start_map,_rts_set_ai,_rts_set_flags,_rts_set_ai_list,_rts_set_styles,_rts_compact,_rts_expand,_rts_input,_rts_tick,_rts_replay,_rts_verify,_malloc,_free"
+    "-sEXPORTED_FUNCTIONS=_rts_start,_rts_start_map,_rts_set_ai,_rts_set_flags,_rts_set_ai_list,_rts_set_styles,_rts_set_mopup,_rts_compact,_rts_expand,_rts_input,_rts_tick,_rts_replay,_rts_verify,_malloc,_free"
     "-sEXPORTED_RUNTIME_METHODS=ccall,cwrap,UTF8ToString,stringToUTF8,lengthBytesUTF8"
     "SHELL:--embed-file ${CMAKE_SOURCE_DIR}/data@/data"
     "SHELL:--embed-file ${CMAKE_SOURCE_DIR}/maps@/maps")
@@ -88,6 +88,8 @@ find_package(Threads REQUIRED)
 target_link_libraries(rts_live PRIVATE Threads::Threads)
 add_test(NAME live_replay_verify
   COMMAND bash ${CMAKE_SOURCE_DIR}/tools/test_live_verify.sh ${CMAKE_SOURCE_DIR} ${CMAKE_BINARY_DIR})
+add_test(NAME saved_matches_verify
+  COMMAND bash ${CMAKE_SOURCE_DIR}/tools/test_saved_matches.sh ${CMAKE_SOURCE_DIR} ${CMAKE_BINARY_DIR})
 add_test(NAME viewer_smoke
   COMMAND bash ${CMAKE_SOURCE_DIR}/tools/test_viewer_smoke.sh ${CMAKE_SOURCE_DIR} ${CMAKE_BINARY_DIR})
 

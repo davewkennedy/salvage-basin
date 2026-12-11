@@ -126,6 +126,15 @@ run7 --ai 2 --style turtle || fail=1
 grep -q '^pstyle' "$out7" && { echo "normal AI got a personality"; fail=1; }
 "$bin/rts_live" --verify "$out7" > /dev/null || { echo "normal replay with style= does not verify"; fail=1; }
 
+# 8. Mop-up (option c): rides in the meta line as mopup=1 (only when
+# on), verifies, and survives the compact round trip.
+run7 --ai 2 --mopup || fail=1
+grep -q '^meta .*mode=live ai=2 mopup=1$' "$out7" || { echo "mop-up meta: $(grep '^meta' "$out7")"; fail=1; }
+"$bin/rts_live" --verify "$out7" > /dev/null || { echo "mop-up replay does not verify"; fail=1; }
+"$bin/rts_live" --compact "$out7" "$c7" > /dev/null || fail=1
+"$bin/rts_live" --expand "$c7" "$x7" > /dev/null || fail=1
+cmp -s "$out7" "$x7" || { echo "mop-up compact round trip differs"; fail=1; }
+
 rm -f "$out1" "$out2" "$out3" "$c1" "$x1" "$out5" "$c5" "$x5" "$out7" "$c7" "$x7"
 [ $fail = 0 ] && echo "live replay verify: OK" || echo "live replay verify: FAILED"
 exit $fail

@@ -1584,8 +1584,9 @@ void World::checkVictory() {
     if (winner_ < 0 && numPlayers() >= 2 && alive <= 1) winner_ = alive == 1 ? last : 0;
     // A mission (a map with a scenario) is over once player 1, the one
     // the story speaks to, is defeated, by a concede too: with two or
-    // more rivals left it ends with no winner instead of running on.
-    if (winner_ < 0 && scen_.present && numPlayers() >= 3 && players_[1].defeated) winner_ = 0;
+    // more rivals left, or none (a one-player lesson: Peggy's review,
+    // conceding tutorial 2 left it running), it ends with no winner.
+    if (winner_ < 0 && scen_.present && numPlayers() != 2 && players_[1].defeated) winner_ = 0;
     if (winner_ < 0 && numPlayers() >= 3 && scen_.standardVictory &&
         tick_ >= lastFight_ + STALEMATE_TICKS)
         endStalemate(tick_ >= lastFight_ + 3 * STALEMATE_TICKS);
