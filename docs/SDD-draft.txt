@@ -737,7 +737,12 @@ nobody) with "fired !" to fire exactly one, and its decision converts
 a whole player with "do convert" over the map. Arc ends are set in
 viewer/local-engine.js MISSIONS ("arcEnd: true"), not in the map.
  (tests/test_tutorial.cpp scripts a
-player through each one) and maps/campaign_1..9.txt.
+player through each one) and maps/campaign_1..10.txt.
+Mission 10 needs nothing new: a tide per ford is three triggers (flood
+at the start, drain at 1:30, then "every 225" flood and drain), each
+with "fired !gate_<ford>", so a held gate ("held" + "hold 20") stops
+its ford's tide and drains it for good. The engine "tide" line moves
+every ford at once, so it is not used here.
 
 
 13. WEATHER AND WATER  (SRS-WTH-001..006; src/weather.cpp)

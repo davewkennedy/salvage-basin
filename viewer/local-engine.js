@@ -84,7 +84,8 @@
     { id: 'campaign_6', arc: 2, title: 'Mission 6: High Water', blurb: 'The rains came. Fetch scrap from the Drowned Market across the Old Channel, whose fords flood with the tide.' },
     { id: 'campaign_7', arc: 2, title: 'Mission 7: The Drowned Fields', blurb: 'Twenty field folk are stranded on knolls in the flood. Fetch them home before the water and the Iron Ferry take them.' },
     { id: 'campaign_8', arc: 2, title: 'Mission 8: The Pump House', blurb: "A night raid with nine. Burn the Iron Ferry's three rafts at their island camp and get home before first light. Do not wake the watchers." },
-    { id: 'campaign_9', arc: 2, title: 'Mission 9: Turncoats', blurb: 'The Rust Gate will side with whoever holds the Market Stones alone at the third watch. Hold them, then burn the Iron Ferry\'s hall.' }
+    { id: 'campaign_9', arc: 2, title: 'Mission 9: Turncoats', blurb: 'The Rust Gate will side with whoever holds the Market Stones alone at the third watch. Hold them, then burn the Iron Ferry\'s hall.' },
+    { id: 'campaign_10', arc: 2, arcEnd: true, title: 'Mission 10: The Drowned Works', blurb: 'The finale of the Wet Season. Take the three sluice gates of the Old Channel at low water, then burn the Iron Ferry\'s hall.' }
   ];
   // Story arcs by number (MISSIONS arc). arcEnd marks the mission that
   // closes one.
@@ -230,9 +231,12 @@
     //                Long Well, missions 1-5) has been won in this
     //                browser (rts.done); arcDone(n) the same for arc n
     //   arcEnd       true in the mission that closes a story arc (set
-    //                in MISSIONS: mission 5, and 10 when built), not just
+    //                in MISSIONS: missions 5 and 10), not just
     //                the last one built: its win card closes the arc,
     //                and nextMission (if any) begins the next story
+    //   arcName      the story arc of this mission ("Long Well", "Wet
+    //                Season"), '' outside the campaign; with arcDone(n)
+    //                for the arc-end card's line
     //   moreToCome   '', or in the last built mission of an arc that is
     //                not finished yet a line for the win card: "More of
     //                the Wet Season is coming."
@@ -263,6 +267,7 @@
     campaignDone: function () { return arcDone(1); },
     arcDone: arcDone,
     arcEnd: !!(mission && mission.arcEnd),
+    arcName: mission && mission.arc ? ARC_NAMES[mission.arc] : '',
     moreToCome: mission && mission.arc && !mission.arcEnd && !MISSIONS.some(function (m, i) {
       return i > MISSIONS.indexOf(mission) && m.arc === mission.arc;
     }) ? 'More of the ' + ARC_NAMES[mission.arc] + ' is coming.' : '',
