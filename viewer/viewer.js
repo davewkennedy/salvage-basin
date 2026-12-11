@@ -876,7 +876,7 @@
   // follows it smoothly, and between fights drifts to the biggest
   // army. Tilted, the board turns slowly too. Any pan, minimap click
   // or alert jump hands the camera back.
-  var director = null;
+  var director = null, ambWait = 0;
   function directorAllowed() { return !live || watching || !!(rep && rep.end); }
   function toggleDirector() {
     if (!rep) return;
@@ -3488,6 +3488,13 @@
       updateTurn(dt);
       updateGlide(dt);
       updateDirector(dt);
+      ambWait -= dt;
+      if (ambWait <= 0 && Sfx.isOn() && Sfx.ambience) {
+        ambWait = 0.25;
+        var stormNow = stormTarget(), paused = live ? livePaused : !playing;
+        Sfx.ambience({ wind: stormNow === 0.25 ? 1 : 0.3, storm: stormNow === 1 ? 1 : 0,
+                       night: opts.day && lastTint && !paused ? lastTint.night : 0 });
+      }
       updateGroupsLabel();
       updateIdle();
       updateTip();
