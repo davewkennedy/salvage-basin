@@ -76,17 +76,24 @@
     { id: 'tutorial_2', title: 'Tutorial 2: Water and scrap', blurb: 'Gather resources and train workers.' },
     { id: 'tutorial_3', title: 'Tutorial 3: Build a camp', blurb: 'Housing, a drop-off by distant scrap, a trainer.' },
     { id: 'tutorial_4', title: 'Tutorial 4: Hold the line', blurb: 'Train soldiers, learn the counters, beat a raid and strike back.' },
-    { id: 'campaign_1', title: 'Mission 1: The Dry Season', blurb: 'Race the Rust Gate clan to the springs of the Green Hollow. Dust storms.' },
-    { id: 'campaign_2', title: 'Mission 2: The Salt Road', blurb: 'Hold the canyon camp for eight minutes while raiders come up the Salt Road.' },
-    { id: 'campaign_3', title: 'Mission 3: Three Springs', blurb: 'Take and hold all three springs of the basin. The Rust Gate comes with everything.' },
-    { id: 'campaign_4', title: 'Mission 4: The Night Caravan', blurb: 'Escort six water bearers to Lantern Rock by night. The Ash Wind waits along the road.' },
-    { id: 'campaign_5', title: 'Mission 5: The Long Well', blurb: 'The finale. The Ash Wind and the Rust Gate both march for the springs, and fight each other too.' }
+    { id: 'campaign_1', arc: 1, title: 'Mission 1: The Dry Season', blurb: 'Race the Rust Gate clan to the springs of the Green Hollow. Dust storms.' },
+    { id: 'campaign_2', arc: 1, title: 'Mission 2: The Salt Road', blurb: 'Hold the canyon camp for eight minutes while raiders come up the Salt Road.' },
+    { id: 'campaign_3', arc: 1, title: 'Mission 3: Three Springs', blurb: 'Take and hold all three springs of the basin. The Rust Gate comes with everything.' },
+    { id: 'campaign_4', arc: 1, title: 'Mission 4: The Night Caravan', blurb: 'Escort six water bearers to Lantern Rock by night. The Ash Wind waits along the road.' },
+    { id: 'campaign_5', arc: 1, title: 'Mission 5: The Long Well', blurb: 'The finale. The Ash Wind and the Rust Gate both march for the springs, and fight each other too.' },
+    { id: 'campaign_6', arc: 2, title: 'Mission 6: High Water', blurb: 'The rains came. Fetch scrap from the Drowned Market across the Old Channel, whose fords flood with the tide.' }
   ];
   var MISSION_KEY = 'rts.mission';
   // Missions won in this browser: { id: 1 }.
   var DONE_KEY = 'rts.done';
   function missionsDone() {
     try { return JSON.parse(localStorage.getItem(DONE_KEY)) || {}; } catch (e) { return {}; }
+  }
+  // Every mission of story arc n (1: the Long Well, missions 1-5; 2: the
+  // Wet Season, from mission 6) won in this browser.
+  function arcDone(n) {
+    var done = missionsDone();
+    return MISSIONS.every(function (m) { return m.arc !== n || !!done[m.id]; });
   }
   // The computer player's skill for skirmish and random maps (missions
   // use their own): 1 easy, 2 normal, 3 hard; remembered.
@@ -213,8 +220,12 @@
     //                triggers (not trained)
     //   endHow       'stalemate' when the free-for-all stalemate rule
     //                ended the match (end line " stalemate=1"), else ''
-    //   campaignDone() true once every campaign mission (campaign_*)
-    //                has been won in this browser (rts.done)
+    //   campaignDone() true once every mission of the first arc (the
+    //                Long Well, missions 1-5) has been won in this
+    //                browser (rts.done); arcDone(n) the same for arc n
+    //   arcEnd       true in the last mission of a story arc (mission
+    //                5): its win card closes the arc, and nextMission
+    //                (if any) begins the next story
     //   night        null on a day map, else { dawnTick } (sim ticks,
     //                20 a second; 0 = no dawn given). Mission 4: 14400.
     //   playerNames  a mission's clan names by player number, from the
@@ -223,15 +234,23 @@
     //                members], halted, since, pressOnAt, reason }
     //                (since/pressOnAt are ticks, 0 while moving; reason
     //                is '' then). Mission 4's bearers.
+    //   fords        null on a map without fords, else [{ id, x0, y0,
+    //                x1, y1, name, flooded, nextTick }]: tile rectangles
+    //                (inclusive) that flood at high water; nextTick is
+    //                the tick of the next tide change (0 none). Mission 6.
+    //   fordsVersion goes up by one on every ford change
     canvasMarks: false,
     night: null,
     convoy: null,
+    fords: null,
+    fordsVersion: 0,
     playerNames: {},
     endHow: '',
-    campaignDone: function () {
-      var done = missionsDone();
-      return MISSIONS.every(function (m) { return m.id.indexOf('campaign_') !== 0 || !!done[m.id]; });
-    },
+    campaignDone: function () { return arcDone(1); },
+    arcDone: arcDone,
+    arcEnd: !!(mission && mission.arc && !MISSIONS.some(function (m, i) {
+      return i > MISSIONS.indexOf(mission) && m.arc === mission.arc;
+    })),
     nextMission: mission && MISSIONS.indexOf(mission) + 1 < MISSIONS.length ? MISSIONS[MISSIONS.indexOf(mission) + 1].id : '',
     missionEnd: null,
     spawned: [],
@@ -783,9 +802,20 @@
           cv.since = cv.pressOnAt = 0;
           cv.reason = '';
         }
+      } else if (tag === 'flood') {
+        // "flood <id> <0|1> <x0> <y0> <x1> <y1> next=<tick> <name>"
+        var mf = rest.match(/^(\S+) ([01]) (\d+) (\d+) (\d+) (\d+) next=(\d+) ?(.*)$/);
+        if (mf) {
+          var fd = { id: mf[1], x0: +mf[3], y0: +mf[4], x1: +mf[5], y1: +mf[6], name: mf[8],
+            flooded: mf[2] === '1', nextTick: +mf[7] };
+          var list = api.fords || (api.fords = []), at = -1;
+          list.forEach(function (o, i) { if (o.id === fd.id) at = i; });
+          if (at < 0) list.push(fd); else list[at] = fd;
+          api.fordsVersion++;
+        }
       } else if (tag === 'reset') {
         objs = [];
-        api.night = api.convoy = null;  // the full block says them again
+        api.night = api.convoy = api.fords = null;  // the full block says them again
         Object.keys(marks).forEach(function (id) { marks[id].el.remove(); });
         marks = {};
         if (stormEl && stormState.phase !== 'off') stormView('off', -1);
