@@ -148,6 +148,7 @@ main { flex: 1; display: flex; min-height: 0; }
 #stuck-text { margin-bottom: 10px; }
 #stuck-text b { color: #ff8a6a; font-size: 17px; }
 .popfull { color: #ff8a6a; }
+.poplost { color: #d8c8a8; font-style: italic; }
 #goal.fade { opacity: 0; }
 #zoom-box { position: absolute; right: 10px; top: 10px; display: flex; flex-direction: column; gap: 3px; z-index: 4; }
 #zoom-box button { width: 30px; height: 28px; padding: 0; font-size: 17px; line-height: 1; }
