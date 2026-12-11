@@ -430,8 +430,8 @@ TEST(scenario_send_what_stop_and_never_fired) {
 
 // Bill, playtest 4: at night raiders flicker in and out of sight, and
 // the caravan halted four times in 12 s, each a new message and a new
-// countdown. Now "go" waits for 4 s clear ("hold 4"), a halt within 10 s
-// of the last "go" takes up the old countdown silently, and "when convoy
+// countdown. Now "go" waits for 4 s clear ("hold 4"), a halt within 30 s
+// (10 s until round 5) of the last "go" takes up the old countdown silently, and "when convoy
 // due" says when that countdown is up.
 TEST(scenario_convoy_halt_flicker) {
     World w = load(
@@ -443,10 +443,10 @@ TEST(scenario_convoy_halt_flicker) {
         "trigger off1\nwhen time >= 2\ndo give 2 0 -90000\n"
         "trigger on2\nwhen time >= 7\ndo give 2 0 90000\n"
         "trigger off2\nwhen time >= 8\ndo give 2 0 -90000\n"
-        "trigger on3\nwhen time >= 25\ndo give 2 0 90000\n",
+        "trigger on3\nwhen time >= 45\ndo give 2 0 90000\n",
         "entity worker 1 7 2\n");
     std::vector<std::string> convoy, msgs;
-    for (int i = 0; i < 57 * TICKS_PER_SEC; ++i) {
+    for (int i = 0; i < 77 * TICKS_PER_SEC; ++i) {
         w.step();
         for (auto& l : w.story()) {
             if (l.type == StoryType::Convoy && l.text.rfind("halted", 0) == 0) convoy.push_back(l.text);
@@ -458,8 +458,9 @@ TEST(scenario_convoy_halt_flicker) {
     // the same countdown.
     CHECK_MSG(has(convoy[0], "since=21 press=621"), convoy[0]);
     CHECK_MSG(has(convoy[1], "since=21 press=621"), convoy[1]);
-    // 25 s, long after the go at 12 s: a new halt and countdown.
-    CHECK_MSG(has(convoy[2], "since=501 press=1101"), convoy[2]);
+    // 45 s, 33 s after the go at 12 s (past the 30 s window of round 5;
+    // it was 10 s): a new halt and countdown.
+    CHECK_MSG(has(convoy[2], "since=901 press=1501"), convoy[2]);
     int told = 0, due = 0;
     for (auto& m : msgs) told += has(m, "They press on in 30 s"), due += m == "due now";
     CHECK_MSG(told == 2, std::to_string(told) + " halt messages");

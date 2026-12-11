@@ -333,6 +333,14 @@ trigger heaps
 when time >= 180
 do message Tip: the scrap by home will not last. The old heaps in the middle of the basin are rich, if you can hold them; a {depot} beside them saves the long walk.
 
+// Bill round 5 (5-7): 16 workers stood idle for 7 minutes once the home
+// heaps were gone. Say it when it happens, and flag the nearest old
+// heaps (nature's nodes: "area 0 node_b").
+trigger heapsgone
+when area 0 node_b 0 12 22 24 == 0
+do message The heaps by home are bare. The old heaps at the flag still hold scrap: send the idle {worker}s there, and build a {depot} beside them.
+do mark midheaps 36 20 Old heaps
+
 // The Ash Wind's scouts know where the Rust Gate camps, so their old
 // feud comes first: they march on the Rust Gate before they find us
 // (Bill 3-4: they burned our hall while our army was away).
