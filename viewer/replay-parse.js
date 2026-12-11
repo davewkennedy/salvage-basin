@@ -85,6 +85,8 @@
       floods: [],
       // Side names a mission gives ("pname <n> <name>"), by number.
       pnames: {},
+      // Townsfolk sides, not enemies ("pcivil <n>", M7's field folk).
+      pcivil: [],
       // Things this reader could not use, e.g. a command type from a
       // newer build (round 3: old builds skipped them silently).
       warnings: []
@@ -152,6 +154,9 @@
         break;
       case 'pname':
         r.pnames[toInt(f[1], n, 'player')] = f.slice(2).join(' ');
+        break;
+      case 'pcivil':
+        r.pcivil.push(toInt(f[1], n, 'player'));
         break;
       case 'res':
         r.res[toInt(f[1], n, 'res index')] = f[2];

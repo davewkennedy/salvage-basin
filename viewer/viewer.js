@@ -65,7 +65,11 @@
   function civil(p) {
     if (!(p > 1) || !rep) return false;
     var L = window.RTS_LOCAL;
-    if (live && L && L.civilSides && L.civilSides[p]) return true;
+    // The engine says first (Dale's RTS_LOCAL.civilSides, [3] in M7;
+    // "pcivil <p>" in a replay's header); else a folk-like name.
+    if (live && L && Array.isArray(L.civilSides)) return L.civilSides.indexOf(p) >= 0;
+    if (rep.pcivil && rep.pcivil.length) return rep.pcivil.indexOf(p) >= 0;
+    // An older build's replay (no pcivil lines): go by the name.
     return /\b(folk|families|villagers)\b/i.test(pName(p));
   }
   function teamWord(p) { return (opts.cb ? TEAM_WORD_CB : TEAM_WORD_STD)[p] || ''; }
@@ -3766,6 +3770,8 @@
               attack: ['Run them down!', 'Hooves and fury!', 'After them!'] },
     other:  { move: ['Moving.'], attack: ['Attacking.'] },
     // Folk who have just joined you (M7).
+    // A clan coming over to you (M9).
+    turn: ['We march with you now.', 'Our spears are yours.', 'Show us the enemy.'],
     join: ["We're with you!", 'Take us home!', 'Thank the rain you came!', 'Lead on, we follow.'],
     // Clicked on alone (now and then): a word back.
     select: { worker: ['Yes?', 'Need a hand?', 'Sacks are empty.', 'What wants doing?'],
@@ -3781,7 +3787,7 @@
     if (now - barkAt < 2000 && !(bark && bark.sel && order !== 'select')) return;
     var u = units[Math.floor(Math.random() * units.length)], k = rep.kinds[u.kind] || {};
     var key = String(k.key || '').replace(/_.*$/, ''), set = BARKS[key] || BARKS.other;
-    var lines = order === 'select' ? BARKS.select[key] : order === 'join' ? BARKS.join : set[order] || set.move;
+    var lines = order === 'select' ? BARKS.select[key] : order === 'join' ? BARKS.join : order === 'turn' ? BARKS.turn : set[order] || set.move;
     if (!lines) return;
     var line = lines[Math.floor(Math.random() * lines.length)];
     if (line === barkLast && lines.length > 1) line = lines[(lines.indexOf(line) + 1) % lines.length];
@@ -4992,10 +4998,12 @@
         '<button id="ec-again"' + (won && mi.next && canStart ? '' : ' class="primary"') + '>' +
         (won ? (mi.tut ? 'Replay lesson' : 'Replay mission') : 'Try again') + '</button>' +
         '<button id="ec-title">Back to title</button>';
-      // The last mission of a story arc won (Dale's RTS_LOCAL.arcEnd;
-      // without it, the last mission), and with it the Long Well story:
-      // its ending first, then the next story.
-      var arcEnd = L && L.arcEnd !== undefined ? !!L.arcEnd : !mi.next;
+      // The last mission of a story arc won (Dale's RTS_LOCAL.arcEnd),
+      // and with it the Long Well story: its ending first, then the next
+      // story. The last mission built so far of an unfinished arc says
+      // so (RTS_LOCAL.moreToCome) where a Next button would be.
+      var arcEnd = !!(L && L.arcEnd);
+      if (won && !mi.tut && !arcEnd && L && L.moreToCome) arcLine = '<p class="ec-arc">' + esc(String(L.moreToCome)) + '</p>';
       if (won && !mi.tut && arcEnd && campaignDone()) {
         btns = '<button id="ec-story" class="primary">The end of the story</button>' +
           btns.replace(' class="primary"', '').replace('>' + esc(mi.nextLabel) + '<', '>Begin the next story<');
@@ -5238,16 +5246,25 @@
       fx.ring(x, y, 0.8, e.owner === 1 ? '240,230,190' : '255,140,120', 0.9);
       fx.dust(x, y, 4, 0.5);
     });
+    // A whole side turning (M9's Rust Gate) makes many groups at once:
+    // words on the largest group of each kind of change only, one chime
+    // and one bark per frame.
+    var me = live ? 1 : fogView || 1, cued = false, said = {};
+    groups.sort(function (p, q) { return q.n - p.n; });
     groups.forEach(function (g) {
-      var x = g.x / g.n, y = g.y / g.n, mineNow = g.to === (live ? 1 : fogView || 1);
-      var who = pName(g.from), line = mineNow ? who + (g.n > 1 ? ' join us!' : ' joins us!')
-        : g.from === (live ? 1 : fogView || 1) ? who + ' lost to ' + pName(g.to) : 'Taken by ' + pName(g.to);
-      if (/^Player \d+$/.test(who) && mineNow) line = (g.n > 1 ? g.n + ' join us!' : 'One joins us!');
-      fx.text(x, g.ymax + 0.9, line, mineNow ? '#c8f0a0' : '#ff9b84', 2.6);
+      var x = g.x / g.n, y = g.y / g.n, mineNow = g.to === me, good = mineNow;
+      var who = pName(g.from), unnamed = /^Player \d+$/.test(who), line;
+      if (mineNow) line = unnamed ? (g.n > 1 ? g.n + ' join us!' : 'One joins us!') : who + (g.n > 1 ? ' join us!' : ' joins us!');
+      else if (g.from === me) line = 'Lost to ' + pName(g.to) + '!';
+      else if (civil(g.from)) line = 'Taken by ' + pName(g.to);
+      else line = (unnamed ? 'They' : who) + ' side with ' + pName(g.to);
+      if (!said[g.from + '>' + g.to]) fx.text(x, g.ymax + 0.9, line, good ? '#c8f0a0' : '#ff9b84', 2.6);
+      said[g.from + '>' + g.to] = 1;
       joins.push({ from: g.from, to: g.to, n: g.n, t: b.tick, x: x, y: y, line: line });
       if (joins.length > 10) joins.shift();
-      if (live || (playing && speed <= 8)) cuePlay(mineNow ? 'join' : 'taken', 0.85);
-      if (live && g.to === 1) { barkAt = 0; barkFor(g.ents, 'join'); }
+      if (!cued && (live || (playing && speed <= 8))) cuePlay(good ? 'join' : 'taken', 0.85);
+      if (!cued && live && g.to === 1) { barkAt = 0; barkFor(g.ents.filter(function (e) { return rep.kinds[e.kind].cat === 'u'; }), civil(g.from) ? 'join' : 'turn'); }
+      cued = true;
     });
   }
 

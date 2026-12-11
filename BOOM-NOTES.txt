@@ -953,3 +953,20 @@ PASS 17b, Bill's round 4 first batch (viewer items)
 - Seen, not mine: conceding in a mission leaves you "defeated" while
   the mission runs on ("The others fight on"); worth a mission-failed
   end instead (Dale/Hank).
+
+PASS 17c: Dale's M8 and M9 (next ae0ab6b merged)
+- arcEnd is always defined now: the card reads RTS_LOCAL.arcEnd only
+  (the "no next mission" fallback is gone). RTS_LOCAL.moreToCome
+  (M9: "More of the Wet Season is coming.") shows under the result on
+  a won card, where a Next button would be.
+- civil(p) asks the engine first: live RTS_LOCAL.civilSides ([3] in
+  M7, [] elsewhere), replays "pcivil <p>" header lines (new in
+  replay-parse.js as r.pcivil, test in test_parse.js); the folk-name
+  rule is only for older replays with no pcivil lines.
+- Side changes that are not civilians (M9's Rust Gate at 9:00): "Rust
+  Gate side with Iron Ferry" (coral) or "Rust Gate join us!" (green),
+  "Lost to <side>!" when yours go. A whole side turning makes many
+  groups: words on the largest group of each change only, one chime
+  and one bark per frame; a clan joining you barks "We march with you
+  now." (turn set), folk keep the thank-you set. Checked on a headless
+  M9 replay (seed 1, AI player 1): 13 units 3 -> 2 at 10810.

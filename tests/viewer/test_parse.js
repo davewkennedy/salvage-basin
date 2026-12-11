@@ -226,6 +226,13 @@ test('pname lines name the sides', () => {
   eq(r.pnames[3], 'Rust Gate');
 });
 
+test('pcivil lines list the townsfolk sides', () => {
+  eq(R.parse(tiny()).pcivil.length, 0);
+  const r = R.parse(tiny().replace('\nF 0\n', '\npname 3 Field folk\npcivil 3\nF 0\n'));
+  eq(r.pcivil.length, 1);
+  eq(r.pcivil[0], 3);
+});
+
 // Optional: a real replay from rts_headless.
 const [realPath, wantEnts, wantHash] = process.argv.slice(2);
 if (realPath) {
