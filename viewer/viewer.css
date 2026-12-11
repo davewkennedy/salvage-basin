@@ -795,7 +795,11 @@ canvas.orbiting { cursor: move; }
 /* Bill 3-7: no story banner, place title or story toasts over an open
    intro card (the card lists the opening lines itself). */
 #stage:has(#intro) #story-banner, #stage:has(#intro) #place-title,
-#stage:has(#intro) #story-log { visibility: hidden !important; }
+#stage:has(#intro) #story-log, #stage:has(#intro) #story-objectives { visibility: hidden !important; }
+/* Short screens (1366x625, Peggy): a shorter picture keeps Begin in view. */
+@media (max-height: 660px) { #intro-bg, #intro.many #intro-bg { height: 56px; } #intro h2 { font-size: 26px; } }
+#intro .in-btns { position: sticky; bottom: -18px; margin: 0 -26px -18px; padding: 10px 26px 14px;
+  background: linear-gradient(rgba(28,21,16,0), rgba(28,21,16,.97) 35%); }
 /* Bill 3-6: the end card says the closing lines itself; the story
    toasts, the objectives box and the goal box would sit over it on a
    short window. */

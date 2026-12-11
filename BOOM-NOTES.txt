@@ -1161,3 +1161,32 @@ Merged next 634a44e; native and wasm rebuilt.
   #story-log (both bottom middle) every frame and on each toast; the
   raid toast (J) was hidden behind the raid line. Scratch: r6f.json,
   r6h.json.
+- Peggy's review of next (REVIEW-NEXT.txt):
+  - Intro keys: Enter or Space presses the focused button (Back to
+    title no longer starts the mission); Esc means Back to title.
+  - Every live end card has "Back to title" (skirmish, random, daily,
+    challenge, free-for-all), for the Journal, streak and campaign.
+    After a match has ended, the title's same choice (Today's map, the
+    challenge, the skirmish, the same mission) starts it again instead
+    of going back to the finished match (var over in showTitle).
+  - Tutorial flags: RtsViewer.frameFlag(x, y) glides and zooms out (never
+    in) to frame the flag and your units (the selected ones when you
+    have more than 16), in the room left by the objectives box (left),
+    the chips (top 34 px) and the story lines (bottom). NEEDS Dale: his
+    glideTo in local-engine.js should call it after the opening (the
+    first flag keeps its hall framing). Checked on tutorial 1's second
+    flag: all three Salvagers and the flag in view.
+  - Daily challenge after midnight: challengeMatch() is settled once
+    per match (chMemo), at the start (modChip calls it), and recorded
+    under the challenge's own date, so a late win keeps the streak.
+  - 1366x625 intro: the objectives box hides under the intro (it lists
+    them itself); under 660 px a shorter picture; the button row is
+    sticky at the card's bottom (M7: Begin at 550 inside a card ending
+    at 565).
+  - Journal: closing (Esc or Close) gives focus back to its opener.
+  - Not mine, for Dale: the bad &aistyle= / &ai= toast (urlNotice) and
+    M5's blurb "The finale." (local-engine.js:108).
+  Scratch: boom/r6i.json (flag framing), r6j.json, r6k.json (keys,
+  title, journal, intro at 1366x625).
+- Screenshots stay in the scratchpad from now on (Hank: no new PNGs in
+  the repo). My shot chromium moved to devtools port 8487.
