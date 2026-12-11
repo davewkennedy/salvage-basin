@@ -662,8 +662,9 @@ WHAT'S NEW
    ai_levels.sh "2m" (normal with mop-up), wasm rts_set_mopup,
    startMatch({ mopUp: true }) (remembered in localStorage rts.mopup;
    skirmish and random maps only, never missions), RTS_LOCAL.mopUp.
-   Replays: meta "mopup=1" only when on (verify part 8). For Boomhauer:
-   a Map menu checkbox, e.g. "End it when they're beaten".
+   Replays: meta "mopup=1" only when on (verify part 8). The Map menu
+   has a row "End it when they're beaten" (hidden for missions);
+   Boomhauer does the title checkbox and How to play.
    160 matches each (ai_levels.sh 20 45; "2m" = normal with mop-up):
      normal mirror      37-64, 59 none, 23.6 min (*)
      mop-up mirror      58-92, 10 none, 20.8 min
@@ -705,6 +706,23 @@ WHAT'S NEW
    - LOW: the "armed" twist started over the room cap ("Pop 6 of 5").
      Each side now also starts with a lean-to (5 more room) four tiles
      left of its hall; test_mapgen checks one per side.
+
+38. Bill's playtest round 5, final (PLAYTEST-5.txt), my two LOWs:
+   - 5-7 (M5) 16 workers stood idle for 7 minutes once the home scrap
+     was gone. New trigger "heapsgone": when the home heaps (nature's
+     node_b in tiles 0-22 x 12-24) are all gone, "The heaps by home are
+     bare. The old heaps at the flag still hold scrap: send the idle
+     Salvagers there, and build a Salvage Yard beside them." and a flag
+     "Old heaps" on the nearest middle heaps (36, 20). "when area" now
+     takes player 0 (nature) for this. Text and a flag only: the M5
+     plain plan's results are the same.
+   - 5-11 (M4) The halt re-fired at the Bend and the Ash Steps (lines
+     22 s apart). A halt within 30 s of the last "go" (was 10 s) now
+     takes up the same countdown silently. scenario_convoy_halt_flicker
+     moved its "new halt" case to 33 s after the go; M4's tests pass.
+   - Also (Boomhauer, Peggy): every flag's glide calls
+     RtsViewer.frameFlag first (his hook frames the flag and our units,
+     clear of the boxes; tilt view falls back to the old glide).
 
 THE SECOND ARC: "THE WET SEASON" (missions 6-10)
 ------------------------------------------------------------------------------

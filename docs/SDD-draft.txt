@@ -796,8 +796,9 @@ Mission 7 added (2026-12-11):
   keyframes; not in replay files yet). Not hashed. The web build keeps
   RTS_LOCAL.zones and zonesVersion.
 Bill's playtest 4 (2026-12-11):
-- A "do halt" within 10 s of the "do go" that ended the last halt
-  takes up that halt's since and press ticks and says no message
+- A "do halt" within 30 s (10 s until round 5) of the "do go" that
+  ended the last halt takes up that halt's since and press ticks and
+  says no message
   (World keeps convoyGoneAt_, convoyLastSince_, convoyLastPress_,
   hashed on convoy maps only). Mission 4's "go" triggers are "every 2
   hold 4", so raiders flickering in and out of sight at night no
