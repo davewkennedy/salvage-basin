@@ -409,6 +409,7 @@
         var fit = Math.min(canvas.width / rep.w, canvas.height / rep.h);
         cam.zoom = Math.max(2, Math.min(ZOOM_MAX, 44 * view.dpr / Math.max(1e-3, fit)));
         lookHome();
+        goalClearOfHome();
         if (wantIntro()) showIntro();
       }
       $('scrub').max = String(r.frames[r.frames.length - 1].tick);
@@ -753,6 +754,22 @@
     g.classList.remove('fade');
     goalUntil = Date.now() + (live ? 12000 : 6000);
     showPlaceTitle();
+  }
+  // A start in a top corner can put your Cistern Hall right under the
+  // goal box (Bill CHECK 22): then the box goes to the bottom.
+  function goalClearOfHome() {
+    var g = $('goal'), fr = rep.frames[rep.frames.length - 1], st = $('stage').getBoundingClientRect();
+    g.classList.remove('low');
+    if (g.hidden) return;
+    var gr = g.getBoundingClientRect(), hit = false;
+    fr.ents.forEach(function (e) {
+      var k = rep.kinds[e.kind];
+      if (hit || e.owner !== 1 || k.cat !== 'b') return;
+      var p = proj.toScreen(e.x / sub(), e.y / sub(), 0), r = k.size * view.tile / 2;
+      var x = st.left + p.x / view.dpr, y = st.top + p.y / view.dpr, rr = r / view.dpr;
+      hit = x + rr > gr.left && x - rr < gr.right && y + rr > gr.top - 10 && y - rr < gr.bottom + 10;
+    });
+    if (hit) g.classList.add('low');
   }
   function ageGoal() {
     var g = $('goal');
@@ -3599,7 +3616,9 @@
   function togglePhoto() {
     if (!rep) return;
     if (photo) { leavePhoto(); return; }
-    photo = { wasPaused: live ? livePaused : !playing, grid: false, border: false, phase: phaseTest };
+    var film = 0;
+    try { film = Math.max(0, Math.min(FILMS.length - 1, +localStorage.getItem('rts.film') || 0)); } catch (e) { /* */ }
+    photo = { wasPaused: live ? livePaused : !playing, grid: false, border: false, phase: phaseTest, film: film, mini: false };
     if (live && !livePaused) { post('pause'); setLivePaused(true); }
     if (!live && playing) togglePlay();
     document.body.classList.add('photo');
@@ -3607,6 +3626,9 @@
     var bar = el('div', { id: 'photo-bar' },
       '<b>Photo mode</b>' +
       '<label title="Time of day">Light <input type="range" id="photo-light" min="0" max="1000" value="' + Math.round(dayNow * 1000) + '"></label>' +
+      '<label title="Film: how the picture is developed">Film <select id="photo-film">' +
+        FILMS.map(function (f, i) { return '<option value="' + i + '">' + f.name + '</option>'; }).join('') + '</select></label>' +
+      '<button id="photo-mini" title="Miniature: a tilt-shift blur above and below a sharp band">Miniature</button>' +
       '<button id="photo-grid" title="Rule-of-thirds grid (not saved)">Grid</button>' +
       '<button id="photo-border" title="A film border, saved with the picture">Border</button>' +
       '<button id="photo-save" class="primary">Save picture</button>' +
@@ -3614,6 +3636,9 @@
     document.body.appendChild(bar);
     $('photo-light').oninput = function () { phaseTest = +this.value / 1000; if (!opts.day) { opts.day = true; viewMenuState(); } };
     $('photo-grid').onclick = function () { photo.grid = !photo.grid; this.classList.toggle('on', photo.grid); };
+    $('photo-film').value = String(photo.film);
+    $('photo-film').onchange = function () { photo.film = +this.value; try { localStorage.setItem('rts.film', this.value); } catch (e) { /* */ } };
+    $('photo-mini').onclick = function () { photo.mini = !photo.mini; this.classList.toggle('on', photo.mini); };
     $('photo-border').onclick = function () { photo.border = !photo.border; this.classList.toggle('on', photo.border); };
     $('photo-save').onclick = savePhoto;
     $('photo-exit').onclick = leavePhoto;
@@ -3632,10 +3657,76 @@
   }
   // Drawn over the map in photo mode: the film border (saved) and the
   // grid (screen only: the PNG is taken from a frame drawn without it).
+  // Film looks for photo mode: CSS filters on a copy of the frame, a
+  // vignette, and grain for the old stocks. Names are generic, not
+  // any maker's film.
+  var FILMS = [
+    { name: 'Natural' },
+    { name: 'Warm slide', f: 'sepia(0.22) saturate(1.3) contrast(1.07) brightness(1.03)', vig: 0.28 },
+    { name: 'Vivid', f: 'saturate(1.6) contrast(1.14)', vig: 0.2 },
+    { name: 'Faded print', f: 'contrast(0.84) saturate(0.68) brightness(1.08) sepia(0.18)', vig: 0.18, lift: 0.07, grain: 0.1 },
+    { name: 'Silver', f: 'grayscale(1) contrast(1.22) brightness(1.03)', vig: 0.35, grain: 0.14 },
+    { name: 'Cyanotype', f: 'grayscale(1) sepia(1) hue-rotate(170deg) saturate(1.6) brightness(0.95) contrast(1.1)', vig: 0.3 }
+  ];
+  var lookCanvas = null, grainCanvas = null;
+  function drawLook() {
+    var F = FILMS[photo.film] || FILMS[0];
+    if (!F.f && !photo.mini) return;
+    var W = canvas.width, H = canvas.height;
+    if (!lookCanvas) lookCanvas = document.createElement('canvas');
+    if (lookCanvas.width !== W || lookCanvas.height !== H) { lookCanvas.width = W; lookCanvas.height = H; }
+    var g = lookCanvas.getContext('2d');
+    g.clearRect(0, 0, W, H);
+    g.drawImage(canvas, 0, 0);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    if (F.f) { ctx.filter = F.f; ctx.drawImage(lookCanvas, 0, 0); ctx.filter = 'none'; }
+    if (photo.mini) {
+      // Tilt-shift: a sharp band through the middle third, then bands
+      // blurred more and more toward the top and bottom edges.
+      if (F.f) { g.clearRect(0, 0, W, H); g.drawImage(canvas, 0, 0); }
+      var d = view.dpr, steps = [[0.4, 0.7], [0.37, 1.4], [0.33, 2.2], [0.28, 3.2], [0.22, 4.4], [0.15, 6], [0.08, 8]];
+      steps.forEach(function (st) {
+        var band = H * st[0];
+        ctx.filter = 'blur(' + (st[1] * d) + 'px)';
+        ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W, band); ctx.rect(0, H - band, W, band); ctx.clip();
+        ctx.drawImage(lookCanvas, 0, 0);
+        ctx.restore();
+      });
+      ctx.filter = 'none';
+    }
+    if (F.lift) { ctx.fillStyle = 'rgba(255,244,226,' + F.lift + ')'; ctx.fillRect(0, 0, W, H); }
+    if (F.vig) {
+      var vg = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.35, W / 2, H / 2, Math.hypot(W, H) / 2);
+      vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,' + F.vig + ')');
+      ctx.fillStyle = vg; ctx.fillRect(0, 0, W, H);
+    }
+    if (F.grain) {
+      if (!grainCanvas) {
+        grainCanvas = document.createElement('canvas');
+        grainCanvas.width = grainCanvas.height = 160;
+        var gg = grainCanvas.getContext('2d'), im = gg.createImageData(160, 160), R = 99;
+        for (var i = 0; i < im.data.length; i += 4) {
+          R = (R * 1103515245 + 12345) & 0x7fffffff;
+          var v = (R >> 8) & 255;
+          im.data[i] = im.data[i + 1] = im.data[i + 2] = v; im.data[i + 3] = 255;
+        }
+        gg.putImageData(im, 0, 0);
+      }
+      ctx.globalAlpha = F.grain;
+      ctx.globalCompositeOperation = 'overlay';
+      var pat = ctx.createPattern(grainCanvas, 'repeat'), ox = Math.floor(animT * 37) % 160, oy = Math.floor(animT * 53) % 160;
+      ctx.translate(-ox, -oy);
+      ctx.fillStyle = pat; ctx.fillRect(ox, oy, W, H);
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = 1;
+    }
+  }
   function drawPhotoFrame(forSave) {
-    if (!photo) return;
+    if (!photo || photo.snap) return;
     var W = canvas.width, H = canvas.height, d = view.dpr;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
+    drawLook();
     if (photo.border) {
       var bw = Math.round(Math.min(W, H) * 0.035);
       ctx.fillStyle = '#16100b';
@@ -4017,12 +4108,15 @@
       if (o.photo !== undefined && !!o.photo !== !!photo) togglePhoto();
       if (o.photoGrid !== undefined && photo) photo.grid = !!o.photoGrid;
       if (o.photoBorder !== undefined && photo) photo.border = !!o.photoBorder;
+      if (o.film !== undefined && photo) { photo.film = o.film; if ($('photo-film')) $('photo-film').value = String(o.film); }
+      if (o.mini !== undefined && photo) { photo.mini = !!o.mini; if ($('photo-mini')) $('photo-mini').classList.toggle('on', photo.mini); }
       if (o.sprites !== undefined) { spritesOn = !!o.sprites; sprites.clear(); rockKey = ''; }
       if (o.prof !== undefined) prof = o.prof ? { frames: 0, ms: {} } : null;
       if (o.cb !== undefined) { opts.cb = !!o.cb; applyTeamColours(); }
       if (o.big !== undefined) { opts.big = !!o.big; applyTeamColours(); resize(); }
       if (o.birds) fx.feedBirds(o.birds[0], o.birds[1]);
       lookAt(o.x !== undefined ? o.x : cam.cx, o.y !== undefined ? o.y : cam.cy);
+      if (o.goalCheck) goalClearOfHome();
       return { zoom: cam.zoom, cx: cam.cx, cy: cam.cy, angle: cam.angle, mode: proj.mode };
     },
     perf: function () { return perf.ms.slice(); },

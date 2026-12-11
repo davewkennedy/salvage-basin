@@ -564,3 +564,7 @@ body.photo #story-banner, body.photo #storm-chip, body.photo #watching, body.pho
 @keyframes pt-track { from { letter-spacing: .12em; } to { letter-spacing: .26em; } }
 @media (max-height: 700px) { #place-title h2 { font-size: 32px; } }
 @media (prefers-reduced-motion: reduce) { #place-title h2 { animation: none; } }
+/* The goal box steps to the bottom when it would cover your base. */
+#goal.low { top: auto; bottom: 18px; }
+#photo-bar button, #photo-bar label { white-space: nowrap; }
+#photo-bar select { font-size: 13px; }
