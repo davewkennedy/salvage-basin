@@ -1778,16 +1778,49 @@
   var titleDust = null;
   // o.well: the campaign is won; the Long Well stands on the near
   // ridge with water in it and green around it.
+  // o.well: the Long Well on the near ridge. o.night: the same dunes by
+  // moonlight (a night mission's intro): stars, a moon, cold light, and
+  // a file of lanterns walking the middle ridge.
   function drawTitleScene(ctx, w, h, t, o) {
+    var night = !!(o && o.night), midPts = null;
     var sky = ctx.createLinearGradient(0, 0, 0, h * 0.75);
+    if (night) {
+      sky.addColorStop(0, '#070a18');
+      sky.addColorStop(0.6, '#18203c');
+      sky.addColorStop(1, '#34365a');
+      ctx.fillStyle = sky;
+      ctx.fillRect(0, 0, w, h);
+      var SR = rng(31);
+      ctx.fillStyle = '#eef0ff';
+      for (var q = 0; q < 140; q++) {
+        var qx = SR() * w, qy = SR() * SR() * h * 0.6, qs = 0.6 + SR() * 1.4, qp = SR() * 6.28;
+        ctx.globalAlpha = (0.35 + 0.65 * SR()) * (0.6 + 0.4 * Math.sin(t * 1.3 + qp));
+        ctx.fillRect(qx, qy, qs, qs);
+      }
+      ctx.globalAlpha = 1;
+      var mx = w * 0.74, my = h * 0.2, mr = Math.min(w, h) * 0.06;
+      var mg = ctx.createRadialGradient(mx, my, mr * 0.8, mx, my, mr * 6);
+      mg.addColorStop(0, 'rgba(190,205,240,.35)');
+      mg.addColorStop(1, 'rgba(190,205,240,0)');
+      ctx.fillStyle = mg;
+      ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = '#eceff7';
+      circle(ctx, mx, my, mr); ctx.fill();
+      ctx.fillStyle = 'rgba(150,160,190,.4)';
+      circle(ctx, mx - mr * 0.3, my - mr * 0.2, mr * 0.26); ctx.fill();
+      circle(ctx, mx + mr * 0.28, my + mr * 0.18, mr * 0.18); ctx.fill();
+    }
+    if (!night) {
     sky.addColorStop(0, '#3b2a2c');
     sky.addColorStop(0.45, '#9c5a3c');
     sky.addColorStop(0.8, '#e3a35f');
     sky.addColorStop(1, '#f2cf8e');
     ctx.fillStyle = sky;
     ctx.fillRect(0, 0, w, h);
+    }
     // Sun with a haze.
     var sx = w * 0.68, sy = h * 0.5, sr = Math.min(w, h) * 0.09;
+    if (!night) {
     var glow = ctx.createRadialGradient(sx, sy, sr * 0.5, sx, sy, sr * 5);
     glow.addColorStop(0, 'rgba(255,230,170,.55)');
     glow.addColorStop(1, 'rgba(255,200,120,0)');
@@ -1798,6 +1831,7 @@
     // Haze bands across the sun.
     ctx.fillStyle = 'rgba(200,120,80,.25)';
     for (var b = 0; b < 3; b++) ctx.fillRect(0, sy - sr * 0.2 + b * sr * 0.35, w, sr * 0.08);
+    }
     // Dunes: far, middle (with the tower), near.
     function ridge(base, amp, speed, col, seed, extra) {
       ctx.fillStyle = col;
@@ -1814,10 +1848,21 @@
       ctx.lineTo(w, h);
       ctx.closePath();
       ctx.fill();
+      if (night) {
+        // Moonlit: the dune goes cold and dark, its crest catches light.
+        ctx.fillStyle = 'rgba(14,20,48,.72)';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(170,185,225,.18)';
+        ctx.lineWidth = Math.max(1, h * 0.003);
+        ctx.beginPath();
+        for (var k = 0; k < pts.length; k += 2) { if (k) ctx.lineTo(pts[k], pts[k + 1]); else ctx.moveTo(pts[k], pts[k + 1]); }
+        ctx.stroke();
+      }
       if (extra) extra(pts);
     }
     ridge(h * 0.66, h * 0.05, 0.004, '#b77a4e', 1.3);
     ridge(h * 0.74, h * 0.06, 0.009, '#8f5a3b', 2.1, function (pts) {
+      midPts = pts;
       // The tower stands on the middle ridge, a third of the way across.
       var i = Math.round(w * 0.3 / 8) * 2, tx = pts[i], ty = pts[i + 1];
       var th = h * 0.2, tw = h * 0.07;
@@ -1893,10 +1938,27 @@
     }
     titleDust.forEach(function (d) {
       var x = ((d[0] + t * 0.05 * d[2]) % 1) * w, y = d[1] * h + Math.sin(t * d[2] + d[3] * 9) * h * 0.02;
-      ctx.strokeStyle = 'rgba(255,225,180,' + (0.12 + 0.2 * d[3]).toFixed(3) + ')';
+      ctx.strokeStyle = 'rgba(255,225,180,' + ((0.12 + 0.2 * d[3]) * (night ? 0.35 : 1)).toFixed(3) + ')';
       ctx.lineWidth = 1 + d[2];
       ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - 10 - d[2] * 20, y + 2); ctx.stroke();
     });
+    if (night && midPts) {
+      // Six lanterns walking the middle ridge, a little apart, each
+      // bobbing with its bearer's step.
+      var n = midPts.length / 2;
+      for (var L = 0; L < 6; L++) {
+        var u = ((t * 0.012 + L * 0.035) % 1.3) - 0.15, li = Math.max(0, Math.min(n - 1, Math.round(u * w / 8))) * 2;
+        var lx = midPts[li], ly = midPts[li + 1] - h * 0.035 + Math.sin(t * 5 + L) * h * 0.003;
+        var lr = h * 0.05, fl = 0.85 + 0.15 * Math.sin(t * 11 + L * 2);
+        var lg = ctx.createRadialGradient(lx, ly, 0, lx, ly, lr);
+        lg.addColorStop(0, 'rgba(255,200,120,' + (0.55 * fl).toFixed(3) + ')');
+        lg.addColorStop(1, 'rgba(255,150,60,0)');
+        ctx.fillStyle = lg;
+        ctx.fillRect(lx - lr, ly - lr, 2 * lr, 2 * lr);
+        ctx.fillStyle = '#fff2cc';
+        circle(ctx, lx, ly, Math.max(1.5, h * 0.006)); ctx.fill();
+      }
+    }
   }
 
   // ===================================================== campaign done

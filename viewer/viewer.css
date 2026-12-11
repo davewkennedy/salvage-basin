@@ -532,7 +532,7 @@ html.big-ui #endcard .ec-inner, html.big-ui #intro .in-inner, html.big-ui #watch
 /* Photo mode: only the map, and a small bar. */
 body.photo header, body.photo footer, body.photo #side, body.photo #toasts, body.photo #goal,
 body.photo #zoom-box, body.photo #tip, body.photo #story-objectives, body.photo #story-log,
-body.photo #story-banner, body.photo #storm-chip, body.photo #watching, body.photo #stage::after { display: none !important; }
+body.photo #story-banner, body.photo #storm-chip, body.photo #convoy-chip, body.photo #watching, body.photo #stage::after { display: none !important; }
 #photo-bar {
   position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 70;
   display: flex; align-items: center; gap: 10px; padding: 7px 12px; border-radius: 5px;
@@ -765,3 +765,19 @@ canvas.orbiting { cursor: move; }
 @keyframes tip-in { 0% { opacity: 0; transform: translateY(4px); } 8%, 90% { opacity: 1; transform: none; } 100% { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { #title-tip.in { animation: none; } }
 @media (max-height: 700px) { #title-tip { display: none; } }
+/* The caravan held up (mission 4): under the storm chip. */
+#convoy-chip { position: absolute; left: 50%; top: 46px; transform: translateX(-50%); z-index: 20;
+  pointer-events: none; padding: 5px 14px; border-radius: 4px; font-weight: bold; color: #ffd08a;
+  background: var(--grain), linear-gradient(rgba(84,34,26,.95), rgba(40,18,14,.95));
+  border: 1px solid #c8553f; box-shadow: 0 4px 14px rgba(0,0,0,.5); max-width: 92%; width: max-content; text-align: center; }
+#convoy-chip[hidden] { display: none; }
+/* Bill 3-7: no story banner, place title or story toasts over an open
+   intro card (the card lists the opening lines itself). */
+#stage:has(#intro) #story-banner, #stage:has(#intro) #place-title,
+#stage:has(#intro) #story-log { visibility: hidden !important; }
+/* Bill 3-6: the end card says the closing lines itself; the story
+   toasts, the objectives box and the goal box would sit over it on a
+   short window. */
+#stage:has(#endcard) #story-log, #stage:has(#endcard) #story-objectives,
+#stage:has(#endcard) #goal, #stage:has(#endcard) #story-banner,
+#stage:has(#endcard) #convoy-chip { visibility: hidden !important; }

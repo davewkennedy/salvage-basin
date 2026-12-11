@@ -1544,6 +1544,7 @@
       drawRanks(things);
       drawOrders(byId);
       if (live) drawIdleMarks(byId);
+      drawConvoyMarks(byId);
       drawRallies(byId, frame);
       drawMarks();
     }
@@ -1563,8 +1564,8 @@
     if (miniWait <= 0 || !spritesOn) { miniWait = 1 / 15; drawMinimap(frame, cur.list); }
     lap('minimap');
     if (photo) return;
-    if (rep.end && Math.floor(headTick) >= rep.end.tick) drawBanner(result(rep.end.winner));
-    else if (live && livePaused) drawPaused();
+    if (rep.end && Math.floor(headTick) >= rep.end.tick) { if (!$('endcard')) drawBanner(result(rep.end.winner)); }
+    else if (live && livePaused && !introOpen) drawPaused();
   }
 
   // Fog: one pixel per tile, drawn smoothed, so its edges are soft.
@@ -2146,7 +2147,7 @@
   }
   function drawSky() {
     if (!opts.day) return;
-    var tick = phaseTest !== null ? Math.round(phaseTest * 9600) : Math.floor(headTick);
+    var tick = lightTick(Math.floor(headTick));
     var ph = Fx.dayTint(tick).phase, c = SKY[0];
     for (var i = 0; i < SKY.length - 1; i++) {
       var a = SKY[i], b = SKY[i + 1];
@@ -2183,6 +2184,23 @@
       ctx.fillRect(st[0] * W, st[1] * H, r, r);
     });
     ctx.globalAlpha = 1;
+    if (nightOf()) {
+      // A night map's moon, a little past full, high on the left.
+      var mx = W * 0.18, my = H * 0.1, mr = 16 * d;
+      var hg = ctx.createRadialGradient(mx, my, mr * 0.8, mx, my, mr * 5);
+      hg.addColorStop(0, 'rgba(200,210,240,' + (0.22 * night).toFixed(3) + ')');
+      hg.addColorStop(1, 'rgba(200,210,240,0)');
+      ctx.fillStyle = hg;
+      ctx.fillRect(mx - mr * 5, my - mr * 5, mr * 10, mr * 10);
+      ctx.globalAlpha = night;
+      ctx.fillStyle = '#e9ecf4';
+      ctx.beginPath(); ctx.arc(mx, my, mr, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = 'rgba(150,160,185,.45)';
+      [[-0.3, -0.2, 0.28], [0.25, 0.15, 0.2], [-0.05, 0.4, 0.14]].forEach(function (c) {
+        ctx.beginPath(); ctx.arc(mx + c[0] * mr, my + c[1] * mr, c[2] * mr, 0, Math.PI * 2); ctx.fill();
+      });
+      ctx.globalAlpha = 1;
+    }
   }
   // Weather: each match's seed picks clear sky, scattered clouds or a
   // broken sky, and cloud shadows drift across the ground with the
@@ -2292,6 +2310,54 @@
     }
   }
   var phaseTest = null;  // test hook: a fixed time of day (0..1)
+  // ------------------------------------------------- night maps
+  // Dale's hooks: RTS_LOCAL.night = { dawnTick } live (null on day
+  // maps), rep.night from the replay's "T 0 night dawn=N" line. On a
+  // night map the light is pinned to deep night, then greys and warms
+  // to dawn over the last 2 minutes before dawnTick (mission 4: 10:00
+  // to 12:00, "grey in the east" at 10:00); after that the day runs on.
+  // dawnTick 0 = night all match.
+  var NIGHT_PH = 0.75, DAWN_PH = 0.95, DAWN_RAMP = 2400;
+  function nightOf() {
+    if (!rep) return null;
+    var L = window.RTS_LOCAL;
+    if (live && L && L.night) return L.night;
+    return rep.night || null;
+  }
+  // The tick whose time of day Fx.dayTint shows for match tick t.
+  function lightTick(t) {
+    if (phaseTest !== null) return Math.round(phaseTest * 9600);
+    var n = nightOf();
+    if (!n) return t;
+    var dawn = +n.dawnTick || 0;
+    if (dawn <= 0) return Math.round(NIGHT_PH * 9600);
+    var t0 = dawn - DAWN_RAMP;
+    if (t <= t0) return Math.round(NIGHT_PH * 9600);
+    if (t < dawn) return Math.round((NIGHT_PH + (DAWN_PH - NIGHT_PH) * (t - t0) / DAWN_RAMP) * 9600);
+    return Math.round(DAWN_PH * 9600) + (t - dawn);
+  }
+  // The convoy now: null, or { ids, halted, since, pressOnAt, reason }.
+  // Live: Dale's RTS_LOCAL.convoy; replays: the T lines up to the play
+  // head.
+  function convoyNow() {
+    if (!rep) return null;
+    var L = window.RTS_LOCAL;
+    if (live) return L && L.convoy ? L.convoy : null;
+    var log = rep.convoy;
+    if (!log || !log.length) return null;
+    var t = Math.floor(headTick), c = { ids: [], halted: false, since: 0, pressOnAt: 0, reason: '' };
+    for (var i = 0; i < log.length && log[i].tick <= t; i++) {
+      var e = log[i];
+      if (e.ids) c.ids = e.ids;
+      else { c.halted = e.halted; c.since = e.since; c.pressOnAt = e.pressOnAt; c.reason = e.reason; }
+    }
+    return c;
+  }
+  function bearerSet() {
+    var c = convoyNow(), set = {};
+    if (c && c.ids) c.ids.forEach(function (id) { set[id] = true; });
+    return set;
+  }
   // ------------------------------------------------------- dust storm
   // Dale's engine sets RTS_LOCAL.storm to 'off', 'warn' or 'on'. The
   // look eases in and out: warn = wind picks up (a few streaks); on =
@@ -2378,10 +2444,27 @@
   function drawDayTint(things) {
     lastTint = null;
     if (!opts.day) return;
-    var dt = Fx.dayTint(phaseTest !== null ? Math.round(phaseTest * 9600) : Math.floor(headTick));
+    var dt = Fx.dayTint(lightTick(Math.floor(headTick)));
     lastTint = dt;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    if (dt.alpha > 0.005) {
+    var nm = nightOf() && dt.night > 0.05;
+    if (nm) {
+      // A night map is properly dark (deeper than the day cycle's night)
+      // but moonlit: a faint cool sheen from the upper left where the
+      // moon hangs keeps the ground and the road readable.
+      var a = dt.night, W = canvas.width, H = canvas.height;
+      ctx.fillStyle = 'rgba(' + Math.round(14 - 6 * a) + ',' + Math.round(22 - 8 * a) + ',' + Math.round(70 - 24 * a) + ',' +
+        (dt.alpha + 0.2 * a).toFixed(3) + ')';
+      ctx.fillRect(0, 0, W, H);
+      ctx.globalCompositeOperation = 'lighter';
+      var mg = ctx.createRadialGradient(W * 0.15, -H * 0.2, 0, W * 0.15, -H * 0.2, Math.max(W, H) * 1.1);
+      mg.addColorStop(0, 'rgba(120,140,190,' + (0.09 * a).toFixed(3) + ')');
+      mg.addColorStop(1, 'rgba(120,140,190,0)');
+      ctx.fillStyle = mg;
+      ctx.fillRect(0, 0, W, H);
+      ctx.globalCompositeOperation = 'source-over';
+      drawNightLights(things, a);
+    } else if (dt.alpha > 0.005) {
       ctx.fillStyle = dt.col;
       ctx.fillRect(0, 0, canvas.width, canvas.height);
     }
@@ -2400,6 +2483,61 @@
       ctx.fillRect(p.x - r, p.y - r, 2 * r, 2 * r);
     });
     ctx.globalCompositeOperation = 'source-over';
+  }
+
+  // Night map lights for player 1 (the caravan): each bearer carries a
+  // lantern on a pole (a warm pool of light and a bright flame), each
+  // fighter a small torch. Raiders carry none: they wait in the dark.
+  // Drawn after the tint, so they light the ground; cheap enough to
+  // keep with Reduce effects (a few dozen gradients).
+  function drawNightLights(things, a) {
+    var bear = bearerSet(), d = view.dpr, T = view.tile;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    var lamps = [];
+    things.forEach(function (o) {
+      if (o.mem || o.e.owner !== 1) return;
+      var k = rep.kinds[o.e.kind];
+      if (k.cat !== 'u') return;
+      var p = scr(o.x, o.y);
+      if (p.x < -4 * T || p.y < -4 * T || p.x > canvas.width + 4 * T || p.y > canvas.height + 4 * T) return;
+      var b = !!bear[o.e.id] || (!rep.convoy.length && !(window.RTS_LOCAL && window.RTS_LOCAL.convoy) && k.carry > 0);
+      lamps.push({ p: p, b: b, id: o.e.id, up: (proj.isTop() || unitDrawR(k) < 6 * d ? unitDrawR(k) : figureH(k) * T) });
+    });
+    if (!lamps.length) return;
+    ctx.globalCompositeOperation = 'lighter';
+    lamps.forEach(function (l) {
+      var fl = 0.88 + 0.12 * Math.sin(animT * 11 + l.id * 1.7) * Math.sin(animT * 6.1 + l.id);
+      var r = (l.b ? 2.4 : 1.3) * T * fl, al = (l.b ? 0.2 : 0.1) * a;
+      var g = ctx.createRadialGradient(l.p.x, l.p.y, 0, l.p.x, l.p.y, r);
+      g.addColorStop(0, 'rgba(255,190,110,' + al.toFixed(3) + ')');
+      g.addColorStop(0.45, 'rgba(255,150,70,' + (al * 0.45).toFixed(3) + ')');
+      g.addColorStop(1, 'rgba(255,120,40,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(l.p.x - r, l.p.y - r, 2 * r, 2 * r);
+    });
+    ctx.globalCompositeOperation = 'source-over';
+    // The flames: a lantern (a dark frame round a bright core) on a pole
+    // over each bearer; a torch flicker by each fighter.
+    lamps.forEach(function (l) {
+      var fl = 0.85 + 0.15 * Math.sin(animT * 13 + l.id * 2.3);
+      var s = Math.max(1.6 * d, T * (l.b ? 0.11 : 0.08));
+      var x = l.p.x + (l.b ? l.up * 0.55 : l.up * 0.5), y = l.p.y - l.up * (l.b ? 1.05 : 0.8);
+      ctx.globalAlpha = Math.min(1, a * 1.2);
+      if (l.b) {
+        ctx.strokeStyle = '#2a1d12';
+        ctx.lineWidth = Math.max(1, s * 0.35);
+        ctx.beginPath(); ctx.moveTo(l.p.x + l.up * 0.25, l.p.y - l.up * 0.2); ctx.lineTo(x, y - s * 1.4); ctx.stroke();
+        ctx.fillStyle = '#3a2a1a';
+        ctx.fillRect(x - s * 0.8, y - s * 1.1, s * 1.6, s * 2.2);
+      }
+      var g = ctx.createRadialGradient(x, y, 0, x, y, s * 1.6);
+      g.addColorStop(0, '#fff6d8');
+      g.addColorStop(0.5, 'rgba(255,200,110,' + (0.9 * fl).toFixed(3) + ')');
+      g.addColorStop(1, 'rgba(255,140,50,0)');
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.arc(x, y, s * 1.6, 0, Math.PI * 2); ctx.fill();
+    });
+    ctx.globalAlpha = 1;
   }
 
   function drawPaused() {
@@ -2620,6 +2758,55 @@
     });
   }
 
+  // The caravan held up (convoyNow().halted): each bearer wears a
+  // small halt plate (an amber-rimmed octagon with a bar, gently
+  // pulsing), and a chip at the top of the map counts down to when the
+  // bearers press on anyway. Live and in replays.
+  var convoyChip = null;
+  function drawConvoyMarks(byId) {
+    var c = convoyNow(), on = !!(c && c.halted && !rep.end);
+    if (on) {
+      var d = view.dpr;
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      (c.ids || []).forEach(function (id) {
+        var u = byId.get(id);
+        if (!u) return;
+        var k = rep.kinds[u.e.kind], p = scr(u.x, u.y);
+        var up = proj.isTop() || unitDrawR(k) < 6 * d ? unitDrawR(k) * 1.1 : figureH(k) * view.tile + 2 * d;
+        var x = p.x, y = p.y - up - 11 * d, r = 7.5 * d;
+        if (x < -20 || y < -20 || x > canvas.width + 20 || y > canvas.height + 20) return;
+        var pulse = 0.8 + 0.2 * Math.sin(animT * 4 + id);
+        ctx.beginPath();
+        for (var i = 0; i < 8; i++) {
+          var an = Math.PI / 8 + i * Math.PI / 4;
+          if (i) ctx.lineTo(x + Math.cos(an) * r, y + Math.sin(an) * r); else ctx.moveTo(x + Math.cos(an) * r, y + Math.sin(an) * r);
+        }
+        ctx.closePath();
+        ctx.globalAlpha = pulse;
+        ctx.fillStyle = '#a8352a';
+        ctx.fill();
+        ctx.strokeStyle = '#ffd08a';
+        ctx.lineWidth = Math.max(1, 1.2 * d);
+        ctx.stroke();
+        ctx.fillStyle = '#fff1dc';
+        ctx.fillRect(x - r * 0.55, y - r * 0.16, r * 1.1, r * 0.32);
+        ctx.globalAlpha = 1;
+      });
+    }
+    var txt = '';
+    if (on) {
+      var s = c.pressOnAt > 0 ? Math.max(0, Math.ceil((c.pressOnAt - Math.floor(headTick)) / (rep.meta.tps || 20))) : -1;
+      txt = 'Caravan halted' + (c.reason ? ': ' + c.reason : '') + (s >= 0 ? ' · pressing on in ' + s + ' s' : '');
+    }
+    if (!convoyChip) {
+      if (!txt) return;
+      convoyChip = el('div', { id: 'convoy-chip', role: 'status' });
+      document.getElementById('stage').appendChild(convoyChip);
+    }
+    if (convoyChip.textContent !== txt) convoyChip.textContent = txt;
+    convoyChip.hidden = !txt;
+  }
+
   function drawRallies(byId, frame) {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     selected.forEach(function (id) {
@@ -2765,11 +2952,11 @@
     for (var p = 1; p <= np; p++) {
       var P = fr.players[p];
       if (!P) continue;
-      var wk = 0, army = 0, bld = 0;
+      var wk = 0, army = 0, bld = 0, hall = false;
       fr.ents.forEach(function (e) {
         if (e.owner !== p) return;
         var k = rep.kinds[e.kind];
-        if (k.cat === 'b') bld++;
+        if (k.cat === 'b') { bld++; if (k.key === 'hq') hall = true; }
         else if (k.carry > 0) wk++;
         else army++;
       });
@@ -2788,9 +2975,12 @@
       html += '</div>';
       // Pop: units / room (round 3, Peggy N6: "Pop 12/0" was hard to
       // read). Full: say what adds room.
-      var full = live && p === 1 && !P.defeated && P.pop >= P.cap;
+      // A mission with no hall and no room at all (mission 4, Bill 3-4,
+      // a no-build escort): just the head count, no red "full" hint.
+      var noRoom = !hall && P.cap === 0 && !!missionInfo();
+      var full = live && p === 1 && !P.defeated && P.pop >= P.cap && !noRoom;
       html += '<div class="stats"><span class="st"><span class="kv" title="Units you have / room for units. ' + esc(name('shelter')) +
-        's and the ' + esc(name('hq')) + ' add room.">Pop</span> ' + P.pop + ' of ' + P.cap + ' room</span>' +
+        's and the ' + esc(name('hq')) + ' add room.">Pop</span> ' + P.pop + (noRoom ? '' : ' of ' + P.cap + ' room') + '</span>' +
         (full ? ' <span class="popfull">(' + esc(popFullHint(fr)) + ')</span>' : '') +
         ' <span class="st"><span class="kv" data-tip="' + esc(name('worker')) + 's gather resources and build. Idle ones wear a ... bubble; the Idle button or . picks the next.">' + esc(name('worker')) + 's</span> ' + wk + '</span>' +
         ' <span class="st"><span class="kv" data-tip="Fighters: every unit that does not gather.">Army</span> ' + army + '</span>' +
@@ -3297,11 +3487,12 @@
   });
 
   // -------------------------------------------------------- idle workers
+  // The convoy's bearers walk on their own (Dale's script): never idle.
   function idleWorkers() {
-    var fr = rep.frames[rep.frames.length - 1], out = [];
+    var fr = rep.frames[rep.frames.length - 1], out = [], bear = bearerSet();
     fr.ents.forEach(function (e) {
       var k = rep.kinds[e.kind];
-      if (e.owner === 1 && k.cat === 'u' && k.carry > 0 && e.order === 0 && !e.queued) out.push(e.id);
+      if (e.owner === 1 && k.cat === 'u' && k.carry > 0 && e.order === 0 && !e.queued && !bear[e.id]) out.push(e.id);
     });
     return out.sort(function (a, b) { return a - b; });
   }
@@ -3392,7 +3583,8 @@
     }
   }
 
-  // Centre on player 1's main building (live start, H key).
+  // Centre on player 1's main building (live start, H key), else on
+  // player 1's units.
   function lookHome() {
     if (!rep) return;
     var fr = rep.frames[rep.frames.length - 1], home = null;
@@ -3400,7 +3592,13 @@
       var k = rep.kinds[e.kind];
       if (!home && e.owner === 1 && k.cat === 'b' && roleOf(k) === 'hq') home = e;
     });
-    if (home) lookAt(home.x / sub(), home.y / sub());
+    if (home) { lookAt(home.x / sub(), home.y / sub()); return; }
+    // No hall (mission 4, Bill 3-5): the middle of your units.
+    var x = 0, y = 0, c = 0;
+    fr.ents.forEach(function (e) {
+      if (e.owner === 1 && rep.kinds[e.kind].cat === 'u') { x += e.x; y += e.y; c++; }
+    });
+    if (c) lookAt(x / c / sub(), y / c / sub());
   }
 
   // ------------------------------------------------------------ controls
@@ -4569,7 +4767,7 @@
     if (live && !livePaused) { post('pause'); setLivePaused(true); }
     if (!live && playing) togglePlay();
     document.body.classList.add('photo');
-    var dayNow = Fx.dayTint(Math.floor(headTick)).phase;
+    var dayNow = Fx.dayTint(lightTick(Math.floor(headTick))).phase;
     var bar = el('div', { id: 'photo-bar' },
       '<b>Photo mode</b>' +
       '<label title="Time of day">Light <input type="range" id="photo-light" min="0" max="1000" value="' + Math.round(dayNow * 1000) + '"></label>' +
@@ -5351,7 +5549,7 @@
         bg.width = Math.max(1, Math.round(r.width * d));
         bg.height = Math.max(1, Math.round(r.height * d));
       }
-      Art.drawTitleScene(g, bg.width, bg.height, now / 1000 + (tut ? 0 : 40));
+      Art.drawTitleScene(g, bg.width, bg.height, now / 1000 + (tut ? 0 : 40), nightOf() ? { night: true } : undefined);
       requestAnimationFrame(frame);
     })(performance.now());
   }
