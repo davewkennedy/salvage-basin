@@ -565,8 +565,16 @@ build (viewer/local-engine.js) draws them: title banner, objectives
 box, the last three messages, flags on the map, and replaces {key}
 with the display name from the header (data/names-*.txt).
 
+Match flags (SRS-CMP-003): ScenarioDef.flags is set by the caller, not
+the map file (LiveSetup.flags, rts_live --flags, rts_set_flags), and
+"when flag [!]<name>" tests it. Flags are constant for a match, so they
+are not hashed; the replay meta line records them ("mode=live
+flags=a,b") and verify reads them back. The web build passes won_<id>
+for every mission won in the browser: that is the campaign carry-over
+(veterans, a war chest).
+
 Missions: maps/tutorial_1..4.txt (tests/test_tutorial.cpp scripts a
-player through each one) and maps/campaign_1.txt.
+player through each one) and maps/campaign_1..3.txt.
 
 
 13. WEATHER AND WATER  (SRS-WTH-001..006; src/weather.cpp)

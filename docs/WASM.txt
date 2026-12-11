@@ -57,6 +57,10 @@ INTERFACE (extern "C", all exported)
       rts_start_map: 1 easy, 2 normal, 3 hard, 0 = as the map says
       (its "ai" player lines, else normal). Recorded in the replay
       ("mode=live ai=N").
+  void rts_set_flags(const char* flags)    (added 12-10)
+      Match flags for the next start ("won_campaign_1,won_campaign_2";
+      "" = none): scenarios test them with "when flag". Letters,
+      digits, '_' and ',' only. Recorded in the replay ("flags=...").
   void rts_input(const char* line)
       One line of the rts_live stdin language: cmd ..., full, go, pause,
       quit. A trailing \n or \r is dropped. "go" and "pause" print a @P

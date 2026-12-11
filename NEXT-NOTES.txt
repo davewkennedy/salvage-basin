@@ -29,7 +29,12 @@ WHAT'S NEW
    "The Salt Road": hold a canyon camp for eight minutes against four
    raider waves and a squall, with a supply drop at 5:00. Doing nothing
    loses; a hard AI in your seat holds.
-   Won missions get a tick in the Map menu (kept per browser).
+   "Three Springs": hold all three springs at once, at three watches
+   30 s apart, while the Rust Gate counterattacks; or raze their HQ.
+   Won missions get a tick in the Map menu (kept per browser), and
+   carry over: mission 2 gets veterans if you won mission 1, mission 3
+   a war chest (and veterans) for missions 2 and 1. This works through
+   match flags ("when flag won_campaign_1"), recorded in the replay.
 5. Dust storms and water.
    A storm is warned 25 s ahead. For 40-60 s, sight drops to 2/5 and
    units move at 70%. The first storm comes 5-7 minutes in, then one
@@ -103,13 +108,17 @@ JUDGEMENT CALLS (David: change any of these)
 - Easy may be too easy and hard isn't brutal. No level cleans up the
   last few stragglers well, so many AI-vs-AI games end with no winner.
   A human finishes them fine.
+- Carry-over is a bonus, never a requirement: every mission can be
+  won fresh. Winning a tutorial does nothing in the campaign yet.
+- Mission 3 counts three "watches" 30 s apart, not a continuous
+  90 s hold: the trigger language has no timers that reset. It reads
+  fine in play (the messages say 1 of 3, 2 of 3).
 - Server-mode play (live_server.js) ignores @T story lines. Only the
   wasm build shows them.
 
 KNOWN GAPS / NEXT
 ------------------------------------------------------------------------------
-- Won missions are remembered per browser only: the Map menu ticks
-  them and tutorials() reports done. Nothing carries between missions.
+- Won missions are remembered per browser only (localStorage).
 - Only hard uses storms (it attacks under their cover). No level has
   a real mop-up phase.
-- Campaign missions 3+ (the SRS asks for ten in the end).
+- Campaign missions 4+ (the SRS asks for ten in the end).
