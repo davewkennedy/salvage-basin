@@ -456,6 +456,34 @@ button.short { opacity: .75; }
 #intro-brief p { margin: 0 0 6px; font-size: 13px; line-height: 1.45; color: var(--ink); }
 #intro-brief { margin-bottom: 6px; padding-left: 10px; border-left: 2px solid rgba(224,164,88,.35); }
 #intro-brief:empty { display: none; }
+/* Campaign complete: a plaque on the title, and the end of the story. */
+.title-menu .camp-plaque { display: flex; align-items: center; gap: 8px; align-self: flex-start; padding: 2px 12px 2px 4px;
+  background: linear-gradient(rgba(90,70,40,.5), rgba(50,38,24,.5)); border: 1px solid #8a6a3a; border-radius: 3px;
+  color: #f0d6a6; font-size: 13px; text-align: left; cursor: pointer; }
+.title-menu .camp-plaque img { width: 20px; height: 28px; }
+.title-menu .camp-plaque small { display: block; font-size: 11px; color: var(--muted); }
+#camp-end { position: fixed; inset: 0; z-index: 110; display: flex; align-items: center; justify-content: center;
+  background: radial-gradient(ellipse at center, rgba(20,16,18,.5), rgba(8,7,8,.85)); animation: ec-in .5s ease-out; }
+#camp-end .ce-inner { position: relative; width: min(560px, 92vw); max-height: calc(100vh - 24px); overflow: auto; padding: 0 26px 16px;
+  box-sizing: border-box; color: var(--ink); text-align: left;
+  background: var(--grain), linear-gradient(rgba(52,46,44,.97), rgba(26,22,20,.97));
+  border: 1px solid #6b5a47; border-top: 4px solid #4aa3d8; border-radius: 5px; box-shadow: 0 10px 40px rgba(0,0,0,.6);
+  animation: ec-drop .7s cubic-bezier(.2,1.3,.4,1); }
+#ce-bg { display: block; width: calc(100% + 52px); height: 210px; margin: 0 -26px 12px; border-bottom: 1px solid #120d09; }
+#camp-end .ce-kicker { margin: 0; font-size: 11px; letter-spacing: .2em; text-transform: uppercase; color: #8fc4e8; }
+#camp-end h2 { margin: 4px 0 8px; font: 700 28px/1.1 var(--font); letter-spacing: .08em; text-transform: uppercase; color: var(--accent);
+  text-shadow: 0 2px 0 #2a1d12; }
+#camp-end .ce-story { margin: 0 0 10px; font-size: 15px; line-height: 1.45; font-style: italic; color: #f3e2c4; }
+#camp-end .ce-list { margin: 0 0 10px; padding-left: 0; list-style: none; display: grid; grid-template-columns: 1fr 1fr;
+  grid-template-rows: repeat(3, auto); grid-auto-flow: column; gap: 0 16px; font-size: 13px; }
+#camp-end .ce-list li { margin: 2px 0; break-inside: avoid; }
+#camp-end .ce-tick { display: inline-block; width: 18px; color: #9fd08a; }
+#camp-end .ce-thanks { margin: 0 0 12px; font-size: 13px; color: var(--muted); }
+#camp-end .ce-btns { display: flex; justify-content: flex-end; }
+@media (max-height: 700px) { #ce-bg { height: 130px; } #camp-end h2 { font-size: 24px; } }
+#intro.many #intro-bg { height: 76px; }
+#intro.many #intro-brief p { margin-bottom: 4px; }
+@media (max-height: 700px) { #intro-bg { height: 80px; } #intro.many #intro-bg { height: 44px; } #intro h2 { font-size: 26px; } }
 
 /* Free-for-all: you are out, the others fight on. */
 #watching {
@@ -472,6 +500,15 @@ button.short { opacity: .75; }
 #hud.many .res { grid-template-columns: repeat(4, auto); justify-content: start; gap: 0 10px; }
 #hud.many .res .kv { display: none; }
 #hud.many .pl { margin: 3px 0 4px; padding-top: 3px; padding-bottom: 3px; }
+/* Short windows, three or four sides (Bill CHECK 2-10: the panel
+   scrolled at 1366 x 625 with a Salvager selected): rivals hidden by
+   fog are one slim line each, and the minimap gives up a little. */
+@media (max-height: 700px) {
+  #hud.many .pl { margin: 2px 0 3px; padding-top: 2px; padding-bottom: 2px; }
+  #hud.many .pl.slim { padding-top: 0; padding-bottom: 0; font-size: 12px; }
+  #hud.many .pl.slim .name { margin-bottom: 0; }
+  #side:has(#hud.many) #minimap { height: 66px; }
+}
 /* The Map button's label can be long (free-for-all): one line. */
 #map-button { max-width: 300px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Six choices: on windows under 820 px the heading goes on one line
@@ -495,7 +532,7 @@ html.big-ui #endcard .ec-inner, html.big-ui #intro .in-inner, html.big-ui #watch
 /* Photo mode: only the map, and a small bar. */
 body.photo header, body.photo footer, body.photo #side, body.photo #toasts, body.photo #goal,
 body.photo #zoom-box, body.photo #tip, body.photo #story-objectives, body.photo #story-log,
-body.photo #story-banner, body.photo #storm-chip, body.photo #watching, body.photo #stage::after { display: none !important; }
+body.photo #story-banner, body.photo #storm-chip, body.photo #convoy-chip, body.photo #watching, body.photo #stage::after { display: none !important; }
 #photo-bar {
   position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 70;
   display: flex; align-items: center; gap: 10px; padding: 7px 12px; border-radius: 5px;
@@ -728,3 +765,26 @@ canvas.orbiting { cursor: move; }
 @keyframes tip-in { 0% { opacity: 0; transform: translateY(4px); } 8%, 90% { opacity: 1; transform: none; } 100% { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { #title-tip.in { animation: none; } }
 @media (max-height: 700px) { #title-tip { display: none; } }
+/* The caravan held up (mission 4): under the storm chip. */
+#convoy-chip { position: absolute; left: 50%; top: 46px; transform: translateX(-50%); z-index: 20;
+  pointer-events: none; padding: 5px 14px; border-radius: 4px; font-weight: bold; color: #ffd08a;
+  background: var(--grain), linear-gradient(rgba(84,34,26,.95), rgba(40,18,14,.95));
+  border: 1px solid #c8553f; box-shadow: 0 4px 14px rgba(0,0,0,.5); width: max-content; text-align: center;
+  max-width: max(240px, calc(100% - 680px)); }
+#convoy-chip b { display: block; }
+#convoy-chip span { display: block; font-weight: normal; font-size: 12px; color: #f1d9bf; }
+#convoy-chip[hidden], #convoy-chip span[hidden] { display: none; }
+/* Bill 3-7: no story banner, place title or story toasts over an open
+   intro card (the card lists the opening lines itself). */
+#stage:has(#intro) #story-banner, #stage:has(#intro) #place-title,
+#stage:has(#intro) #story-log { visibility: hidden !important; }
+/* Bill 3-6: the end card says the closing lines itself; the story
+   toasts, the objectives box and the goal box would sit over it on a
+   short window. */
+#stage:has(#endcard) #story-log, #stage:has(#endcard) #story-objectives,
+#stage:has(#endcard) #goal, #stage:has(#endcard) #story-banner,
+#stage:has(#endcard) #convoy-chip { visibility: hidden !important; }
+/* Bill 3-15: today's map on the title: the place on its own line, the
+   date never split. */
+#title-daily .td-place { display: block; }
+.nowrap { white-space: nowrap; }

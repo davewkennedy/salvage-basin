@@ -607,3 +607,185 @@ JUDGEMENT CALLS (pass 13, continued)
 - Perf: the new building builds add a few paths per building (the
   windpump rotor is 12 small fills); timeline, medals and the journal
   run once at the end of a match, not per frame. Not re-measured.
+
+PASS 14 (fresh session, 2026-12-11; Bill's PLAYTEST-2, my items)
+- CHECK 2-3, live history: a ledger (viewer.js "history") folds every
+  frame into what the end card needs as it arrives: match stats,
+  kill credits (veterans, top fighter, Veteran medal), falls (the
+  highlights), building ruins, timeline samples (at most 2400, the
+  gap doubles; the card still draws up to 240) and the largest army.
+  Frames older than 5 game-minutes are then thinned to a keyframe
+  every 2 s, and past 60 minutes every 6 s (HIST in viewer.js).
+  Replays opened from a file keep every frame and use the old full
+  passes. In live play the veterans and the ruins come from the
+  ledger up to the play head; fx's frame index moves down with the
+  frames (or starts over, as after a jump, in a hidden tab).
+  Measured (headless, fast clock, random:canyon:5:ffa3, heap after
+  GC): every frame kept: 1062 MB at 455 game-minutes (265126 frames,
+  about 2.3 MB per game-minute); thinned: 40 MB at 478 game-minutes
+  (8926 frames), and 22-27 MB through the first 95 minutes. Same
+  match stats and the same 94 kills both ways. A short thinned FFA
+  (full=60 s) gave the same end card numbers as an unthinned run,
+  with the reel, a medal and the timeline.
+  Hook: RtsViewer.history({ full, mid, midGap, oldGap, every }).
+- Heat haze (draw() 21-25 ms in software at noon): the frame copy it
+  needs forces the browser to finish the frame so far. It now times
+  itself; with effects on Auto, a machine where it averages over 4 ms
+  (after 12 frames) goes without haze for the visit. Full keeps it;
+  Reduce effects had it off already. Not drawn into highlight prints.
+- LOW fixes: no "pop full" hint once you are knocked out (2-7); the
+  intro card shows every opening line (up to 10), with a shorter
+  picture when there are more than 3 (2-8; mission 5 has 6 with every
+  mission won); highlight prints show only ruins and chevrons from
+  before their moment (2-9); in a 3-4 player match on a short window
+  the fog-hidden rivals are one slim line and the minimap is 66 px
+  (2-10); no hover tip while placing a building (2-11); rts.film is
+  floored (2-13).
+- Dale's stalemate rule: the end card says "The basin went quiet: the
+  richest camp takes it" (or no winner on a tie), from r.end.stalemate
+  (end record " stalemate=1") or RTS_LOCAL.endHow.
+- Iron Wall is no longer given to a side that was knocked out.
+- Campaign complete: with every campaign mission won (Dale's
+  RTS_LOCAL.campaignDone()), the title shows a plaque under the
+  Campaign row (a gold medal in code: "Campaign complete, The Long
+  Well runs again"), and once (localStorage rts.campSeen) the end of
+  the story opens by itself: the first rain at the Long Well
+  (Art.drawRainScene: wet dunes, a break in the cloud, five lanterns
+  on the far ridge, a stone well with a windlass, a dripping bucket,
+  drops ringing the water, rain), the closing lines, the missions
+  ticked and a thank-you. The plaque reopens it; so does "The end of
+  the story" on mission 5's winning end card.
+- CHECK 2-14 (Documents per New match): not a leak. Headless, six
+  New matches in one tab: Documents read 3-4 before a GC and 1 after
+  it every time; nodes 521-528 and 59 listeners each match; the only
+  worker target is the engine's (the postcard worker is closed). The
+  old page just waits for the next major GC.
+- Haze, headless software raster, effects on Auto: draw() median at
+  noon 3.1 ms (top) and 8.2 ms (tilt), against 3.9 and 8.3 ms in the
+  afternoon: the gate turned the haze off here.
+- Verified at a 625 px viewport (1366 wide): the side panel in a
+  4-player FFA with a Salvager selected is 548 of 548 px (no scroll);
+  mission 5's card with all 6 opening lines fits (457 of 457).
+- Title, campaign won: the Long Well also stands on the near ridge of
+  the title scene (a dark stone ring, posts, beam and bucket, water
+  catching the light, green shoots swaying). drawTitleScene's fifth
+  argument { well: true }; the intro card's scene is unchanged.
+
+PASS 15 (fresh session, 2026-12-11; Bill's PLAYTEST-3, mission 4)
+- 3-2, night that is night: Dale's hooks are RTS_LOCAL.night
+  ({ dawnTick } or null) live, and "T 0 night dawn=N" in replays
+  (replay-parse.js reads it as r.night). lightTick() in viewer.js maps
+  the match clock to the time of day: deep night (phase 0.75) until 2
+  minutes before dawnTick, then a ramp through grey and pink to dawn
+  (0.95) at dawnTick (mission 4: 10:00 to 12:00), then the day runs
+  on. dawnTick 0 = night all match. The sky, the tint, the photo
+  slider and the lamps all go through it. A night map is darker than
+  the day cycle's night (the tint plus 0.2) with a cool moon sheen
+  from the upper left, and player 1 carries light: each bearer a
+  lantern on a pole (a warm pool 2.4 tiles across and a flame), each
+  fighter a small torch (1.3 tiles). Raiders carry none. Drawn even
+  with Reduce effects (a few dozen gradients). Tilt view: a moon in
+  the sky. The intro card's picture is the title scene by moonlight
+  (Art.drawTitleScene(..., { night: true })): stars, a moon, cold
+  dunes with lit crests, six lanterns walking the middle ridge.
+- 3-3, halted bearers: Dale's RTS_LOCAL.convoy ({ ids, halted, since,
+  pressOnAt, reason } or null) live; replays fold the "T <tick>
+  convoy ids|halted|moving" lines up to the play head (convoyNow()).
+  Bearers are never in the Idle count or the "..." bubbles. While
+  halted each bearer wears a red octagon halt plate (pulsing) and a
+  chip under the storm chip says "Caravan halted: <reason> - pressing
+  on in N s" (#convoy-chip, live and in replays; hidden in photo mode
+  and under the end card).
+- 3-4: a mission with no hall and no room (mission 4): "Pop 17" only,
+  no "of 0 room" and no red full hint.
+- 3-5: lookHome() falls back to the middle of player 1's units. The
+  first-flag glide in local-engine.js (Dale's) still goes to the flag
+  when there is no hall; asked Dale (via Hank) for the same fallback
+  in homeTile().
+- 3-6: with the end card open, the story toasts, the objectives box,
+  the goal box, the story banner and the convoy chip are hidden (CSS
+  :has), and the canvas result plate is not drawn under the card.
+- 3-7: with the intro card open, the story banner, the place title and
+  the story toasts are hidden (the card lists the opening lines), and
+  the canvas PAUSED plate is not drawn under it.
+- Parser test: night and convoy T lines (test_parse.js).
+- Checked on Dale's real hooks (merged 5911432): live mission 4 and a
+  headless mission 4 replay opened from file. Fixes from that: the
+  halt chip is two lines (countdown, then the reason; one line ran
+  under the objectives box at 1366 px); halts now show in replays (a
+  loaded file always has rep.end, so test the play head against
+  rep.end.tick); replays say "Pop 15", not "Pop 15 of 0 room".
+- Grey in the east (my own idea): on a night map with a dawn, a cool
+  grey light with a warm rim grows from the screen side that faces map
+  east, full by the middle of the dawn ramp, then fades over the first
+  minute of day (drawEastGrey; follows the board when it is turned).
+
+PASS 15, Bill's PLAYTEST-3 viewer items (numbers as in his file)
+- 3-5 (place banner over the M5 intro heading), 3-10 (toasts over the
+  end card) and 3-11 (a faint end banner behind every card) were
+  already fixed by c52209b; checked on M5's intro and M4's end card.
+- 3-6: a mission that ends with no winner but RTS_LOCAL.missionEnd
+  .won === false (the M5 finale, two AIs left) says "Mission failed"
+  and the mission's line, not "Mission over / No winner".
+- 3-7: sides can have names. pName(p) reads Dale's
+  RTS_LOCAL.playerNames ({ 2: 'Ash Wind', ... }) live and "pname <n>
+  <name>" header lines in replays (r.pnames), else "Player N"; pShort
+  gives "P3" for unnamed sides. Used by the side panel, the map key
+  (with its colour swatch), the Fog menu, tips, results, highlights,
+  the end card and the medals line. Names that arrive after the
+  legend was built rename it (namesCheck). Hook shape proposed by me,
+  sent to Dale by Hank; not yet in the engine.
+- 3-13: an escort (a convoy seen this match, rep.lastConvoy) gets no
+  building or army medals (Untouched, Iron Wall, Warlord, Comeback).
+  New medal Every Drop (gold, lantern ribbon): won with every bearer
+  that set out still alive. Highlights say "the caravan sets out" and
+  "Dust storm over the caravan" instead of "your camp".
+- 3-14: the campaign-complete panel no longer repeats M5's last line;
+  it says what came of each mission (the Hollow, the Salt Road, the
+  Three Springs, Lantern Rock).
+- 3-15: today's map on the title: the place name on its own line and
+  the date in one piece.
+- 3-12 ("Try again from the Map menu") is Dale's line in
+  local-engine.js; passed on.
+
+PASS 16 (fresh session, 2026-12-11 morning; go-wild round)
+Merged next at 40573de, then 79d97cc (Dale's clan names and flag
+owner); native and wasm rebuilt.
+- Every Drop verified in a real won mission 4: Dale's
+  campaign_4_winnable plan (seeds 1 and 5, dumped by a temporary,
+  uncommitted RTS_M4_DUMP patch in test_tutorial.cpp, then reverted)
+  played in the page with RTS_LOCAL.testScript. Seed 1: 6 of 6
+  bearers, medals Swift + Every Drop. Seed 5: 3 of 6, Swift only. No
+  building or army medals either way. RTS_LOCAL.convoy.ids shrinks as
+  bearers die, so the medal test is sound. The plans only replay
+  with no rts.done (carry-overs change the world). Scratch:
+  boom/m4win.js.
+- Escort end card: rows Bearers through (n of m; 0 on a loss),
+  Raiders felled (kills by your side) and Escort lost (units lost
+  less the bearers), instead of gathered/trained/raised zeros. No
+  "army at its largest" highlight in an escort (it was 0:00).
+- Story cues (sfx.js + viewer.js storyCues): the raiders' war horn
+  (two blasts and a far answer; on "A horn ..." or "war horns" in a
+  new story line, not the runner's "sound the horn"), the caravan
+  halting (two drum thumps, a falling whistle) and pressing on (a
+  rising whistle), first light (a soft chord and birds, when the day
+  phase passes 0.93: the day cycle's dawn or a night map's ramp), a
+  quiet knock for each new story line, and objective done/failed
+  chimes. Live and replays for halt/dawn (a replay jump, pause or
+  speed over 8 resyncs silently); horn, lines and objectives live
+  only. Hook: RtsViewer.cues() lists what was cued.
+- Barks: an order (move, gather, build, attack) makes one unit of the
+  selection say a short line in a paper speech bubble (pops in,
+  rises, fades over 1.8 s) with a three-syllable mumble at its
+  voice's pitch (Breakers low, Salvagers middle, Slingers and
+  Outriders high). At most one every 2 s, never the same line twice
+  running. Live only; Reduce effects drops the bubble. Hook:
+  RtsViewer.bark().
+- Clan flags: a mission mark whose owner (Dale's getter, nearest
+  building within 3 tiles) is a side fly that side's colour (pennant,
+  edge arrow, minimap pip); others stay brass. Seen on M5's two halls.
+- Selection: a double-click on one of your units selects every unit of
+  that kind on screen; "," selects your whole army (fighters, not
+  workers or bearers; "No army to select" otherwise). Newly selected
+  units flash a small spreading ring (up to 16; not with Reduce
+  effects). How to play lists both.

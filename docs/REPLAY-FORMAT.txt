@@ -88,6 +88,15 @@ OTHER RECORDS
                                            3); maps without night or a
                                            convoy write none, and
                                            readers skip unknown tags.
+  T <tick> flood <id> <0|1> <x0> <y0> <x1> <y1> next=<tick> <name>
+                                           a ford (map line "ford",
+                                           mission 6): 1 = under
+                                           water; the tile rectangle
+                                           (inclusive); next = the
+                                           next tide change (0 none);
+                                           the name runs to the end.
+                                           At tick 0 for every ford,
+                                           then at each change.
   end tick=<t> winner=<p> hash=<16 hex>    last line; winner -1 = none,
                                            0 = draw
 

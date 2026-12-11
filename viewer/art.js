@@ -1776,16 +1776,51 @@
   // at different speeds, a cistern tower with a pennant on a ridge, a
   // salvager walking the crest, and wind-blown dust.
   var titleDust = null;
-  function drawTitleScene(ctx, w, h, t) {
+  // o.well: the campaign is won; the Long Well stands on the near
+  // ridge with water in it and green around it.
+  // o.well: the Long Well on the near ridge. o.night: the same dunes by
+  // moonlight (a night mission's intro): stars, a moon, cold light, and
+  // a file of lanterns walking the middle ridge.
+  function drawTitleScene(ctx, w, h, t, o) {
+    var night = !!(o && o.night), midPts = null;
     var sky = ctx.createLinearGradient(0, 0, 0, h * 0.75);
+    if (night) {
+      sky.addColorStop(0, '#070a18');
+      sky.addColorStop(0.6, '#18203c');
+      sky.addColorStop(1, '#34365a');
+      ctx.fillStyle = sky;
+      ctx.fillRect(0, 0, w, h);
+      var SR = rng(31);
+      ctx.fillStyle = '#eef0ff';
+      for (var q = 0; q < 140; q++) {
+        var qx = SR() * w, qy = SR() * SR() * h * 0.6, qs = 0.6 + SR() * 1.4, qp = SR() * 6.28;
+        ctx.globalAlpha = (0.35 + 0.65 * SR()) * (0.6 + 0.4 * Math.sin(t * 1.3 + qp));
+        ctx.fillRect(qx, qy, qs, qs);
+      }
+      ctx.globalAlpha = 1;
+      var mx = w * 0.74, my = h * 0.2, mr = Math.min(w, h) * 0.06;
+      var mg = ctx.createRadialGradient(mx, my, mr * 0.8, mx, my, mr * 6);
+      mg.addColorStop(0, 'rgba(190,205,240,.35)');
+      mg.addColorStop(1, 'rgba(190,205,240,0)');
+      ctx.fillStyle = mg;
+      ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = '#eceff7';
+      circle(ctx, mx, my, mr); ctx.fill();
+      ctx.fillStyle = 'rgba(150,160,190,.4)';
+      circle(ctx, mx - mr * 0.3, my - mr * 0.2, mr * 0.26); ctx.fill();
+      circle(ctx, mx + mr * 0.28, my + mr * 0.18, mr * 0.18); ctx.fill();
+    }
+    if (!night) {
     sky.addColorStop(0, '#3b2a2c');
     sky.addColorStop(0.45, '#9c5a3c');
     sky.addColorStop(0.8, '#e3a35f');
     sky.addColorStop(1, '#f2cf8e');
     ctx.fillStyle = sky;
     ctx.fillRect(0, 0, w, h);
+    }
     // Sun with a haze.
     var sx = w * 0.68, sy = h * 0.5, sr = Math.min(w, h) * 0.09;
+    if (!night) {
     var glow = ctx.createRadialGradient(sx, sy, sr * 0.5, sx, sy, sr * 5);
     glow.addColorStop(0, 'rgba(255,230,170,.55)');
     glow.addColorStop(1, 'rgba(255,200,120,0)');
@@ -1796,6 +1831,7 @@
     // Haze bands across the sun.
     ctx.fillStyle = 'rgba(200,120,80,.25)';
     for (var b = 0; b < 3; b++) ctx.fillRect(0, sy - sr * 0.2 + b * sr * 0.35, w, sr * 0.08);
+    }
     // Dunes: far, middle (with the tower), near.
     function ridge(base, amp, speed, col, seed, extra) {
       ctx.fillStyle = col;
@@ -1812,10 +1848,21 @@
       ctx.lineTo(w, h);
       ctx.closePath();
       ctx.fill();
+      if (night) {
+        // Moonlit: the dune goes cold and dark, its crest catches light.
+        ctx.fillStyle = 'rgba(14,20,48,.72)';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(170,185,225,.18)';
+        ctx.lineWidth = Math.max(1, h * 0.003);
+        ctx.beginPath();
+        for (var k = 0; k < pts.length; k += 2) { if (k) ctx.lineTo(pts[k], pts[k + 1]); else ctx.moveTo(pts[k], pts[k + 1]); }
+        ctx.stroke();
+      }
       if (extra) extra(pts);
     }
     ridge(h * 0.66, h * 0.05, 0.004, '#b77a4e', 1.3);
     ridge(h * 0.74, h * 0.06, 0.009, '#8f5a3b', 2.1, function (pts) {
+      midPts = pts;
       // The tower stands on the middle ridge, a third of the way across.
       var i = Math.round(w * 0.3 / 8) * 2, tx = pts[i], ty = pts[i + 1];
       var th = h * 0.2, tw = h * 0.07;
@@ -1843,6 +1890,30 @@
       ctx.closePath(); ctx.fill();
     });
     ridge(h * 0.86, h * 0.05, 0.016, '#5e3a29', 3.7, function (pts) {
+      if (o && o.well) {
+        var k = Math.round(w * 0.74 / 8) * 2, wx = pts[k], wy = pts[k + 1] + h * 0.01, r = h * 0.045;
+        // Green shoots around it.
+        ctx.strokeStyle = '#5f7a34'; ctx.lineWidth = Math.max(1, h * 0.003);
+        ctx.beginPath();
+        for (var g = 0; g < 14; g++) {
+          var gx = wx + (g - 6.5) * r * 0.32 + Math.sin(g * 5.3) * r * 0.1, gl = r * (0.18 + (g % 3) * 0.08);
+          var sway = Math.sin(t * 1.5 + g) * gl * 0.2;
+          ctx.moveTo(gx, wy + r * 0.12); ctx.quadraticCurveTo(gx, wy - gl * 0.5, gx + sway, wy - gl);
+        }
+        ctx.stroke();
+        // Ring wall, posts and beam (dark against the sky), the water
+        // catching the light, and the bucket rope.
+        ctx.fillStyle = '#2c1b14';
+        ctx.fillRect(wx - r, wy - r * 0.45, r * 2, r * 0.55);
+        ctx.fillRect(wx - r * 0.9, wy - r * 1.6, r * 0.12, r * 1.2);
+        ctx.fillRect(wx + r * 0.78, wy - r * 1.6, r * 0.12, r * 1.2);
+        ctx.fillRect(wx - r * 1.05, wy - r * 1.68, r * 2.1, r * 0.14);
+        ctx.fillStyle = 'rgba(150,200,225,' + (0.75 + 0.2 * Math.sin(t * 2)).toFixed(3) + ')';
+        ctx.beginPath(); ctx.ellipse(wx, wy - r * 0.45, r * 0.8, r * 0.14, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = '#2c1b14'; ctx.lineWidth = Math.max(1, h * 0.002);
+        ctx.beginPath(); ctx.moveTo(wx, wy - r * 1.6); ctx.lineTo(wx, wy - r * 0.95); ctx.stroke();
+        ctx.fillStyle = '#2c1b14'; ctx.fillRect(wx - r * 0.12, wy - r * 0.95, r * 0.24, r * 0.22);
+      }
       // A salvager crossing the near crest, pack on the back.
       var u = (t * 0.02) % 1.2 - 0.1, i = Math.max(0, Math.min(pts.length / 2 - 1, Math.round(u * w / 8))) * 2;
       var x = pts[i], y = pts[i + 1], s = h * 0.035, st = Math.sin(t * 6) * s * 0.25;
@@ -1867,10 +1938,188 @@
     }
     titleDust.forEach(function (d) {
       var x = ((d[0] + t * 0.05 * d[2]) % 1) * w, y = d[1] * h + Math.sin(t * d[2] + d[3] * 9) * h * 0.02;
-      ctx.strokeStyle = 'rgba(255,225,180,' + (0.12 + 0.2 * d[3]).toFixed(3) + ')';
+      ctx.strokeStyle = 'rgba(255,225,180,' + ((0.12 + 0.2 * d[3]) * (night ? 0.35 : 1)).toFixed(3) + ')';
       ctx.lineWidth = 1 + d[2];
       ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - 10 - d[2] * 20, y + 2); ctx.stroke();
     });
+    if (night && midPts) {
+      // Six lanterns walking the middle ridge, a little apart, each
+      // bobbing with its bearer's step.
+      var n = midPts.length / 2;
+      for (var L = 0; L < 6; L++) {
+        var u = ((t * 0.012 + L * 0.035) % 1.3) - 0.15, li = Math.max(0, Math.min(n - 1, Math.round(u * w / 8))) * 2;
+        var lx = midPts[li], ly = midPts[li + 1] - h * 0.035 + Math.sin(t * 5 + L) * h * 0.003;
+        var lr = h * 0.05, fl = 0.85 + 0.15 * Math.sin(t * 11 + L * 2);
+        var lg = ctx.createRadialGradient(lx, ly, 0, lx, ly, lr);
+        lg.addColorStop(0, 'rgba(255,200,120,' + (0.55 * fl).toFixed(3) + ')');
+        lg.addColorStop(1, 'rgba(255,150,60,0)');
+        ctx.fillStyle = lg;
+        ctx.fillRect(lx - lr, ly - lr, 2 * lr, 2 * lr);
+        ctx.fillStyle = '#fff2cc';
+        circle(ctx, lx, ly, Math.max(1.5, h * 0.006)); ctx.fill();
+      }
+    }
+  }
+
+  // ===================================================== campaign done
+  // The campaign's last picture: the first rain over the basin, and the
+  // Long Well full again. Wet dunes under a breaking grey sky, a low
+  // gold light from the west, five lanterns on the far ridge (one per
+  // mission), rain streaks, and the well in front: a ring of stones, a
+  // timber frame with a windlass, a bucket on its rope, and water that
+  // takes the drops in rings. t in seconds.
+  var rainDrops = null;
+  function drawRainScene(ctx, w, h, t) {
+    var sky = ctx.createLinearGradient(0, 0, 0, h * 0.7);
+    sky.addColorStop(0, '#2a2d36');
+    sky.addColorStop(0.5, '#4d4f58');
+    sky.addColorStop(0.85, '#9a8068');
+    sky.addColorStop(1, '#d9a86a');
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, w, h);
+    // A break in the cloud, low in the west, where the sun comes through.
+    var gx = w * 0.18, gy = h * 0.56;
+    var gl = ctx.createRadialGradient(gx, gy, 0, gx, gy, w * 0.45);
+    gl.addColorStop(0, 'rgba(255,214,150,.6)');
+    gl.addColorStop(1, 'rgba(255,190,120,0)');
+    ctx.fillStyle = gl;
+    ctx.fillRect(0, 0, w, h);
+    // Cloud banks: long, soft dark bands drifting slowly (radial
+    // glows stretched four times wider than tall).
+    for (var c = 0; c < 12; c++) {
+      var cx = ((c * 0.293 + t * 0.003 * (1 + c % 3)) % 1.4 - 0.2) * w, cy = h * (0.04 + (c % 5) * 0.06);
+      var cr = h * (0.1 + (c % 3) * 0.04);
+      ctx.save();
+      ctx.translate(cx, cy); ctx.scale(4, 1);
+      var cg = ctx.createRadialGradient(0, 0, 0, 0, 0, cr);
+      cg.addColorStop(0, 'rgba(30,32,40,.35)');
+      cg.addColorStop(1, 'rgba(30,32,40,0)');
+      ctx.fillStyle = cg;
+      ctx.fillRect(-cr, -cr, cr * 2, cr * 2);
+      ctx.restore();
+    }
+    function ridge(base, amp, col, seed) {
+      ctx.fillStyle = col;
+      ctx.beginPath();
+      ctx.moveTo(0, h);
+      var pts = [];
+      for (var x = 0; x <= w + 8; x += 8) {
+        var u = x / w, y = base + Math.sin(u * 5.1 + seed) * amp * 0.5 + Math.sin(u * 2.3 + seed * 3) * amp;
+        pts.push(x, y); ctx.lineTo(x, y);
+      }
+      ctx.lineTo(w, h); ctx.closePath(); ctx.fill();
+      return pts;
+    }
+    var far = ridge(h * 0.62, h * 0.04, '#5b4a44', 1.7);
+    // Five lanterns along the far ridge, flickering a little.
+    for (var l = 0; l < 5; l++) {
+      var i = Math.round(w * (0.42 + l * 0.11) / 8) * 2, lx = far[i], ly = far[i + 1] - h * 0.012;
+      var f = 0.75 + 0.25 * Math.sin(t * (5 + l) + l * 2);
+      var lg = ctx.createRadialGradient(lx, ly, 0, lx, ly, h * 0.03);
+      lg.addColorStop(0, 'rgba(255,210,120,' + (0.8 * f).toFixed(3) + ')');
+      lg.addColorStop(1, 'rgba(255,170,80,0)');
+      ctx.fillStyle = lg;
+      ctx.fillRect(lx - h * 0.03, ly - h * 0.03, h * 0.06, h * 0.06);
+      ctx.fillStyle = '#ffe2a6';
+      ctx.fillRect(lx - 1, ly - 1, 2, 2);
+    }
+    ridge(h * 0.72, h * 0.05, '#4a3a33', 2.6);
+    // Wet sand in front, with a sheen where the low light falls.
+    var fg = ctx.createLinearGradient(0, h * 0.74, 0, h);
+    fg.addColorStop(0, '#3e3029');
+    fg.addColorStop(1, '#241b17');
+    ctx.fillStyle = fg;
+    ctx.fillRect(0, h * 0.78, w, h * 0.22);
+    ridge(h * 0.8, h * 0.025, '#3a2d27', 4.2);
+    var sh = ctx.createLinearGradient(0, 0, w, 0);
+    sh.addColorStop(0, 'rgba(255,200,140,.16)');
+    sh.addColorStop(0.5, 'rgba(255,200,140,0)');
+    ctx.fillStyle = sh;
+    ctx.fillRect(0, h * 0.8, w, h * 0.2);
+    // Puddles that hold the sky.
+    [[0.16, 0.9, 0.09], [0.8, 0.93, 0.07], [0.33, 0.97, 0.05]].forEach(function (p) {
+      ctx.fillStyle = 'rgba(150,140,150,.35)';
+      ctx.beginPath(); ctx.ellipse(p[0] * w, p[1] * h, p[2] * w, p[2] * h * 0.12, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = 'rgba(255,220,170,.25)'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo((p[0] - p[2] * 0.6) * w, p[1] * h); ctx.lineTo((p[0] + p[2] * 0.3) * w, p[1] * h); ctx.stroke();
+    });
+    // The well: a stone ring seen from a little above.
+    var wx = w * 0.56, wy = h * 0.88, rx = Math.min(w * 0.12, h * 0.26), ry = rx * 0.32, wall = rx * 0.42;
+    var top = wy - wall;
+    // Frame posts (behind the ring).
+    ctx.fillStyle = '#2a1c14';
+    ctx.fillRect(wx - rx * 0.86, top - rx * 0.95, rx * 0.1, rx * 0.95);
+    ctx.fillRect(wx + rx * 0.76, top - rx * 0.95, rx * 0.1, rx * 0.95);
+    // Water inside, with the rings of falling drops.
+    ctx.save();
+    ctx.beginPath(); ctx.ellipse(wx, top, rx * 0.86, ry * 0.86, 0, 0, Math.PI * 2); ctx.clip();
+    var wg = ctx.createLinearGradient(0, top - ry, 0, top + ry);
+    wg.addColorStop(0, '#6f7f8c'); wg.addColorStop(1, '#2f4652');
+    ctx.fillStyle = wg;
+    ctx.fillRect(wx - rx, top - ry, rx * 2, ry * 2);
+    ctx.strokeStyle = 'rgba(230,236,240,.5)'; ctx.lineWidth = 1;
+    for (var r = 0; r < 6; r++) {
+      var ph = (t * 0.9 + r * 0.37) % 1, ox = Math.sin(r * 12.9) * rx * 0.5, oy = Math.cos(r * 7.3) * ry * 0.4;
+      ctx.globalAlpha = 1 - ph;
+      ctx.beginPath(); ctx.ellipse(wx + ox, top + oy, rx * 0.25 * ph + 1, ry * 0.25 * ph + 0.5, 0, 0, Math.PI * 2); ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+    ctx.restore();
+    // Stone wall: the front half of the ring, in courses of stones.
+    ctx.fillStyle = '#6b5d52';
+    ctx.beginPath();
+    ctx.ellipse(wx, top, rx, ry, 0, 0, Math.PI);
+    ctx.ellipse(wx, wy, rx, ry, 0, Math.PI, 0, true);
+    ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = 'rgba(30,22,18,.55)'; ctx.lineWidth = 1;
+    for (var row = 0; row < 3; row++) {
+      var yy = top + (row + 1) * wall / 3;
+      ctx.beginPath(); ctx.ellipse(wx, yy, rx, ry, 0, 0, Math.PI); ctx.stroke();
+      for (var s = 0; s < 9; s++) {
+        var a = (s + (row % 2) * 0.5 + 0.25) / 9 * Math.PI, sx = wx + Math.cos(a) * rx, sy = yy + Math.sin(a) * ry;
+        ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(sx, sy - wall / 3); ctx.stroke();
+      }
+    }
+    // The rim, wet and catching the light.
+    ctx.strokeStyle = '#8f7f70'; ctx.lineWidth = Math.max(2, rx * 0.06);
+    ctx.beginPath(); ctx.ellipse(wx, top, rx, ry, 0, 0, Math.PI * 2); ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,220,170,.45)'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.ellipse(wx, top, rx, ry, 0, Math.PI * 1.05, Math.PI * 1.45); ctx.stroke();
+    // Beam, windlass with its crank, and the bucket on its rope.
+    var by = top - rx * 0.92;
+    ctx.fillStyle = '#3a271b';
+    ctx.fillRect(wx - rx * 0.95, by - rx * 0.06, rx * 1.9, rx * 0.12);
+    ctx.fillStyle = '#5a3d29';
+    ctx.fillRect(wx - rx * 0.25, by - rx * 0.1, rx * 0.5, rx * 0.2);
+    ctx.strokeStyle = '#2a1c14'; ctx.lineWidth = Math.max(2, rx * 0.04);
+    ctx.beginPath(); ctx.moveTo(wx + rx * 0.25, by); ctx.lineTo(wx + rx * 0.4, by + rx * 0.12); ctx.lineTo(wx + rx * 0.4, by + rx * 0.22); ctx.stroke();
+    var sw = Math.sin(t * 1.3) * rx * 0.03, bky = by + rx * 0.5;
+    ctx.strokeStyle = '#b89a72'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(wx, by); ctx.lineTo(wx + sw, bky); ctx.stroke();
+    ctx.fillStyle = '#6a4a32';
+    ctx.beginPath();
+    ctx.moveTo(wx + sw - rx * 0.1, bky); ctx.lineTo(wx + sw + rx * 0.1, bky);
+    ctx.lineTo(wx + sw + rx * 0.08, bky + rx * 0.16); ctx.lineTo(wx + sw - rx * 0.08, bky + rx * 0.16);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = 'rgba(200,220,230,.6)';
+    ctx.fillRect(wx + sw - rx * 0.08, bky + rx * 0.02, rx * 0.16, rx * 0.025);
+    // A drip from the bucket.
+    var dp = (t * 1.6) % 1;
+    ctx.fillStyle = 'rgba(210,225,235,.8)';
+    ctx.fillRect(wx + sw - 0.5, bky + rx * 0.18 + dp * rx * 0.25, 1.2, 2.5);
+    // Rain: slanted streaks over everything.
+    if (!rainDrops) {
+      rainDrops = [];
+      var R = rng(311);
+      for (var d = 0; d < 160; d++) rainDrops.push([R(), R(), 0.6 + R() * 0.8]);
+    }
+    ctx.strokeStyle = 'rgba(200,210,225,.28)'; ctx.lineWidth = 1;
+    ctx.beginPath();
+    rainDrops.forEach(function (q) {
+      var y = ((q[1] + t * 0.9 * q[2]) % 1) * h, x = ((q[0] + t * 0.12 * q[2]) % 1) * w, L = h * 0.035 * q[2];
+      ctx.moveTo(x, y); ctx.lineTo(x - L * 0.25, y + L);
+    });
+    ctx.stroke();
   }
 
   // ======================================================== small art
@@ -1893,7 +2142,7 @@
     PAL: PAL, shade: shade, mix: mix, hash2: hash2, rng: rng,
     buildTerrain: buildTerrain, drawWater: drawWater,
     drawNode: drawNode, drawBuilding: drawBuilding, drawUnit: drawUnit, drawPrism: drawPrism,
-    drawTitleScene: drawTitleScene, drawFigure: drawFigure, shadowEllipse: shadowEllipse,
+    drawTitleScene: drawTitleScene, drawRainScene: drawRainScene, drawFigure: drawFigure, shadowEllipse: shadowEllipse,
     resourceIcon: resourceIcon, roundRect: roundRect, ellipse: ellipse, circle: circle
   };
 })();

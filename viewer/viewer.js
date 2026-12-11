@@ -176,7 +176,7 @@
       if (fsel.querySelector('option[value="' + p + '"]')) continue;
       var o = document.createElement('option');
       o.value = String(p);
-      o.textContent = 'Player ' + p + ' view';
+      o.textContent = pName(p) + ' view';
       fsel.appendChild(o);
     }
     syncFogMenu();
@@ -202,6 +202,20 @@
   function iconURL(kindIndex) {
     return Art.resourceIcon(rep.kinds[kindIndex].resource, 44);
   }
+  // Side names can arrive after the legend and the Fog menu were built
+  // (the mission's first story block): rename them when they change.
+  var namesKey = '';
+  function namesCheck() {
+    var np = rep.meta.players || 2, k = '';
+    for (var p = 2; p <= np; p++) k += pName(p) + '|';
+    if (k === namesKey) return;
+    namesKey = k;
+    buildLegend();
+    for (var q = 2; q <= np; q++) {
+      var o = $('fog').querySelector('option[value="' + q + '"]');
+      if (o) o.textContent = pName(q) + ' view';
+    }
+  }
   function buildLegend() {
     var html = '', seen = {};
     rep.kinds.forEach(function (k, i) {
@@ -212,7 +226,7 @@
     });
     var np = rep.meta.players || 2, pl = [];
     for (var p = 1; p <= np; p++)
-      pl.push('<span class="sw" style="background:' + COLORS.p[p] + '"></span>Player ' + p + (live && p === 1 ? ' (you)' : ''));
+      pl.push('<span class="sw" style="background:' + COLORS.p[p] + '"></span>' + esc(pName(p)) + (live && p === 1 ? ' (you)' : ''));
     html += '<div class="row kv">' + pl.join(' ') + '</div>';
     $('legend-body').innerHTML = html;
   }
@@ -222,7 +236,7 @@
   function tipText(e) {
     var k = rep.kinds[e.kind], t = esc(kindName(e.kind));
     if (k.cat === 'n') return t + ' <span class="kv">' + esc(resName(k.resource)) + ', ' + e.amount + ' left</span>';
-    var who = e.owner === 1 && live ? 'yours' : 'Player ' + e.owner;
+    var who = e.owner === 1 && live ? 'yours' : pName(e.owner);
     var extra = [who];
     if (k.cat === 'u') {
       extra.push(R.ORDER_NAMES[e.order] || '');
@@ -245,7 +259,7 @@
   function updateTip() {
     var tip = $('tip');
     hoverId = 0;
-    if (!rep || !mouse.in || drag) { tip.hidden = true; tipKey = ''; return; }
+    if (!rep || !mouse.in || drag || placing >= 0) { tip.hidden = true; tipKey = ''; return; }
     var e = pickAt(mouse.x, mouse.y);
     if (!e) { tip.hidden = true; tipKey = ''; return; }
     hoverId = e.id;
@@ -416,6 +430,7 @@
       if (!r.frames.length) return;
       if (!rep) {
         rep = r;
+        rep.ledger = newLedger();
         headTick = r.frames[r.frames.length - 1].tick;
         setupReplay();
         playing = true;
@@ -428,6 +443,7 @@
         goalClearOfHome();
         if (wantIntro()) showIntro();
       }
+      ledgerFeed();
       $('scrub').max = String(r.frames[r.frames.length - 1].tick);
       st.textContent = r.end ? gameOverText(r.end.winner) : 'Live: you are Player 1';
       st.title = st.textContent;
@@ -550,29 +566,56 @@
       objs: [objs.filter(function (o) { return o.state === 1; }).length, objs.length]
     };
   }
+  // A side's name (Bill 3-7): a mission can name its clans (Dale's
+  // RTS_LOCAL.playerNames live, "pname <n> <name>" in replays); else
+  // "Player N". pShort: the name, or "P3" for an unnamed side.
+  function pName(p) {
+    var L = window.RTS_LOCAL;
+    var n = (live && L && L.playerNames && L.playerNames[p]) || (rep && rep.pnames && rep.pnames[p]);
+    return n ? String(n) : 'Player ' + p;
+  }
+  function pShort(p) { var n = pName(p); return /^Player \d+$/.test(n) ? 'P' + p : n; }
   function result(w) {
     var mi = missionInfo();
     if (mi) {
       if (w === 1) return { title: mi.tut ? 'Lesson complete' : 'Mission complete', detail: mi.text || (mi.tut ? 'You finished this lesson.' : 'The mission is won.'), color: '#8fe08f' };
       if (w > 1 && conceded(1)) return { title: mi.tut ? 'Lesson failed' : 'Mission failed', detail: 'You conceded.', color: '#ff7a6a' };
       if (w > 1) return { title: mi.tut ? 'Lesson failed' : 'Mission failed', detail: mi.text || (mi.tut ? 'Try the lesson again.' : 'The mission is lost.'), color: '#ff7a6a' };
+      // A finale lost while two AIs fight on ends with no winner (Bill
+      // 3-6): the mission's own end says whether it was lost.
+      var me = window.RTS_LOCAL && RTS_LOCAL.missionEnd;
+      if (me && me.won === false) return { title: mi.tut ? 'Lesson failed' : 'Mission failed', detail: mi.text || 'The mission is lost.', color: '#ff7a6a' };
       return { title: 'Mission over', detail: mi.text || 'No winner.', color: '#ffe9a8' };
     }
     var ffa = rep && (rep.meta.players || 2) > 2;
+    // Dale's stalemate rule (World::endStalemate): a free-for-all that
+    // went quiet ends with the richest side the winner, a tie none.
+    if (ffa && stalemateEnd()) {
+      var who = live && w === 1 ? 'Your camp' : pName(w) + "'s camp";
+      if (w > 0) return { title: live ? (w === 1 ? 'Victory!' : 'Defeat') : pName(w) + ' wins',
+        detail: 'The basin went quiet: the richest camp takes it. ' + who + ' had the most standing.',
+        color: live ? (w === 1 ? '#8fe08f' : '#ff7a6a') : COLORS.p[w] || '#ffe9a8' };
+      return { title: 'Match over', detail: 'The basin went quiet, and the richest camps were level: no winner.', color: '#ffe9a8' };
+    }
     if (live && ffa) {
       if (w === 1) return { title: 'Victory!', detail: 'Every other side is gone. You are the last one standing.', color: '#8fe08f' };
-      if (w > 1) return { title: 'Defeat', detail: 'Player ' + w + ' is the last side standing.', color: '#ff7a6a' };
+      if (w > 1) return { title: 'Defeat', detail: pName(w) + ' is the last side standing.', color: '#ff7a6a' };
       return { title: 'Match over', detail: 'No winner.', color: '#ffe9a8' };
     }
-    if (!live && ffa && w > 0) return { title: 'Player ' + w + ' wins', detail: 'Every other side is gone.', color: COLORS.p[w] || '#ffe9a8' };
+    if (!live && ffa && w > 0) return { title: pName(w) + ' wins', detail: 'Every other side is gone.', color: COLORS.p[w] || '#ffe9a8' };
     if (live) {
       if (w === 1) return { title: 'Victory!', detail: 'You destroyed every enemy unit and building.', color: '#8fe08f' };
       if (w > 1 && conceded(1)) return { title: 'Defeat', detail: 'You conceded.', color: '#ff7a6a' };
-      if (w > 1) return { title: 'Defeat', detail: 'Player ' + w + ' destroyed all your units and buildings.', color: '#ff7a6a' };
+      if (w > 1) return { title: 'Defeat', detail: pName(w) + ' destroyed all your units and buildings.', color: '#ff7a6a' };
       return { title: 'Match over', detail: 'No winner.', color: '#ffe9a8' };
     }
-    if (w > 0) return { title: 'Player ' + w + ' wins', detail: 'Every unit and building of the other side is gone.', color: COLORS.p[w] || '#ffe9a8' };
+    if (w > 0) return { title: pName(w) + ' wins', detail: 'Every unit and building of the other side is gone.', color: COLORS.p[w] || '#ffe9a8' };
     return { title: 'No winner', detail: 'The match hit its time limit with both sides standing.', color: '#ffe9a8' };
+  }
+  // The end record says " stalemate=1" (replays and live alike).
+  function stalemateEnd() {
+    var L = window.RTS_LOCAL;
+    return !!(rep && rep.end && (rep.end.stalemate === 1 || (live && L && L.endHow === 'stalemate')));
   }
   // Player p conceded: this page sent it (the live stream carries no
   // commands), or a saved replay lists it.
@@ -974,7 +1017,7 @@
     });
     var big = null;
     Object.keys(armies).forEach(function (o) { var a = armies[o]; if (a.n >= 3 && (!big || a.n > big.n)) big = { n: a.n, x: a.x / a.n, y: a.y / a.n, o: +o }; });
-    if (big) return { x: big.x, y: big.y, label: (live && big.o === 1 ? 'your' : 'Player ' + big.o + "'s") + ' army' };
+    if (big) return { x: big.x, y: big.y, label: (live && big.o === 1 ? 'your' : pName(big.o) + "'s") + ' army' };
     return null;
   }
   function updateDirector(dt) {
@@ -1528,6 +1571,8 @@
       drawRanks(things);
       drawOrders(byId);
       if (live) drawIdleMarks(byId);
+      drawConvoyMarks(byId);
+      if (live) drawBark(byId);
       drawRallies(byId, frame);
       drawMarks();
     }
@@ -1547,8 +1592,8 @@
     if (miniWait <= 0 || !spritesOn) { miniWait = 1 / 15; drawMinimap(frame, cur.list); }
     lap('minimap');
     if (photo) return;
-    if (rep.end && Math.floor(headTick) >= rep.end.tick) drawBanner(result(rep.end.winner));
-    else if (live && livePaused) drawPaused();
+    if (rep.end && Math.floor(headTick) >= rep.end.tick) { if (!$('endcard')) drawBanner(result(rep.end.winner)); }
+    else if (live && livePaused && !introOpen) drawPaused();
   }
 
   // Fog: one pixel per tile, drawn smoothed, so its edges are soft.
@@ -1814,7 +1859,7 @@
   // sim keeps no such count). Kept up to the play head, recounted after
   // a jump back. 2 kills earn a chevron over the health bar, 5 two,
   // 9 three; the selection panel and the tooltip give the count.
-  var kills = { rep: null, upto: 0, n: new Map(), log: [] };
+  var kills = { rep: null, upto: 0, n: new Map(), log: [], ruins: [] };
   function creditKills(fr, from, to, K) {
     var S = sub();
     for (var i = from + 1; i <= to; i++) {
@@ -1836,8 +1881,9 @@
   }
   function updateKills() {
     var fi = frameIndex();
+    if (rep.ledger) return killsFromLedger(rep.frames[fi].tick);
     if (kills.rep !== rep || fi < kills.upto) {
-      kills = { rep: rep, upto: 0, n: new Map(), log: [] };
+      kills = { rep: rep, upto: 0, n: new Map(), log: [], ruins: [] };
       cleanTerrain();
     }
     if (fi > kills.upto) {
@@ -1845,6 +1891,25 @@
       scarTerrain(kills.upto, fi);
       kills.upto = fi;
     }
+  }
+  // Live play: the ledger credits every fall as frames arrive (before
+  // old frames are thinned); the play head takes them up to its time.
+  function killsFromLedger(ft) {
+    var L = rep.ledger;
+    if (kills.rep !== rep || ft < kills.t) {
+      kills = { rep: rep, upto: 0, t: 0, ki: 0, ri: 0, n: new Map(), log: [], ruins: [] };
+      cleanTerrain();
+    }
+    if (!terrainClean || terrainClean.rep !== rep) cleanTerrain();
+    for (; kills.ki < L.kills.log.length && L.kills.log[kills.ki].t < ft; kills.ki++) {
+      var l = L.kills.log[kills.ki];
+      kills.n.set(l.id, l.n); kills.log.push(l);
+    }
+    for (; kills.ri < L.ruins.length && L.ruins[kills.ri].t < ft; kills.ri++) {
+      kills.ruins.push(L.ruins[kills.ri]);
+      if (terrain) paintRuin(L.ruins[kills.ri]);
+    }
+    kills.t = ft;
   }
   // Scars: a building that falls leaves its burnt footprint painted
   // into the terrain picture for good (no cost per frame): a scorched
@@ -1870,33 +1935,47 @@
   function scarTerrain(from, to) {
     if (!terrain) return;
     if (!terrainClean || terrainClean.rep !== rep) cleanTerrain();
-    var fr = rep.frames, S = sub(), T = terrain.canvas.width / rep.w, g = terrain.canvas.getContext('2d');
+    var fr = rep.frames, S = sub();
     for (var i = from + 1; i <= to; i++) {
       var a = fr[i - 1], b = fr[i];
       a.ents.forEach(function (e) {
         var k = rep.kinds[e.kind];
         if (k.cat !== 'b' || b.ents.has(e.id) || !e.built) return;
-        var x = e.x / S, y = e.y / S, h = k.size / 2, R = (e.id * 2654435761) >>> 0;
-        var rnd = function () { R ^= R << 13; R >>>= 0; R ^= R >>> 17; R ^= R << 5; R >>>= 0; return R / 4294967296; };
-        g.save();
-        g.setTransform(T, 0, 0, T, x * T, y * T);
-        g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; g.filter = 'none';
-        var gr = g.createRadialGradient(0, 0, h * 0.2, 0, 0, h * 1.15);
-        gr.addColorStop(0, 'rgba(38,26,18,.55)'); gr.addColorStop(0.7, 'rgba(48,34,22,.3)'); gr.addColorStop(1, 'rgba(48,34,22,0)');
-        g.fillStyle = gr;
-        g.fillRect(-h * 1.2, -h * 1.2, h * 2.4, h * 2.4);
-        g.strokeStyle = 'rgba(30,20,12,.22)'; g.lineWidth = 0.06; g.setLineDash([0.3, 0.2]);
-        g.strokeRect(-h * 0.85, -h * 0.85, h * 1.7, h * 1.7); g.setLineDash([]);
-        g.fillStyle = 'rgba(22,15,10,.8)';
-        [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(function (c) { g.fillRect(c[0] * h * 0.85 - 0.07, c[1] * h * 0.85 - 0.07, 0.14, 0.14); });
-        g.lineWidth = 0.08; g.strokeStyle = 'rgba(26,18,12,.5)'; g.lineCap = 'round';
-        for (var j = 0; j < 3 + Math.floor(rnd() * 3); j++) {
-          var bx = (rnd() - 0.5) * h * 1.4, by = (rnd() - 0.5) * h * 1.4, ba = rnd() * Math.PI, bl = 0.3 + rnd() * h * 0.6;
-          g.beginPath(); g.moveTo(bx - Math.cos(ba) * bl / 2, by - Math.sin(ba) * bl / 2); g.lineTo(bx + Math.cos(ba) * bl / 2, by + Math.sin(ba) * bl / 2); g.stroke();
-        }
-        g.restore();
+        var ru = { t: a.tick, id: e.id, x: e.x / S, y: e.y / S, h: k.size / 2 };
+        kills.ruins.push(ru);
+        paintRuin(ru);
       });
     }
+  }
+  // Highlight prints (CHECK 2-9): the terrain with only the ruins of
+  // buildings that had fallen by tick t; null puts every ruin back.
+  function ruinsAt(t) {
+    if (!terrain || !terrainClean || terrainClean.rep !== rep || kills.rep !== rep) return;
+    var ft = t === null ? Infinity : rep.frames[R.frameAt(rep, t)].tick;
+    cleanTerrain();
+    kills.ruins.forEach(function (ru) { if (ru.t < ft) paintRuin(ru); });
+  }
+  function paintRuin(ru) {
+    var T = terrain.canvas.width / rep.w, g = terrain.canvas.getContext('2d');
+    var x = ru.x, y = ru.y, h = ru.h, R = (ru.id * 2654435761) >>> 0;
+    var rnd = function () { R ^= R << 13; R >>>= 0; R ^= R >>> 17; R ^= R << 5; R >>>= 0; return R / 4294967296; };
+    g.save();
+    g.setTransform(T, 0, 0, T, x * T, y * T);
+    g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; g.filter = 'none';
+    var gr = g.createRadialGradient(0, 0, h * 0.2, 0, 0, h * 1.15);
+    gr.addColorStop(0, 'rgba(38,26,18,.55)'); gr.addColorStop(0.7, 'rgba(48,34,22,.3)'); gr.addColorStop(1, 'rgba(48,34,22,0)');
+    g.fillStyle = gr;
+    g.fillRect(-h * 1.2, -h * 1.2, h * 2.4, h * 2.4);
+    g.strokeStyle = 'rgba(30,20,12,.22)'; g.lineWidth = 0.06; g.setLineDash([0.3, 0.2]);
+    g.strokeRect(-h * 0.85, -h * 0.85, h * 1.7, h * 1.7); g.setLineDash([]);
+    g.fillStyle = 'rgba(22,15,10,.8)';
+    [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(function (c) { g.fillRect(c[0] * h * 0.85 - 0.07, c[1] * h * 0.85 - 0.07, 0.14, 0.14); });
+    g.lineWidth = 0.08; g.strokeStyle = 'rgba(26,18,12,.5)'; g.lineCap = 'round';
+    for (var j = 0; j < 3 + Math.floor(rnd() * 3); j++) {
+      var bx = (rnd() - 0.5) * h * 1.4, by = (rnd() - 0.5) * h * 1.4, ba = rnd() * Math.PI, bl = 0.3 + rnd() * h * 0.6;
+      g.beginPath(); g.moveTo(bx - Math.cos(ba) * bl / 2, by - Math.sin(ba) * bl / 2); g.lineTo(bx + Math.cos(ba) * bl / 2, by + Math.sin(ba) * bl / 2); g.stroke();
+    }
+    g.restore();
   }
   function rankOf(n) { return n >= 9 ? 3 : n >= 5 ? 2 : n >= 2 ? 1 : 0; }
   var RANK_NAMES = ['', 'Blooded', 'Veteran', 'Hero of the basin'];
@@ -2096,7 +2175,7 @@
   }
   function drawSky() {
     if (!opts.day) return;
-    var tick = phaseTest !== null ? Math.round(phaseTest * 9600) : Math.floor(headTick);
+    var tick = lightTick(Math.floor(headTick));
     var ph = Fx.dayTint(tick).phase, c = SKY[0];
     for (var i = 0; i < SKY.length - 1; i++) {
       var a = SKY[i], b = SKY[i + 1];
@@ -2133,6 +2212,23 @@
       ctx.fillRect(st[0] * W, st[1] * H, r, r);
     });
     ctx.globalAlpha = 1;
+    if (nightOf()) {
+      // A night map's moon, a little past full, high on the left.
+      var mx = W * 0.18, my = H * 0.1, mr = 16 * d;
+      var hg = ctx.createRadialGradient(mx, my, mr * 0.8, mx, my, mr * 5);
+      hg.addColorStop(0, 'rgba(200,210,240,' + (0.22 * night).toFixed(3) + ')');
+      hg.addColorStop(1, 'rgba(200,210,240,0)');
+      ctx.fillStyle = hg;
+      ctx.fillRect(mx - mr * 5, my - mr * 5, mr * 10, mr * 10);
+      ctx.globalAlpha = night;
+      ctx.fillStyle = '#e9ecf4';
+      ctx.beginPath(); ctx.arc(mx, my, mr, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = 'rgba(150,160,185,.45)';
+      [[-0.3, -0.2, 0.28], [0.25, 0.15, 0.2], [-0.05, 0.4, 0.14]].forEach(function (c) {
+        ctx.beginPath(); ctx.arc(mx + c[0] * mr, my + c[1] * mr, c[2] * mr, 0, Math.PI * 2); ctx.fill();
+      });
+      ctx.globalAlpha = 1;
+    }
   }
   // Weather: each match's seed picks clear sky, scattered clouds or a
   // broken sky, and cloud shadows drift across the ground with the
@@ -2191,9 +2287,14 @@
   // the way distance does; overhead, the whole view, more faintly.
   // Cost: one copy of the band into hazeCanvas, then the strips back.
   // Off with Reduce effects, in a dust storm and away from noon.
-  var hazeCanvas = null;
+  // The copy makes the browser finish drawing the frame so far: cheap
+  // with a GPU, but 18-22 ms in software (Bill, round 2). So it times
+  // itself, and with effects on Auto a machine where it costs more
+  // than HAZE_BUDGET ms (on average, after a few frames) goes without
+  // haze for the rest of the visit. Effects set to Full keep it.
+  var hazeCanvas = null, hazeCost = 0, hazeN = 0, hazeOff = false, HAZE_BUDGET = 4;
   function hazeLevel() {
-    if (!opts.day || !lastTint || lowFx()) return 0;
+    if (!opts.day || !lastTint || lowFx() || (hazeOff && opts.fx === 'auto')) return 0;
     var d = Math.abs(lastTint.phase - 0.25);
     if (d > 0.11) return 0;
     var f = 1 - d / 0.11;
@@ -2201,7 +2302,15 @@
   }
   function drawHaze() {
     var lv = hazeLevel();
-    if (lv < 0.05) return;
+    if (lv < 0.05 || snap) return;
+    var t0 = performance.now();
+    hazeStrips(lv);
+    var c = performance.now() - t0;
+    hazeN++;
+    hazeCost = hazeN <= 3 ? c : hazeCost * 0.85 + c * 0.15;
+    if (hazeN > 12 && hazeCost > HAZE_BUDGET && opts.fx === 'auto') hazeOff = true;
+  }
+  function hazeStrips(lv) {
     var W = canvas.width, H = canvas.height, d = view.dpr, top = proj.isTop();
     var bandH = Math.round(top ? H : H * 0.42), amp = (top ? 0.9 : 2.2) * d * lv;
     if (amp < 0.35) return;
@@ -2229,6 +2338,54 @@
     }
   }
   var phaseTest = null;  // test hook: a fixed time of day (0..1)
+  // ------------------------------------------------- night maps
+  // Dale's hooks: RTS_LOCAL.night = { dawnTick } live (null on day
+  // maps), rep.night from the replay's "T 0 night dawn=N" line. On a
+  // night map the light is pinned to deep night, then greys and warms
+  // to dawn over the last 2 minutes before dawnTick (mission 4: 10:00
+  // to 12:00, "grey in the east" at 10:00); after that the day runs on.
+  // dawnTick 0 = night all match.
+  var NIGHT_PH = 0.75, DAWN_PH = 0.95, DAWN_RAMP = 2400;
+  function nightOf() {
+    if (!rep) return null;
+    var L = window.RTS_LOCAL;
+    if (live && L && L.night) return L.night;
+    return rep.night || null;
+  }
+  // The tick whose time of day Fx.dayTint shows for match tick t.
+  function lightTick(t) {
+    if (phaseTest !== null) return Math.round(phaseTest * 9600);
+    var n = nightOf();
+    if (!n) return t;
+    var dawn = +n.dawnTick || 0;
+    if (dawn <= 0) return Math.round(NIGHT_PH * 9600);
+    var t0 = dawn - DAWN_RAMP;
+    if (t <= t0) return Math.round(NIGHT_PH * 9600);
+    if (t < dawn) return Math.round((NIGHT_PH + (DAWN_PH - NIGHT_PH) * (t - t0) / DAWN_RAMP) * 9600);
+    return Math.round(DAWN_PH * 9600) + (t - dawn);
+  }
+  // The convoy now: null, or { ids, halted, since, pressOnAt, reason }.
+  // Live: Dale's RTS_LOCAL.convoy; replays: the T lines up to the play
+  // head.
+  function convoyNow() {
+    if (!rep) return null;
+    var L = window.RTS_LOCAL;
+    if (live) return L && L.convoy ? L.convoy : null;
+    var log = rep.convoy;
+    if (!log || !log.length) return null;
+    var t = Math.floor(headTick), c = { ids: [], halted: false, since: 0, pressOnAt: 0, reason: '' };
+    for (var i = 0; i < log.length && log[i].tick <= t; i++) {
+      var e = log[i];
+      if (e.ids) c.ids = e.ids;
+      else { c.halted = e.halted; c.since = e.since; c.pressOnAt = e.pressOnAt; c.reason = e.reason; }
+    }
+    return c;
+  }
+  function bearerSet() {
+    var c = convoyNow(), set = {};
+    if (c && c.ids) c.ids.forEach(function (id) { set[id] = true; });
+    return set;
+  }
   // ------------------------------------------------------- dust storm
   // Dale's engine sets RTS_LOCAL.storm to 'off', 'warn' or 'on'. The
   // look eases in and out: warn = wind picks up (a few streaks); on =
@@ -2315,13 +2472,31 @@
   function drawDayTint(things) {
     lastTint = null;
     if (!opts.day) return;
-    var dt = Fx.dayTint(phaseTest !== null ? Math.round(phaseTest * 9600) : Math.floor(headTick));
+    var dt = Fx.dayTint(lightTick(Math.floor(headTick)));
     lastTint = dt;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    if (dt.alpha > 0.005) {
+    var nm = nightOf() && dt.night > 0.05;
+    if (nm) {
+      // A night map is properly dark (deeper than the day cycle's night)
+      // but moonlit: a faint cool sheen from the upper left where the
+      // moon hangs keeps the ground and the road readable.
+      var a = dt.night, W = canvas.width, H = canvas.height;
+      ctx.fillStyle = 'rgba(' + Math.round(14 - 6 * a) + ',' + Math.round(22 - 8 * a) + ',' + Math.round(70 - 24 * a) + ',' +
+        (dt.alpha + 0.2 * a).toFixed(3) + ')';
+      ctx.fillRect(0, 0, W, H);
+      ctx.globalCompositeOperation = 'lighter';
+      var mg = ctx.createRadialGradient(W * 0.15, -H * 0.2, 0, W * 0.15, -H * 0.2, Math.max(W, H) * 1.1);
+      mg.addColorStop(0, 'rgba(120,140,190,' + (0.09 * a).toFixed(3) + ')');
+      mg.addColorStop(1, 'rgba(120,140,190,0)');
+      ctx.fillStyle = mg;
+      ctx.fillRect(0, 0, W, H);
+      ctx.globalCompositeOperation = 'source-over';
+      drawNightLights(things, a);
+    } else if (dt.alpha > 0.005) {
       ctx.fillStyle = dt.col;
       ctx.fillRect(0, 0, canvas.width, canvas.height);
     }
+    if (phaseTest === null) drawEastGrey();
     if (dt.night < 0.08 || lowFx()) return;
     ctx.globalCompositeOperation = 'lighter';
     things.forEach(function (d) {
@@ -2337,6 +2512,86 @@
       ctx.fillRect(p.x - r, p.y - r, 2 * r, 2 * r);
     });
     ctx.globalCompositeOperation = 'source-over';
+  }
+
+  // Night map lights for player 1 (the caravan): each bearer carries a
+  // lantern on a pole (a warm pool of light and a bright flame), each
+  // fighter a small torch. Raiders carry none: they wait in the dark.
+  // Drawn after the tint, so they light the ground; cheap enough to
+  // keep with Reduce effects (a few dozen gradients).
+  // "Grey in the east": on a night map with a dawn, the sky over the
+  // map's east edge pales first. Over the dawn ramp a cool grey light
+  // with a warm rim grows from the screen side that faces map east
+  // (whatever way the board is turned), then fades as the day comes.
+  function drawEastGrey() {
+    var n = nightOf(), dawn = n ? +n.dawnTick || 0 : 0;
+    if (!dawn) return;
+    var t = Math.floor(headTick), t0 = dawn - DAWN_RAMP, k;
+    if (t <= t0 || t >= dawn + 1200) return;
+    k = t < dawn ? Math.min(1, 2 * (t - t0) / DAWN_RAMP) : 1 - (t - dawn) / 1200;  // full by mid-ramp
+    k = k * k * (3 - 2 * k);
+    var a = proj.toScreen(cam.cx, cam.cy, 0), b = proj.toScreen(cam.cx + 1, cam.cy, 0);
+    var dx = b.x - a.x, dy = b.y - a.y, L = Math.hypot(dx, dy);
+    if (L < 1e-6) return;
+    dx /= L; dy /= L;
+    var W = canvas.width, H = canvas.height, cx = W / 2, cy = H / 2;
+    var R = Math.abs(dx) * W / 2 + Math.abs(dy) * H / 2;  // centre to the east edge
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    var g = ctx.createLinearGradient(cx + dx * R, cy + dy * R, cx - dx * R * 0.2, cy - dy * R * 0.2);
+    g.addColorStop(0, 'rgba(255,196,160,' + (0.3 * k).toFixed(3) + ')');
+    g.addColorStop(0.15, 'rgba(206,212,232,' + (0.24 * k).toFixed(3) + ')');
+    g.addColorStop(1, 'rgba(206,212,232,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+  }
+  function drawNightLights(things, a) {
+    var bear = bearerSet(), d = view.dpr, T = view.tile;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    var lamps = [];
+    things.forEach(function (o) {
+      if (o.mem || o.e.owner !== 1) return;
+      var k = rep.kinds[o.e.kind];
+      if (k.cat !== 'u') return;
+      var p = scr(o.x, o.y);
+      if (p.x < -4 * T || p.y < -4 * T || p.x > canvas.width + 4 * T || p.y > canvas.height + 4 * T) return;
+      var b = !!bear[o.e.id] || (!rep.convoy.length && !(window.RTS_LOCAL && window.RTS_LOCAL.convoy) && k.carry > 0);
+      lamps.push({ p: p, b: b, id: o.e.id, up: (proj.isTop() || unitDrawR(k) < 6 * d ? unitDrawR(k) : figureH(k) * T) });
+    });
+    if (!lamps.length) return;
+    ctx.globalCompositeOperation = 'lighter';
+    lamps.forEach(function (l) {
+      var fl = 0.88 + 0.12 * Math.sin(animT * 11 + l.id * 1.7) * Math.sin(animT * 6.1 + l.id);
+      var r = (l.b ? 2.4 : 1.3) * T * fl, al = (l.b ? 0.2 : 0.1) * a;
+      var g = ctx.createRadialGradient(l.p.x, l.p.y, 0, l.p.x, l.p.y, r);
+      g.addColorStop(0, 'rgba(255,190,110,' + al.toFixed(3) + ')');
+      g.addColorStop(0.45, 'rgba(255,150,70,' + (al * 0.45).toFixed(3) + ')');
+      g.addColorStop(1, 'rgba(255,120,40,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(l.p.x - r, l.p.y - r, 2 * r, 2 * r);
+    });
+    ctx.globalCompositeOperation = 'source-over';
+    // The flames: a lantern (a dark frame round a bright core) on a pole
+    // over each bearer; a torch flicker by each fighter.
+    lamps.forEach(function (l) {
+      var fl = 0.85 + 0.15 * Math.sin(animT * 13 + l.id * 2.3);
+      var s = Math.max(1.6 * d, T * (l.b ? 0.11 : 0.08));
+      var x = l.p.x + (l.b ? l.up * 0.55 : l.up * 0.5), y = l.p.y - l.up * (l.b ? 1.05 : 0.8);
+      ctx.globalAlpha = Math.min(1, a * 1.2);
+      if (l.b) {
+        ctx.strokeStyle = '#2a1d12';
+        ctx.lineWidth = Math.max(1, s * 0.35);
+        ctx.beginPath(); ctx.moveTo(l.p.x + l.up * 0.25, l.p.y - l.up * 0.2); ctx.lineTo(x, y - s * 1.4); ctx.stroke();
+        ctx.fillStyle = '#3a2a1a';
+        ctx.fillRect(x - s * 0.8, y - s * 1.1, s * 1.6, s * 2.2);
+      }
+      var g = ctx.createRadialGradient(x, y, 0, x, y, s * 1.6);
+      g.addColorStop(0, '#fff6d8');
+      g.addColorStop(0.5, 'rgba(255,200,110,' + (0.9 * fl).toFixed(3) + ')');
+      g.addColorStop(1, 'rgba(255,140,50,0)');
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.arc(x, y, s * 1.6, 0, Math.PI * 2); ctx.fill();
+    });
+    ctx.globalAlpha = 1;
   }
 
   function drawPaused() {
@@ -2368,6 +2623,13 @@
     var out = L.marks.filter(function (m) { return m && typeof m === 'object' && isFinite(m.x) && isFinite(m.y); });
     if (out.length || L.marks.length === 0) L.canvasMarks = true;  // we draw them
     return out;
+  }
+  // A clan's flag (Dale's m.owner: the owner of the nearest building
+  // within 3 tiles, 0 if none) flies that side's colour; others brass.
+  function markColour(m) {
+    var o = 0;
+    try { o = +m.owner || 0; } catch (e) { o = 0; }
+    return o > 1 && COLORS.p[o] ? COLORS.p[o] : '#e0a458';
   }
   function markLabel(m) {
     var t = String(m.text || '');
@@ -2406,7 +2668,7 @@
         ctx.lineWidth = 1.8 * d;
         ctx.stroke();
         var fw = 26 * d, fh = 16 * d, wv = Math.sin(animT * 5) * 2 * d;
-        ctx.fillStyle = '#e0a458';
+        ctx.fillStyle = markColour(m);
         ctx.strokeStyle = '#2a1d12';
         ctx.lineWidth = 1.2 * d;
         ctx.beginPath();
@@ -2443,7 +2705,7 @@
       ctx.strokeStyle = '#d9b26a';
       ctx.lineWidth = 1.5 * d;
       ctx.stroke();
-      ctx.fillStyle = '#e0a458';
+      ctx.fillStyle = markColour(m);
       ctx.beginPath();
       ctx.moveTo(14 * d, 0); ctx.lineTo(-2 * d, -9 * d); ctx.lineTo(2 * d, 0); ctx.lineTo(-2 * d, 9 * d);
       ctx.closePath();
@@ -2494,7 +2756,8 @@
       mctx.strokeStyle = 'rgba(240,200,120,' + (0.9 * (1 - pulse)).toFixed(3) + ')';
       mctx.lineWidth = 1.5 * md;
       mctx.beginPath(); mctx.arc(x, y, (3 + pulse * 7) * md, 0, Math.PI * 2); mctx.stroke();
-      mctx.fillStyle = '#f0c878';
+      var mc = markColour(m);
+      mctx.fillStyle = mc === '#e0a458' ? '#f0c878' : mc;
       mctx.strokeStyle = '#2a1d12';
       mctx.lineWidth = md;
       mctx.beginPath();
@@ -2555,6 +2818,61 @@
       }
       ctx.globalAlpha = 1;
     });
+  }
+
+  // The caravan held up (convoyNow().halted): each bearer wears a
+  // small halt plate (an amber-rimmed octagon with a bar, gently
+  // pulsing), and a chip at the top of the map counts down to when the
+  // bearers press on anyway. Live and in replays.
+  var convoyChip = null;
+  function drawConvoyMarks(byId) {
+    var c = convoyNow(), on = !!(c && c.halted && !(rep.end && headTick >= rep.end.tick));
+    if (c) rep.lastConvoy = c;  // the end card's escort medals (the hook may clear at the end)
+    if (on) {
+      var d = view.dpr;
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      (c.ids || []).forEach(function (id) {
+        var u = byId.get(id);
+        if (!u) return;
+        var k = rep.kinds[u.e.kind], p = scr(u.x, u.y);
+        var up = proj.isTop() || unitDrawR(k) < 6 * d ? unitDrawR(k) * 1.1 : figureH(k) * view.tile + 2 * d;
+        var x = p.x, y = p.y - up - 11 * d, r = 7.5 * d;
+        if (x < -20 || y < -20 || x > canvas.width + 20 || y > canvas.height + 20) return;
+        var pulse = 0.8 + 0.2 * Math.sin(animT * 4 + id);
+        ctx.beginPath();
+        for (var i = 0; i < 8; i++) {
+          var an = Math.PI / 8 + i * Math.PI / 4;
+          if (i) ctx.lineTo(x + Math.cos(an) * r, y + Math.sin(an) * r); else ctx.moveTo(x + Math.cos(an) * r, y + Math.sin(an) * r);
+        }
+        ctx.closePath();
+        ctx.globalAlpha = pulse;
+        ctx.fillStyle = '#a8352a';
+        ctx.fill();
+        ctx.strokeStyle = '#ffd08a';
+        ctx.lineWidth = Math.max(1, 1.2 * d);
+        ctx.stroke();
+        ctx.fillStyle = '#fff1dc';
+        ctx.fillRect(x - r * 0.55, y - r * 0.16, r * 1.1, r * 0.32);
+        ctx.globalAlpha = 1;
+      });
+    }
+    // Two lines (the reason can be long; one line ran under the
+    // objectives box on a 1366 px window): the countdown, then why.
+    var head = '', why = '';
+    if (on) {
+      var s = c.pressOnAt > 0 ? Math.max(0, Math.ceil((c.pressOnAt - Math.floor(headTick)) / (rep.meta.tps || 20))) : -1;
+      head = 'Caravan halted' + (s >= 0 ? ' · pressing on in ' + s + ' s' : '');
+      why = c.reason || '';
+    }
+    if (!convoyChip) {
+      if (!head) return;
+      convoyChip = el('div', { id: 'convoy-chip', role: 'status' }, '<b></b><span></span>');
+      document.getElementById('stage').appendChild(convoyChip);
+    }
+    var b = convoyChip.firstChild, sp = convoyChip.lastChild;
+    if (b.textContent !== head) b.textContent = head;
+    if (sp.textContent !== why) { sp.textContent = why; sp.hidden = !why; }
+    convoyChip.hidden = !head;
   }
 
   function drawRallies(byId, frame) {
@@ -2697,22 +3015,23 @@
     var fr = rep.frames[frameIndex()];
     var html = '';
     var np = rep.meta.players || 0;
+    namesCheck();
     if (sideSeen.rep !== rep) sideSeen = { rep: rep };
     var quietSides = live && !!(window.RTS_LOCAL && RTS_LOCAL.mission);
     for (var p = 1; p <= np; p++) {
       var P = fr.players[p];
       if (!P) continue;
-      var wk = 0, army = 0, bld = 0;
+      var wk = 0, army = 0, bld = 0, hall = false;
       fr.ents.forEach(function (e) {
         if (e.owner !== p) return;
         var k = rep.kinds[e.kind];
-        if (k.cat === 'b') bld++;
+        if (k.cat === 'b') { bld++; if (k.key === 'hq') hall = true; }
         else if (k.carry > 0) wk++;
         else army++;
       });
       if (wk + army + bld > 0) sideSeen[p] = true;
       if (quietSides && p !== 1 && !sideSeen[p]) continue;
-      html += '<div class="pl p' + p + '"><div class="name">Player ' + p +
+      html += '<div class="pl' + (fogView && p !== fogView ? ' slim' : '') + ' p' + p + '"><div class="name">' + esc(pName(p)) +
         (live && p === 1 ? ' (you)' : '') + (P.defeated ? ' <span class="defeated">defeated</span>' : '') + '</div>';
       if (fogView && p !== fogView) {
         // Under one player's fog the others' economy is hidden, live and
@@ -2725,9 +3044,12 @@
       html += '</div>';
       // Pop: units / room (round 3, Peggy N6: "Pop 12/0" was hard to
       // read). Full: say what adds room.
-      var full = live && p === 1 && P.pop >= P.cap;
+      // A mission (or a replay) with no hall and no room (mission 4, 3-4,
+      // a no-build escort): just the head count, no red "full" hint.
+      var noRoom = !hall && P.cap === 0 && (!live || !!missionInfo());
+      var full = live && p === 1 && !P.defeated && P.pop >= P.cap && !noRoom;
       html += '<div class="stats"><span class="st"><span class="kv" title="Units you have / room for units. ' + esc(name('shelter')) +
-        's and the ' + esc(name('hq')) + ' add room.">Pop</span> ' + P.pop + ' of ' + P.cap + ' room</span>' +
+        's and the ' + esc(name('hq')) + ' add room.">Pop</span> ' + P.pop + (noRoom ? '' : ' of ' + P.cap + ' room') + '</span>' +
         (full ? ' <span class="popfull">(' + esc(popFullHint(fr)) + ')</span>' : '') +
         ' <span class="st"><span class="kv" data-tip="' + esc(name('worker')) + 's gather resources and build. Idle ones wear a ... bubble; the Idle button or . picks the next.">' + esc(name('worker')) + 's</span> ' + wk + '</span>' +
         ' <span class="st"><span class="kv" data-tip="Fighters: every unit that does not gather.">Army</span> ' + army + '</span>' +
@@ -2774,7 +3096,7 @@
       else {
         var k = rep.kinds[e.kind];
         var rows = [['Name', esc(name(k.key)) + ' <span class="kv">(' + esc(k.key) + ')</span>']];
-        if (k.cat !== 'n') rows.push(['Owner', 'Player ' + e.owner, 'minor']);
+        if (k.cat !== 'n') rows.push(['Owner', pName(e.owner), 'minor']);
         if (k.cat !== 'n') rows.push(['HP', e.hp + ' / ' + k.hp]);
         if (k.cat === 'u') {
           var o = R.ORDER_NAMES[e.order] || ('order ' + e.order);
@@ -3105,6 +3427,9 @@
       if (ev.shiftKey && e) {
         var i = selected.indexOf(e.id);
         if (i >= 0) selected.splice(i, 1); else selected.push(e.id);
+      } else if (ev.detail >= 2 && e && live && e.owner === 1 && rep.kinds[e.kind].cat === 'u') {
+        // A double-click on your unit: every one of that kind on screen.
+        selected = sameKindOnScreen(e);
       } else {
         selected = e ? [e.id] : [];
       }
@@ -3121,9 +3446,49 @@
       });
       selected = ev.shiftKey ? selected.concat(picked.filter(function (id) { return selected.indexOf(id) < 0; })) : picked;
     }
-    if (selected.length && selected.join() !== before) Sfx.play('select');
+    if (selected.length && selected.join() !== before) { Sfx.play('select'); selectPop(before); }
     updateBuildPanel();
   });
+  // Your units of e's kind that are on screen (double-click).
+  function sameKindOnScreen(e) {
+    var out = [], W = canvas.width, H = canvas.height;
+    currentEntities().list.forEach(function (dd) {
+      if (dd.e.owner !== 1 || dd.e.kind !== e.kind) return;
+      var p = scr(dd.x, dd.y);
+      if (p.x >= 0 && p.y >= 0 && p.x <= W && p.y <= H) out.push(dd.e.id);
+    });
+    return out.length ? out : [e.id];
+  }
+  // Every fighting unit of yours, anywhere (the , key).
+  function selectArmy() {
+    if (!live || !rep) return;
+    var before = selected.join(), fr = rep.frames[rep.frames.length - 1], bear = bearerSet(), out = [];
+    fr.ents.forEach(function (e) {
+      var k = rep.kinds[e.kind];
+      if (e.owner === 1 && k.cat === 'u' && !(k.carry > 0) && !bear[e.id]) out.push(e.id);
+    });
+    if (!out.length) { toast('No army to select', 'info'); return; }
+    selected = out;
+    if (selected.join() !== before) { Sfx.play('select'); selectPop(before); }
+    updateBuildPanel();
+  }
+  // Newly selected units flash a small ring that spreads and fades
+  // (up to 16 of them), so a selection is felt as well as seen.
+  function selectPop(before) {
+    if (lowFx()) return;
+    var was = {}, n = 0;
+    String(before || '').split(',').forEach(function (id) { was[id] = true; });
+    var cur = currentEntities(), by = new Map();
+    cur.list.forEach(function (dd) { by.set(dd.e.id, dd); });
+    selected.forEach(function (id) {
+      if (was[id] || n >= 16) return;
+      var dd = by.get(id);
+      if (!dd) return;
+      var k = rep.kinds[dd.e.kind];
+      fx.ring(dd.x / sub(), dd.y / sub(), k.cat === 'b' ? k.size * 0.7 : 0.55, '255,225,77', 0.3);
+      n++;
+    });
+  }
 
   function ownSelected() {
     var fr = rep.frames[frameIndex()];
@@ -3137,6 +3502,74 @@
       .filter(function (e) { return e && e.owner === 1 && rep.kinds[e.kind].cat === 'b'; });
   }
 
+  // Barks (pass 16): a unit answers an order with a short line in a
+  // speech bubble over its head and a chirp in its own voice (workers
+  // middle, Breakers low, Slingers and Outriders high). One unit of the
+  // selection answers, at most one bark every 2 s, and the same line
+  // is not said twice running. Live play only; Reduce effects keeps
+  // the chirp but not the bubble.
+  var BARKS = {
+    worker: { move: ['On my way.', 'Heading out.', 'Right you are.', 'Going.'],
+              gather: ["I'll haul it.", 'Scrap is scrap.', 'Digging in.', 'Filling the sacks.'],
+              build: ["Hammer's ready.", "I'll raise it.", 'Nails and rope.'],
+              attack: ['With a wrench?', 'If I must!', 'Hold my sack.'] },
+    melee:  { move: ['Marching.', 'Boots moving.', 'Aye.'],
+              attack: ['Break them!', 'For the Basin!', 'Charge!', 'Into the dust!'] },
+    ranged: { move: ['Keeping my range.', 'Moving up.', 'Stones ready.'],
+              attack: ['Loosing!', 'In my sights.', 'Let them fly!'] },
+    fast:   { move: ['Riding!', 'Swift as dust.', 'On the wind.'],
+              attack: ['Run them down!', 'Hooves and fury!', 'After them!'] },
+    other:  { move: ['Moving.'], attack: ['Attacking.'] }
+  };
+  var bark = null, barkLast = '', barkAt = 0;
+  function barkFor(units, order) {
+    if (!live || !units.length) return;
+    var now = Date.now();
+    if (now - barkAt < 2000) return;
+    var u = units[Math.floor(Math.random() * units.length)], k = rep.kinds[u.kind] || {};
+    var key = String(k.key || '').replace(/_.*$/, ''), set = BARKS[key] || BARKS.other;
+    var lines = set[order] || set.move;
+    var line = lines[Math.floor(Math.random() * lines.length)];
+    if (line === barkLast && lines.length > 1) line = lines[(lines.indexOf(line) + 1) % lines.length];
+    barkLast = line; barkAt = now;
+    bark = { id: u.id, text: line, t0: now };
+    Sfx.play(key === 'melee' ? 'barkLow' : key === 'worker' ? 'barkMid' : 'barkHigh', 0.8);
+  }
+  function drawBark(byId) {
+    if (!bark) return;
+    var age = (Date.now() - bark.t0) / 1000, u = byId.get(bark.id);
+    if (age > 1.8 || !u || lowFx()) { if (age > 1.8 || !u) bark = null; return; }
+    var d = view.dpr, k = rep.kinds[u.e.kind], p = scr(u.x, u.y);
+    var up = proj.isTop() || unitDrawR(k) < 6 * d ? unitDrawR(k) * 1.1 : figureH(k) * view.tile + 2 * d;
+    var pop = Math.min(1, age / 0.12), fade = age > 1.5 ? 1 - (age - 1.5) / 0.3 : 1;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.font = 'italic 600 ' + Math.round(12 * d) + 'px Bahnschrift, "Segoe UI", sans-serif';
+    var tw = ctx.measureText(bark.text).width + 14 * d, th = 20 * d;
+    var x = p.x, y = p.y - up - 8 * d - age * 6 * d;
+    ctx.save();
+    ctx.globalAlpha = fade;
+    ctx.translate(x, y);
+    ctx.scale(0.6 + 0.4 * pop, 0.6 + 0.4 * pop);
+    // A paper bubble with a tail down to the speaker.
+    ctx.fillStyle = 'rgba(250,240,220,.95)';
+    ctx.strokeStyle = '#2a1d12';
+    ctx.lineWidth = 1.3 * d;
+    var bx = -tw / 2, by = -th - 6 * d, r = 6 * d;
+    ctx.beginPath();
+    ctx.moveTo(bx + r, by);
+    ctx.lineTo(bx + tw - r, by); ctx.quadraticCurveTo(bx + tw, by, bx + tw, by + r);
+    ctx.lineTo(bx + tw, by + th - r); ctx.quadraticCurveTo(bx + tw, by + th, bx + tw - r, by + th);
+    ctx.lineTo(4 * d, by + th); ctx.lineTo(-2 * d, 0); ctx.lineTo(-4 * d, by + th);
+    ctx.lineTo(bx + r, by + th); ctx.quadraticCurveTo(bx, by + th, bx, by + th - r);
+    ctx.lineTo(bx, by + r); ctx.quadraticCurveTo(bx, by, bx + r, by);
+    ctx.closePath();
+    ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#2a1d12';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(bark.text, 0, by + th / 2 + 0.5 * d);
+    ctx.restore();
+  }
   // Where a right-click order goes: a shrinking marker and a click.
   function cmdMark(col, x, y) {
     fx.marker(x, y, col);
@@ -3170,11 +3603,13 @@
         if (gatherers.length) send({ type: 'gather', units: gatherers.map(function (e) { return e.id; }), target: t.id, queue: queue });
         var others = units.filter(function (e) { return rep.kinds[e.kind].carry <= 0; });
         if (others.length) send({ type: 'move', units: others.map(function (e) { return e.id; }), x: tx, y: ty, queue: queue });
+        barkFor(gatherers.length ? gatherers : others, gatherers.length ? 'gather' : 'move');
         cmdMark('190,230,255', t.x / sub(), t.y / sub());
         return;
       }
       if (t.owner && t.owner !== 1) {
         send({ type: 'attack', units: ids, target: t.id, queue: queue });
+        barkFor(units, 'attack');
         cmdMark('255,90,74', t.x / sub(), t.y / sub());
         return;
       }
@@ -3182,6 +3617,7 @@
         var bs = units.filter(function (e) { return rep.kinds[e.kind].canBuild; });
         if (bs.length) {
           send({ type: 'build', units: bs.map(function (e) { return e.id; }), target: t.id, queue: queue });
+          barkFor(bs, 'build');
           cmdMark('255,200,90', t.x / sub(), t.y / sub());
           return;
         }
@@ -3192,6 +3628,7 @@
     if (rep.terrain[ty * rep.w + tx] !== 0 && fr.exp[1][ty * rep.w + tx])
       toast('Cannot stand there; moving as close as possible', 'info');
     send({ type: 'move', units: ids, x: tx, y: ty, queue: queue });
+    barkFor(units, 'move');
     cmdMark('160,240,140', s.x / sub(), s.y / sub());
   }
 
@@ -3200,6 +3637,7 @@
     if (ev.key === ' ') { togglePlay(); ev.preventDefault(); }
     if (ev.key === 'Escape') { placing = -1; selected = []; updateBuildPanel(); }
     if (live && ev.key === '.') nextIdle();
+    if (live && ev.key === ',') selectArmy();
     // Train / Build hotkeys: a selected building's Train buttons first,
     // else the Build buttons of a selected worker.
     if (live && !ev.ctrlKey && !ev.altKey && !ev.metaKey && /^[a-zA-Z]$/.test(ev.key)) {
@@ -3234,11 +3672,12 @@
   });
 
   // -------------------------------------------------------- idle workers
+  // The convoy's bearers walk on their own (Dale's script): never idle.
   function idleWorkers() {
-    var fr = rep.frames[rep.frames.length - 1], out = [];
+    var fr = rep.frames[rep.frames.length - 1], out = [], bear = bearerSet();
     fr.ents.forEach(function (e) {
       var k = rep.kinds[e.kind];
-      if (e.owner === 1 && k.cat === 'u' && k.carry > 0 && e.order === 0 && !e.queued) out.push(e.id);
+      if (e.owner === 1 && k.cat === 'u' && k.carry > 0 && e.order === 0 && !e.queued && !bear[e.id]) out.push(e.id);
     });
     return out.sort(function (a, b) { return a - b; });
   }
@@ -3329,7 +3768,8 @@
     }
   }
 
-  // Centre on player 1's main building (live start, H key).
+  // Centre on player 1's main building (live start, H key), else on
+  // player 1's units.
   function lookHome() {
     if (!rep) return;
     var fr = rep.frames[rep.frames.length - 1], home = null;
@@ -3337,7 +3777,13 @@
       var k = rep.kinds[e.kind];
       if (!home && e.owner === 1 && k.cat === 'b' && roleOf(k) === 'hq') home = e;
     });
-    if (home) lookAt(home.x / sub(), home.y / sub());
+    if (home) { lookAt(home.x / sub(), home.y / sub()); return; }
+    // No hall (mission 4, Bill 3-5): the middle of your units.
+    var x = 0, y = 0, c = 0;
+    fr.ents.forEach(function (e) {
+      if (e.owner === 1 && rep.kinds[e.kind].cat === 'u') { x += e.x; y += e.y; c++; }
+    });
+    if (c) lookAt(x / c / sub(), y / c / sub());
   }
 
   // ------------------------------------------------------------ controls
@@ -3349,41 +3795,174 @@
   // The match is over: Pause and Concede mean nothing now, so they go
   // (Peggy, web review). New match stays.
   var endSounded = false;
+  // ------------------------------------------------------------ history
+  // Live play used to keep every frame (each holds its own entity map:
+  // about 2 KB in a 4-player match; Bill's 19-hour stalemate held 1.5
+  // GB). Now a ledger folds each frame into what the end card needs as
+  // it arrives (stats, kills, falls, the timeline, the largest army),
+  // and frames older than HIST.full seconds are thinned to keyframes:
+  // one per HIST.midGap seconds, and one per HIST.oldGap seconds past
+  // HIST.mid. Replays opened from a file keep every frame (no ledger).
+  var HIST = { full: 5 * 60, mid: 60 * 60, midGap: 2, oldGap: 6, every: 500, samples: 2400 };
+  function statsInit(np) {
+    var S = [];
+    for (var p = 0; p <= np; p++) S.push({ gathered: 0, trained: 0, built: 0, lost: 0, bLost: 0, out: 0 });
+    return { S: S, seen: new Map(), np: np };
+  }
+  function statsFirst(st, first) {
+    first.ents.forEach(function (e) { st.seen.set(e.id, { start: true, built: !!e.built }); });
+  }
+  function statsStep(st, a, b) {
+    var S = st.S, seen = st.seen, np = st.np;
+    for (var q = 1; q <= np; q++) {
+      if (!a.players[q] || !b.players[q]) continue;
+      if (b.players[q].defeated && !S[q].out) S[q].out = b.tick;
+      for (var r = 0; r < 4; r++) {
+        var dlt = b.players[q].stock[r] - a.players[q].stock[r];
+        if (dlt > 0) S[q].gathered += dlt;
+      }
+    }
+    b.ents.forEach(function (e) {
+      var k = rep.kinds[e.kind], s = seen.get(e.id), P = S[e.owner];
+      if (!s) {
+        s = { start: false, built: false };
+        seen.set(e.id, s);
+        if (k.cat === 'u' && P && !spawnedId(e.id)) P.trained++;
+      }
+      if (k.cat === 'b' && e.built && !s.built) { s.built = true; if (!s.start && P) P.built++; }
+    });
+    a.ents.forEach(function (e) {
+      if (b.ents.has(e.id) || !S[e.owner]) return;
+      var k = rep.kinds[e.kind];
+      if (k.cat === 'u') S[e.owner].lost++;
+      else if (k.cat === 'b') S[e.owner].bLost++;
+    });
+  }
+  // Units and buildings that fell between two frames (the highlights).
+  // ruins (optional): finished buildings that fell, for the scars.
+  function deathsStep(out, a, b, ruins) {
+    var S = sub();
+    a.ents.forEach(function (e) {
+      if (b.ents.has(e.id)) return;
+      var k = rep.kinds[e.kind], c = k.cat;
+      if (ruins && c === 'b' && e.built) ruins.push({ t: a.tick, id: e.id, x: e.x / S, y: e.y / S, h: k.size / 2 });
+      if (!e.owner) return;
+      if (c === 'u' || c === 'b') out.push({ t: a.tick, x: e.x / S, y: e.y / S, owner: e.owner, b: c === 'b', kind: e.kind });
+    });
+  }
+  // One side's army (or base) in one frame: count and middle.
+  function sideAt(f, p, wantB) {
+    var n = 0, sx = 0, sy = 0, S = sub();
+    f.ents.forEach(function (e) {
+      var k = rep.kinds[e.kind];
+      if (e.owner !== p || (wantB ? k.cat !== 'b' : (k.cat !== 'u' || k.carry > 0))) return;
+      n++; sx += e.x / S; sy += e.y / S;
+    });
+    return { n: n, x: n ? sx / n : rep.w / 2, y: n ? sy / n : rep.h / 2 };
+  }
+  // Timeline counts for every side in one frame.
+  function countsAt(b, np) {
+    var c = [];
+    for (var p = 0; p <= np; p++) c.push({ army: 0, workers: 0, bldg: 0 });
+    b.ents.forEach(function (e) {
+      var C = c[e.owner], k = rep.kinds[e.kind];
+      if (!C || !k) return;
+      if (k.cat === 'u') { if (k.canBuild) C.workers++; else C.army++; }
+      else if (k.cat === 'b' && e.built) C.bldg++;
+    });
+    return c;
+  }
+  function newLedger() {
+    var np = rep.meta.players || 2, tps = rep.meta.tps || 20;
+    return { upto: -1, stats: statsInit(np), kills: { n: new Map(), log: [] }, deaths: [],
+             ruins: [], tl: { t: [], c: [], g: [] }, gap: tps, next: 0, peak: null, peakNext: 0, sinceThin: 0 };
+  }
+  function ledgerSample(L, b) {
+    var np = L.stats.np, g = [];
+    for (var p = 0; p <= np; p++) g.push(L.stats.S[p].gathered);
+    L.tl.t.push(b.tick); L.tl.c.push(countsAt(b, np)); L.tl.g.push(g);
+    if (L.tl.t.length > HIST.samples) {
+      // Keep every other sample (and the newest), at twice the gap.
+      ['t', 'c', 'g'].forEach(function (k) {
+        var a = L.tl[k], o = [];
+        for (var i = 0; i < a.length; i += 2) o.push(a[i]);
+        if ((a.length - 1) % 2) o.push(a[a.length - 1]);
+        L.tl[k] = o;
+      });
+      L.gap *= 2;
+    }
+    L.next = b.tick + L.gap;
+  }
+  // Fold the frames that are complete into the ledger. The newest frame
+  // is still being filled while the match runs; at the end it is done.
+  function ledgerFeed() {
+    var L = rep && rep.ledger;
+    if (!L) return;
+    var fr = rep.frames, to = rep.end ? fr.length - 1 : fr.length - 2, tps = rep.meta.tps || 20;
+    if (L.upto < 0 && to >= 0) {
+      statsFirst(L.stats, fr[0]);
+      ledgerSample(L, fr[0]);
+      L.peak = null; L.peakNext = fr[0].tick;
+      L.upto = 0;
+    }
+    for (var i = L.upto + 1; i <= to; i++) {
+      var a = fr[i - 1], b = fr[i];
+      statsStep(L.stats, a, b);
+      creditKills(fr, i - 1, i, L.kills);
+      deathsStep(L.deaths, a, b, L.ruins);
+      if (b.tick >= L.next || (rep.end && i === fr.length - 1)) ledgerSample(L, b);
+      // The largest army of yours, looked at about every 5 s.
+      if (b.tick >= L.peakNext) {
+        var s = sideAt(b, 1, false);
+        if (!L.peak || s.n > L.peak.n) L.peak = { n: s.n, t: b.tick, x: s.x, y: s.y };
+        L.peakNext = b.tick + 5 * tps;
+      }
+      L.sinceThin++;
+    }
+    if (to > L.upto) L.upto = to;
+    thinFrames();
+  }
+  // Drop old frames down to keyframes, every HIST.every new frames,
+  // never past what the ledger has folded in. The veterans and the
+  // ruins come from the ledger in live play, so only fx holds a frame
+  // index; it moves down with the frames.
+  function thinFrames() {
+    var L = rep && rep.ledger, fr = rep && rep.frames, tps = rep && (rep.meta.tps || 20);
+    if (!L || fr.length < 3 || L.sinceThin < HIST.every) return 0;
+    L.sinceThin = 0;
+    var newest = fr[fr.length - 1].tick, lim = L.upto;
+    var keep = [fr[0]], lastT = fr[0].tick, i;
+    for (i = 1; i < lim && fr[i].tick < newest - HIST.full * tps; i++) {
+      var age = newest - fr[i].tick, gap = (age > HIST.mid * tps ? HIST.oldGap : HIST.midGap) * tps;
+      if (fr[i].tick - lastT >= gap) { keep.push(fr[i]); lastT = fr[i].tick; }
+    }
+    var gone = i - keep.length, cut = i;
+    if (!gone) return 0;
+    for (; i < fr.length; i++) keep.push(fr[i]);
+    for (i = 0; i < keep.length; i++) fr[i] = keep[i];
+    fr.length = keep.length;
+    L.upto -= gone;
+    // fx is always near the newest frame; if not (a hidden tab), it
+    // starts over, as after a jump.
+    if (observedIdx >= 0) observedIdx = observedIdx >= cut ? observedIdx - gone : -1;
+    return gone;
+  }
   // ---------------------------------------------------------- end card
   // Stats for each player from the frames we have: gathered (rises in
   // stock), units trained, buildings raised, units and buildings lost.
   function matchStats() {
-    var np = rep.meta.players || 2, S = [], first = rep.frames[0];
-    for (var p = 0; p <= np; p++) S.push({ gathered: 0, trained: 0, built: 0, lost: 0, bLost: 0, out: 0 });
-    var seen = new Map();
-    first.ents.forEach(function (e) { seen.set(e.id, { start: true, built: !!e.built }); });
-    for (var i = 1; i < rep.frames.length; i++) {
-      var a = rep.frames[i - 1], b = rep.frames[i];
-      for (var q = 1; q <= np; q++) {
-        if (!a.players[q] || !b.players[q]) continue;
-        if (b.players[q].defeated && !S[q].out) S[q].out = b.tick;
-        for (var r = 0; r < 4; r++) {
-          var dlt = b.players[q].stock[r] - a.players[q].stock[r];
-          if (dlt > 0) S[q].gathered += dlt;
-        }
-      }
-      b.ents.forEach(function (e) {
-        var k = rep.kinds[e.kind], s = seen.get(e.id), P = S[e.owner];
-        if (!s) {
-          s = { start: false, built: false };
-          seen.set(e.id, s);
-          if (k.cat === 'u' && P && !spawnedId(e.id)) P.trained++;
-        }
-        if (k.cat === 'b' && e.built && !s.built) { s.built = true; if (!s.start && P) P.built++; }
-      });
-      a.ents.forEach(function (e) {
-        if (b.ents.has(e.id) || !S[e.owner]) return;
-        var k = rep.kinds[e.kind];
-        if (k.cat === 'u') S[e.owner].lost++;
-        else if (k.cat === 'b') S[e.owner].bLost++;
-      });
-    }
-    return S;
+    if (rep.ledger) { ledgerFeed(); return rep.ledger.stats.S; }
+    var st = statsInit(rep.meta.players || 2);
+    statsFirst(st, rep.frames[0]);
+    for (var i = 1; i < rep.frames.length; i++) statsStep(st, rep.frames[i - 1], rep.frames[i]);
+    return st.S;
+  }
+  // Every fall credited over the whole match (medals, top fighter).
+  function allKills() {
+    if (rep.ledger) { ledgerFeed(); return rep.ledger.kills; }
+    var K = { n: new Map(), log: [] };
+    creditKills(rep.frames, 0, rep.frames.length - 1, K);
+    return K;
   }
   function spawnedId(id) {
     var s = window.RTS_LOCAL && window.RTS_LOCAL.spawned;
@@ -3401,9 +3980,26 @@
     ironwall: { name: 'Iron Wall', mark: 'wall', metal: 'steel', rib: ['#7d7a73', '#3e3a35'] },
     warlord: { name: 'Warlord', mark: 'blades', metal: 'brass', rib: ['#8f4a26', '#e0a458'] },
     comeback: { name: 'Comeback', mark: 'arrow', metal: 'gold', rib: ['#7d9a3b', '#f0d6a6'] },
+    everydrop: { name: 'Every Drop', mark: 'drop', metal: 'gold', rib: ['#e0a458', '#1f2a4a'] },
     giantkiller: { name: 'Giant Killer', mark: 'star', metal: 'gold', rib: ['#9b3324', '#1b140e'] },
-    veteran: { name: 'Veteran', mark: 'chevrons', metal: 'steel', rib: ['#c9a032', '#5a4630'] }
+    veteran: { name: 'Veteran', mark: 'chevrons', metal: 'steel', rib: ['#c9a032', '#5a4630'] },
+    // Not earned in a match: the title's plaque for the whole campaign.
+    campaign: { name: 'The Long Well', mark: 'drop', metal: 'gold', rib: ['#4aa3d8', '#c8553d'] }
   };
+  function isEscort() {
+    var L = window.RTS_LOCAL;
+    return !!rep.lastConvoy || (live ? !!(L && L.convoy) : !!(rep.convoy && rep.convoy.length));
+  }
+  // The escort's own numbers for the end card: { through ("4 of 6"),
+  // felled, lost }.
+  function escortStats(p) {
+    var b0 = 0, c = convoyNow() || rep.lastConvoy, S0 = matchStats()[p] || {}, felled = 0;
+    rep.frames[0].ents.forEach(function (e) { if (e.owner === p && rep.kinds[e.kind].carry > 0) b0++; });
+    allKills().log.forEach(function (l) { if (l.owner === p) felled++; });
+    var left = c && c.ids ? Math.min(b0, c.ids.length) : 0;
+    return { through: rep.end && rep.end.winner === p ? left + ' of ' + b0 : '0 of ' + b0,
+             felled: felled, lost: Math.max(0, (S0.lost || 0) - (b0 - left)) };
+  }
   function earnMedals(p) {
     if (!rep || !rep.end || !rep.frames.length) return [];
     var S = matchStats(), np = rep.meta.players || 2, out = [], won = rep.end.winner === p;
@@ -3412,10 +4008,22 @@
     for (var q = 1; q <= np; q++) if (q !== p && S[q]) others.push(q);
     var cols = [p].concat(others), T = timelineData(cols);
     if (won && mins < 12) out.push(['swift', 'Won in ' + fmtTime(rep.end.tick)]);
+    // An escort (mission 4, Bill 3-13): no buildings and a shrinking
+    // guard by design, so no building or army medals; Every Drop when
+    // every bearer came through.
+    if (isEscort()) {
+      var b0 = 0, c = convoyNow() || rep.lastConvoy;
+      rep.frames[0].ents.forEach(function (e) { if (e.owner === p && rep.kinds[e.kind].carry > 0) b0++; });
+      if (won && c && c.ids && b0 > 0 && c.ids.length >= b0) out.push(['everydrop', 'Every bearer came through: ' + b0 + ' of ' + b0]);
+      var K0 = allKills(), best0 = 0;
+      K0.log.forEach(function (l) { if (l.owner === p && l.n >= 9 && l.n > best0) best0 = l.n; });
+      if (best0) out.push(['veteran', 'A fighter with ' + best0 + ' kills']);
+      return out;
+    }
     if (won && S[p].bLost === 0) out.push(['untouched', 'Won without losing a building']);
     if (S[p].gathered >= 3000 && others.every(function (q) { return S[p].gathered > S[q].gathered; }))
       out.push(['prospector', 'Gathered the most: ' + S[p].gathered]);
-    if (mins >= 10 && S[p].lost > 0 && others.every(function (q) { return S[p].lost * 2 <= S[q].lost; }))
+    if (mins >= 10 && !S[p].out && S[p].lost > 0 && others.every(function (q) { return S[p].lost * 2 <= S[q].lost; }))
       out.push(['ironwall', 'Lost ' + S[p].lost + ' units, half as many as anyone']);
     var peak = 0;
     T.army[p].forEach(function (v) { if (v > peak) peak = v; });
@@ -3434,8 +4042,7 @@
     if (live && p === 1 && won && L && +L.ai === 3 && !missionInfo()) out.push(['giantkiller', 'Beat the Hard AI']);
     // A unit of yours with 9 or more kills, counted over the whole
     // match (as the highlights' top fighter).
-    var K = { n: new Map(), log: [] }, best = 0;
-    creditKills(rep.frames, 0, rep.frames.length - 1, K);
+    var K = allKills(), best = 0;
     K.log.forEach(function (l) { if (l.owner === p && l.n >= 9 && l.n > best) best = l.n; });
     if (best) out.push(['veteran', 'A fighter with ' + best + ' kills']);
     return out;
@@ -3486,7 +4093,7 @@
     var list;
     try { list = earnMedals(p); } catch (e) { list = []; }
     if (!list.length) return '';
-    return '<div class="ec-medals" role="list" aria-label="Medals">' + (live ? '' : '<span class="ec-medals-who">Player ' + p + '</span>') + list.map(function (m, i) {
+    return '<div class="ec-medals" role="list" aria-label="Medals">' + (live ? '' : '<span class="ec-medals-who">' + esc(pName(p)) + '</span>') + list.map(function (m, i) {
       var M = MEDALS[m[0]];
       return '<div class="ec-medal" role="listitem" style="animation-delay:' + (0.4 + i * 0.18).toFixed(2) + 's" title="' + esc(m[1]) + '">' +
         '<img alt="" src="' + medalIcon(m[0]) + '"><b>' + M.name + '</b><small>' + esc(m[1]) + '</small></div>';
@@ -3594,6 +4201,7 @@
     { key: 'bldg', label: 'Buildings', tip: 'Buildings standing' }
   ];
   function timelineData(cols) {
+    if (rep.ledger) return ledgerTimeline(cols);
     var n = rep.frames.length, step = Math.max(1, Math.ceil(n / 240)), out = { t: [] }, run = {};
     TL_MEASURES.forEach(function (m) { out[m.key] = {}; cols.forEach(function (p) { out[m.key][p] = []; }); });
     cols.forEach(function (p) { run[p] = 0; });
@@ -3623,9 +4231,26 @@
     }
     return out;
   }
+  // The same from the live ledger's samples: at most 240, the last one
+  // at the final frame (so Gathered ends at the table's number).
+  function ledgerTimeline(cols) {
+    ledgerFeed();
+    var tl = rep.ledger.tl, n = tl.t.length, step = Math.max(1, Math.ceil(n / 240)), out = { t: [] };
+    TL_MEASURES.forEach(function (m) { out[m.key] = {}; cols.forEach(function (p) { out[m.key][p] = []; }); });
+    for (var i = 0; i < n; i++) {
+      if (i % step && i !== n - 1) continue;
+      out.t.push(tl.t[i]);
+      cols.forEach(function (p) {
+        var c = tl.c[i][p] || { army: 0, workers: 0, bldg: 0 };
+        out.army[p].push(c.army); out.workers[p].push(c.workers);
+        out.bldg[p].push(c.bldg); out.gathered[p].push(tl.g[i][p] || 0);
+      });
+    }
+    return out;
+  }
   function buildTimeline(box, cols) {
     var D = timelineData(cols), cur = 'army', hover = -1;
-    var who = function (p) { return live && p === 1 ? 'You' : 'Player ' + p; };
+    var who = function (p) { return live && p === 1 ? 'You' : pName(p); };
     box.innerHTML = '<div class="tl-seg" role="radiogroup" aria-label="Measure">' + TL_MEASURES.map(function (m) {
       return '<button class="seg" role="radio" data-k="' + m.key + '" title="' + m.tip + '">' + m.label + '</button>';
     }).join('') + '</div><div class="tl-plot"><canvas></canvas><div class="tl-tip" hidden></div></div>' +
@@ -3737,32 +4362,16 @@
     stormWas = on;
   }
   function highlights() {
-    var fr = rep.frames, tps = rep.meta.tps || 20, S = sub();
+    var fr = rep.frames, tps = rep.meta.tps || 20, L = rep.ledger;
     var me = live ? 1 : (rep.end && rep.end.winner > 0 ? rep.end.winner : 1);
     var deaths = [], out = [];
-    for (var i = 1; i < fr.length; i++) {
-      var a = fr[i - 1], b = fr[i];
-      a.ents.forEach(function (e) {
-        if (b.ents.has(e.id) || !e.owner) return;
-        var c = rep.kinds[e.kind].cat;
-        if (c === 'u' || c === 'b') deaths.push({ t: a.tick, x: e.x / S, y: e.y / S, owner: e.owner, b: c === 'b', kind: e.kind });
-      });
-    }
+    if (L) { ledgerFeed(); deaths = L.deaths; }
+    else for (var i = 1; i < fr.length; i++) deathsStep(deaths, fr[i - 1], fr[i]);
     var endT = rep.end ? rep.end.tick : fr[fr.length - 1].tick;
     var clampT = function (t) { return Math.max(fr[0].tick, Math.min(endT, Math.round(t))); };
-    // The army (or the base) of one side in one frame: count and middle.
-    var sideAt = function (f, p, wantB) {
-      var n = 0, sx = 0, sy = 0;
-      f.ents.forEach(function (e) {
-        var k = rep.kinds[e.kind];
-        if (e.owner !== p || (wantB ? k.cat !== 'b' : (k.cat !== 'u' || k.carry > 0))) return;
-        n++; sx += e.x / S; sy += e.y / S;
-      });
-      return { n: n, x: n ? sx / n : rep.w / 2, y: n ? sy / n : rep.h / 2 };
-    };
     // First light: the home base, a few seconds in.
     var f0 = fr[R.frameAt(rep, fr[0].tick + 5 * tps)], home = sideAt(f0, me, true);
-    if (home.n) out.push({ t: f0.tick, x: home.x, y: home.y, label: 'First light', note: live ? 'your camp' : 'Player ' + me + "'s camp" });
+    if (home.n) out.push({ t: f0.tick, x: home.x, y: home.y, label: 'First light', note: isEscort() ? 'the caravan sets out' : live ? 'your camp' : pName(me) + "'s camp" });
     // The biggest battle: most falls within 30 s and 12 tiles.
     var W = 30 * tps, best = null;
     deaths.forEach(function (d, k) {
@@ -3782,20 +4391,21 @@
     // First blood (unless it opened the biggest battle).
     var fb = deaths.filter(function (d) { return !d.b; })[0];
     if (fb && !(battle && fb.t >= battle.t0 - 10 * tps && fb.t <= battle.t1))
-      out.push({ t: clampT(fb.t - 2 * tps), x: fb.x, y: fb.y, label: 'First blood', note: (live && fb.owner === 1 ? 'your ' : 'P' + fb.owner + ' ') + kindName(fb.kind) });
+      out.push({ t: clampT(fb.t - 2 * tps), x: fb.x, y: fb.y, label: 'First blood', note: (live && fb.owner === 1 ? 'your ' : pShort(fb.owner) + ' ') + kindName(fb.kind) });
     // A dust storm (live play logs them as they come).
     if (stormLog.length) {
       var st = clampT(stormLog[0] + 8 * tps), base = sideAt(fr[R.frameAt(rep, st)], me, true);
-      out.push({ t: st, x: base.x, y: base.y, label: 'Dust storm', note: 'over ' + (live ? 'your camp' : 'the camp'), storm: true });
+      out.push({ t: st, x: base.x, y: base.y, label: 'Dust storm', note: 'over ' + (isEscort() ? 'the caravan' : live ? 'your camp' : 'the camp'), storm: true });
     }
     // The army at its largest (sampled about every 5 s).
     var gap = fr[1] ? Math.max(1, fr[1].tick - fr[0].tick) : 1;
-    var step = Math.max(1, Math.round(5 * tps / gap)), peak = null;
-    for (var q = 0; q < fr.length; q += step) {
+    var step = Math.max(1, Math.round(5 * tps / gap)), peak = L ? L.peak : null;
+    for (var q = 0; !L && q < fr.length; q += step) {
       var s = sideAt(fr[q], me, false);
       if (!peak || s.n > peak.n) peak = { n: s.n, t: fr[q].tick, x: s.x, y: s.y };
     }
-    if (peak && peak.n >= 5 && !(battle && Math.abs(peak.t - battle.t) < 20 * tps))
+    // An escort starts at its largest (0:00): not a moment.
+    if (peak && peak.n >= 5 && !isEscort() && !(battle && Math.abs(peak.t - battle.t) < 20 * tps))
       out.push({ t: peak.t, x: peak.x, y: peak.y, label: live ? 'Your army at its largest' : 'Largest army', note: peak.n + ' strong' });
     // The last stand: the last building to fall near the end.
     var lb = null;
@@ -3804,13 +4414,12 @@
       out.push({ t: clampT(lb.t - 2 * tps), x: lb.x, y: lb.y, label: live && lb.owner === 1 ? 'The last stand' : rep.end && lb.owner !== rep.end.winner ? 'The final blow' : 'Last building down', note: kindName(lb.kind) + ' falls' });
     // The top fighter: the unit with the most kills (4 or more), at
     // its last one.
-    var K = { n: new Map(), log: [] };
-    creditKills(fr, 0, fr.length - 1, K);
+    var K = allKills();
     var top = null;
     K.log.forEach(function (l) { if (!top || l.n > top.n) top = l; });
     if (top && top.n >= 4)
       out.push({ t: clampT(top.t - tps), x: top.x, y: top.y, label: 'Top fighter',
-                 note: (live && top.owner === 1 ? 'your ' : 'P' + top.owner + ' ') + kindName(top.kind) + ', ' + top.n + ' kills' });
+                 note: (live && top.owner === 1 ? 'your ' : pShort(top.owner) + ' ') + kindName(top.kind) + ', ' + top.n + ' kills' });
     out.sort(function (a, b) { return a.t - b.t; });
     if (!battle && out.length) out[out.length - 1].keeper = true;
     // At most six frames: drop the plainest ones first.
@@ -3830,7 +4439,7 @@
   var snap = null;
   function renderMoment(m, w, h, tiles) {
     var keep = { head: headTick, cx: cam.cx, cy: cam.cy, zoom: cam.zoom, photo: photo, mini: miniWait, dt: drawDt,
-                 st: window.RTS_STORM_TEST, lvl: storm.lvl, wind: storm.wind, sel: selected, inn: mouse.in, pl: placing };
+                 st: window.RTS_STORM_TEST, kn: kills.n, lvl: storm.lvl, wind: storm.wind, sel: selected, inn: mouse.in, pl: placing };
     var out = document.createElement('canvas');
     out.width = w; out.height = h;
     snap = m;
@@ -3846,10 +4455,17 @@
       miniWait = 1e9; drawDt = 0; selected = []; mouse.in = false; placing = -1;
       window.RTS_STORM_TEST = m.storm ? 'on' : 'off';
       storm.lvl = storm.wind = m.storm ? 1 : 0;
+      ruinsAt(m.t);
+      // Chevrons as they were then, too.
+      var ft = rep.frames[R.frameAt(rep, m.t)].tick, n = new Map();
+      kills.log.forEach(function (l) { if (l.t < ft) n.set(l.id, l.n); });
+      kills.n = n;
       draw();
       out.getContext('2d').drawImage(canvas, (canvas.width - sw) / 2, (canvas.height - sh) / 2, sw, sh, 0, 0, w, h);
     } finally {
       snap = null;
+      kills.n = keep.kn;
+      ruinsAt(null);
       headTick = keep.head; cam.cx = keep.cx; cam.cy = keep.cy; cam.zoom = keep.zoom; photo = keep.photo;
       miniWait = keep.mini; drawDt = keep.dt; selected = keep.sel; mouse.in = keep.inn; placing = keep.pl;
       storm.lvl = keep.lvl; storm.wind = keep.wind;
@@ -3964,17 +4580,25 @@
     card.setAttribute('aria-label', r.title);
     var rows = [['Resources gathered', 'gathered'], ['Units trained', 'trained'], ['Buildings raised', 'built'],
                 ['Units lost', 'lost', 1], ['Buildings lost', 'bLost', 1]];  // 1: more is not better
+    // An escort (mission 4) gathers, trains and builds nothing: say what
+    // it did instead. The bearers who came through, raiders felled, and
+    // the escort lost.
+    var escort = isEscort() && cols.length === 1 ? escortStats(cols[0]) : null;
+    if (escort) {
+      rows = [['Bearers through', 'through'], ['Raiders felled', 'felled'], ['Escort lost', 'lost', 1]];
+    }
     var head = '<tr><th></th>';
     cols.forEach(function (p) {
       head += '<th><span class="sw" style="background:' + COLORS.p[p] + '"></span>' +
-        (live && p === 1 ? 'You' : 'Player ' + p) + '</th>';
+        (live && p === 1 ? 'You' : esc(pName(p))) + '</th>';
     });
     var body = rows.map(function (row) {
       var best = 0;
-      cols.forEach(function (p2) { best = Math.max(best, S[p2][row[1]]); });
+      var V = function (q) { return (escort || S[q])[row[1]]; };
+      cols.forEach(function (p2) { best = Math.max(best, V(p2)); });
       var tr = '<tr><td>' + row[0] + '</td>';
       cols.forEach(function (p3) {
-        tr += '<td' + (cols.length > 1 && S[p3][row[1]] === best && best > 0 && !row[2] ? ' class="top"' : '') + '>' + S[p3][row[1]] + '</td>';
+        tr += '<td' + (cols.length > 1 && V(p3) === best && best > 0 && !row[2] ? ' class="top"' : '') + '>' + V(p3) + '</td>';
       });
       return tr + '</tr>';
     }).join('');
@@ -3995,6 +4619,9 @@
         '<button id="ec-again"' + (won && mi.next && canStart ? '' : ' class="primary"') + '>' +
         (won ? (mi.tut ? 'Replay lesson' : 'Replay mission') : 'Try again') + '</button>' +
         '<button id="ec-title">Back to title</button>';
+      // The last mission won, and with it the whole campaign.
+      if (won && !mi.tut && !mi.next && campaignDone())
+        btns = '<button id="ec-story" class="primary">The end of the story</button>' + btns.replace(' class="primary"', '');
     } else {
       btns = (live ? '<button id="ec-again" class="primary">Play again</button>' : '') +
         (live && canStart ? '<button id="ec-random">New random map</button>' : '');
@@ -4020,8 +4647,9 @@
       function () { post('new', function () { location.reload(); }); };
     if ($('ec-next')) $('ec-next').onclick = function () { L.startMatch({ kind: 'tutorial', mission: mi.next }); };
     if ($('ec-title')) $('ec-title').onclick = function () { card.remove(); showTitle(); };
+    if ($('ec-story')) $('ec-story').onclick = showCampaignEnd;
     if ($('ec-random')) $('ec-random').onclick = function () { L.startMatch({ kind: 'random', style: 'any', sym: 'any' }); };
-    var fb = $('ec-next') || $('ec-again') || $('ec-close');
+    var fb = $('ec-story') || $('ec-next') || $('ec-again') || $('ec-close');
     if (fb) fb.focus();
   }
   // Scores or Timeline on the end card (the timeline is built the
@@ -4127,6 +4755,7 @@
         Sfx.ambience({ wind: stormNow === 0.25 ? 1 : 0.3, storm: stormNow === 1 ? 1 : 0,
                        night: opts.day && lastTint && !paused ? lastTint.night : 0 });
       }
+      storyCues();
       updateGroupsLabel();
       updateIdle();
       updateTip();
@@ -4194,6 +4823,49 @@
       shaking = true;
     } else if (shaking) { canvas.style.transform = ''; shaking = false; }
   }
+  // Story cues (pass 16): sounds for what the story does, not what
+  // fx saw. The caravan halting and pressing on (live and replays),
+  // first light (the day cycle passing dawn, or a night map's dawn
+  // ramp), and in live play the raiders' horn, a new story line and an
+  // objective done or failed (RTS_LOCAL.storyLog and .objectives). A
+  // jump in a replay, a pause or fast play resyncs without a sound.
+  // RtsViewer.cues() lists what was cued (tests; Sfx may be off).
+  var cue = { tick: -1, halted: null, ph: -1, log: -1, objs: null, heard: [] };
+  function cuePlay(name, gain) {
+    cue.heard.push(name);
+    if (cue.heard.length > 40) cue.heard.shift();
+    Sfx.play(name, gain === undefined ? 0.9 : gain);
+  }
+  function storyCues() {
+    if (!rep || !rep.frames.length) return;
+    var t = Math.floor(headTick), tps = rep.meta.tps || 20, L = window.RTS_LOCAL;
+    var go = cue.tick >= 0 && t >= cue.tick && (live ? !livePaused : playing && speed <= 8 && t - cue.tick < 3 * tps) &&
+      !(rep.end && t > rep.end.tick + tps);
+    cue.tick = t;
+    var c = convoyNow(), h = !!(c && c.halted);
+    if (go && cue.halted !== null && h !== cue.halted) cuePlay(h ? 'halt' : 'pressOn');
+    cue.halted = h;
+    var ph = (lightTick(t) % 9600) / 9600;
+    if (go && opts.day && cue.ph >= 0 && cue.ph < 0.93 && ph >= 0.93 && ph - cue.ph < 0.1) cuePlay('dawn', 0.8);
+    cue.ph = ph;
+    if (!live || !L) return;
+    var log = Array.isArray(L.storyLog) ? L.storyLog : [];
+    if (cue.log >= 0 && log.length > cue.log) {
+      var fresh = log.slice(cue.log).join(' ');
+      // "A horn from the ledge!", "sounding the war horns"; not the
+      // runner's "they will sound the horn", nor "No horn sounds".
+      if (/\bA horn\b|\bwar horns?\b/.test(fresh)) cuePlay('hornCall', 1);
+      else cuePlay('storyMsg', 0.7);
+    }
+    cue.log = log.length;
+    var objs = Array.isArray(L.objectives) ? L.objectives : [], now = {};
+    objs.forEach(function (o) {
+      now[o.id] = o.state;
+      if (cue.objs && cue.objs[o.id] === 0 && o.state === 1) cuePlay('objDone');
+      if (cue.objs && cue.objs[o.id] === 0 && o.state === 2) cuePlay('objFail');
+    });
+    cue.objs = now;
+  }
   function playFxSounds() {
     var ev = fx.events;
     if (!ev.length) return;
@@ -4228,7 +4900,7 @@
     try { localStorage.setItem('rts.helpOpen', helpBox.open ? '1' : '0'); } catch (e) { /* no storage */ }
   });
   $('help').innerHTML = window.RTS_LIVE
-    ? '<b>Goal:</b> destroy every enemy unit and building.<br>Hover over anything on the map for its name.<br><b>Play:</b> left-click or drag to select your units; right-click ground to move, a resource to gather, an enemy to attack, your unfinished building to help build. Shift queues. S stops. "." or the Idle button picks the next idle worker. Click again on a crowd for the next unit in it. Wheel or +/- zooms; arrow keys, the middle mouse button, the screen edges or the minimap move around; H goes home. Q W E R T: the Train or Build buttons (the letter is on each button). Ctrl+1-9 (or Alt+1-9) stores the selection as a group, Shift+number adds to it, the number selects it, twice looks at it. With a building selected, right-click sets its rally point. With a worker selected, pick a building on the right and click to place it. Select a building to train units. <b>View:</b> V tilts the board, [ and ] turn it; Alt+drag (or Shift+middle-drag) swings the camera around freely, Alt+wheel turns. P is photo mode.'
+    ? '<b>Goal:</b> destroy every enemy unit and building.<br>Hover over anything on the map for its name.<br><b>Play:</b> left-click or drag to select your units; right-click ground to move, a resource to gather, an enemy to attack, your unfinished building to help build. Shift queues. S stops. "." or the Idle button picks the next idle worker; "," selects your whole army. Double-click a unit for all of its kind on screen. Click again on a crowd for the next unit in it. Wheel or +/- zooms; arrow keys, the middle mouse button, the screen edges or the minimap move around; H goes home. Q W E R T: the Train or Build buttons (the letter is on each button). Ctrl+1-9 (or Alt+1-9) stores the selection as a group, Shift+number adds to it, the number selects it, twice looks at it. With a building selected, right-click sets its rally point. With a worker selected, pick a building on the right and click to place it. Select a building to train units. <b>View:</b> V tilts the board, [ and ] turn it; Alt+drag (or Shift+middle-drag) swings the camera around freely, Alt+wheel turns. P is photo mode.'
     : 'Hover over anything on the map for its name.<br><b>Keys:</b> space plays or pauses. Click to select; shift-click adds. Fog shows what one player could see. Wheel or +/- zooms; arrow keys, the middle mouse button or the minimap move around. <b>View:</b> V tilts the board, [ and ] turn it; Alt+drag (or Shift+middle-drag) swings the camera around freely, Alt+wheel turns. P is photo mode.';
 
   // ---------------------------------------------------------- view tools
@@ -4355,12 +5027,12 @@
     if (!rep) return;
     if (photo) { leavePhoto(); return; }
     var film = 0;
-    try { film = Math.max(0, Math.min(FILMS.length - 1, +localStorage.getItem('rts.film') || 0)); } catch (e) { /* */ }
+    try { film = Math.max(0, Math.min(FILMS.length - 1, Math.floor(+localStorage.getItem('rts.film')) || 0)); } catch (e) { /* */ }
     photo = { wasPaused: live ? livePaused : !playing, grid: false, border: false, phase: phaseTest, film: film, mini: false };
     if (live && !livePaused) { post('pause'); setLivePaused(true); }
     if (!live && playing) togglePlay();
     document.body.classList.add('photo');
-    var dayNow = Fx.dayTint(Math.floor(headTick)).phase;
+    var dayNow = Fx.dayTint(lightTick(Math.floor(headTick))).phase;
     var bar = el('div', { id: 'photo-bar' },
       '<b>Photo mode</b>' +
       '<label title="Time of day">Light <input type="range" id="photo-light" min="0" max="1000" value="' + Math.round(dayNow * 1000) + '"></label>' +
@@ -4801,9 +5473,9 @@
           '<option value="3">3-way free-for-all</option><option value="4">4-way free-for-all</option></select>' : '') +
         '</div>' : '') +
       (daily ? '<button id="title-daily" class="big daily">Today\'s map' +
-        (placeName(daily.spec) ? ': ' + esc(placeName(daily.spec).name) : '') +
+        (placeName(daily.spec) ? ':<span class="td-place">' + esc(placeName(daily.spec).name) + '</span>' : '') +
         '<small>A new basin each day, the same for everyone' +
-        (daily.date ? ' &middot; ' + esc(String(daily.date)) : '') + '</small></button>' : '') +
+        (daily.date ? ' <span class="nowrap">&middot; ' + esc(String(daily.date)) + '</span>' : '') + '</small></button>' : '') +
       (tuts.length ? '<div class="row"><button id="title-tutorial" class="big">Tutorial<small id="title-tut-blurb"></small></button>' +
         '<select id="title-mission" title="Lesson">' + tuts.map(function (m, i) {
           return '<option value="' + i + '">' + (m.done ? '✓ ' : '') + esc(m.title || m.id) + '</option>';
@@ -4812,6 +5484,9 @@
         '<select id="title-cmission" title="Mission">' + camp.map(function (m, i) {
           return '<option value="' + i + '">' + (m.done ? '✓ ' : '') + esc(m.title || m.id) + '</option>';
         }).join('') + '</select></div>' : '') +
+      (camp.length && campaignDone() ?
+        '<button id="title-camp-done" class="camp-plaque" title="The end of the story, again">' +
+        '<img alt="" src="' + medalIcon('campaign') + '"><span>Campaign complete<small>The Long Well runs again</small></span></button>' : '') +
       (hasAi ? '<div class="row ai-pick" role="radiogroup" aria-label="Opponent"><span>Opponent</span>' +
         [[1, 'Easy'], [2, 'Normal'], [3, 'Hard']].map(function (a) {
           return '<button class="seg" role="radio" data-ai="' + a[0] + '">' + a[1] + '</button>';
@@ -4907,11 +5582,17 @@
     }
     $('title-sound').onclick = toggleSound;
     $('title-journal').onclick = showJournal;
+    if ($('title-camp-done')) {
+      $('title-camp-done').onclick = showCampaignEnd;
+      var seen = '1';
+      try { seen = localStorage.getItem('rts.campSeen'); } catch (e) { /* */ }
+      if (seen !== '1') setTimeout(function () { if (titleOpen) showCampaignEnd(); }, 700);
+    }
     $('title-help').onclick = function () { $('title-howto').hidden = !$('title-howto').hidden; };
     firstRunHint(tuts);
     titleTips();
     if (daily) todayPreview(daily);
-    var bg = $('title-bg'), g = bg.getContext('2d');
+    var bg = $('title-bg'), g = bg.getContext('2d'), wellOn = { well: camp.length > 0 && campaignDone() };
     (function frame(now) {
       if (!titleOpen) return;
       var r = bg.getBoundingClientRect(), d = window.devicePixelRatio || 1;
@@ -4919,7 +5600,7 @@
         bg.width = Math.round(r.width * d);
         bg.height = Math.round(r.height * d);
       }
-      Art.drawTitleScene(g, bg.width, bg.height, now / 1000);
+      Art.drawTitleScene(g, bg.width, bg.height, now / 1000, wellOn);
       requestAnimationFrame(frame);
     })(performance.now());
     $('title-skirmish').focus();
@@ -5098,9 +5779,12 @@
       '<button id="intro-title">Back to title</button></div></div>';
     $('stage').appendChild(card);
     var objs = function () {
-      // The opening story lines too: they would scroll past behind the card.
-      var sl = Array.isArray(L.storyLog) ? L.storyLog.slice(0, 3) : [];
+      // The opening story lines too: they would scroll past behind the
+      // card. All of them (missions 4 and 5 add a line per mission won
+      // before); with many, the picture above gets shorter to fit.
+      var sl = Array.isArray(L.storyLog) ? L.storyLog.slice(0, 10) : [];
       $('intro-brief').innerHTML = sl.map(function (t) { return '<p>' + esc(t) + '</p>'; }).join('');
+      card.classList.toggle('many', sl.length > 3);
       var o = Array.isArray(L.objectives) ? L.objectives : [];
       $('intro-objs').innerHTML = o.length ? '<h3>Objectives</h3><ul>' + o.map(function (x) {
         return '<li>' + esc(x.text) + '</li>';
@@ -5130,8 +5814,58 @@
         bg.width = Math.max(1, Math.round(r.width * d));
         bg.height = Math.max(1, Math.round(r.height * d));
       }
-      Art.drawTitleScene(g, bg.width, bg.height, now / 1000 + (tut ? 0 : 40));
+      Art.drawTitleScene(g, bg.width, bg.height, now / 1000 + (tut ? 0 : 40), nightOf() ? { night: true } : undefined);
       requestAnimationFrame(frame);
+    })(performance.now());
+  }
+  // ---------------------------------------------------- campaign done
+  // Every campaign mission won: the title gets a plaque, and the end of
+  // the story is shown once (the plaque, or the last mission's end
+  // card, brings it back): the first rain at the Long Well, drawn by
+  // Art.drawRainScene, and the missions won. From rts.done (Dale's
+  // RTS_LOCAL.tutorials()); seen once = localStorage rts.campSeen.
+  function campaignList() {
+    var L = window.RTS_LOCAL, all = [];
+    try { all = L && typeof L.tutorials === 'function' ? (L.tutorials() || []) : []; } catch (e) { all = []; }
+    return all.filter(function (m) { return /^campaign/.test(m.id); });
+  }
+  function campaignDone() {
+    var L = window.RTS_LOCAL;
+    if (L && typeof L.campaignDone === 'function') { try { return !!L.campaignDone(); } catch (e) { return false; } }
+    var c = campaignList();
+    return c.length > 0 && c.every(function (m) { return m.done; });
+  }
+  function showCampaignEnd() {
+    if ($('camp-end')) return;
+    var camp = campaignList(), open = true;
+    try { localStorage.setItem('rts.campSeen', '1'); } catch (e) { /* */ }
+    var p = el('div', { id: 'camp-end', role: 'dialog', 'aria-label': 'Campaign complete' },
+      '<div class="ce-inner"><canvas id="ce-bg"></canvas>' +
+      '<p class="ce-kicker">Campaign complete</p><h2>The Long Well runs again</h2>' +
+      '<p class="ce-story">The first rain came a month later. The Green Hollow keeps its springs, the Salt Road is open, ' +
+      'the Three Springs run clear, and Lantern Rock lights its lamps for every caravan. Nobody in the basin goes thirsty this year.</p>' +
+      '<ol class="ce-list">' + camp.map(function (m) {
+        return '<li><span class="ce-tick">&#10003;</span>' + esc(String(m.title || m.id).replace(/^[^:]*:\s*/, '')) + '</li>';
+      }).join('') + '</ol>' +
+      '<p class="ce-thanks">Thank you for playing. The basin is still out there: try a random map, or today\'s.</p>' +
+      '<div class="ce-btns"><button id="ce-close" class="primary">Close</button></div></div>');
+    ($('title') || $('stage')).appendChild(p);
+    var close = function () { open = false; p.remove(); };
+    $('ce-close').onclick = close;
+    p.onclick = function (ev) { if (ev.target === p) close(); };
+    p.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') { ev.stopPropagation(); close(); } });
+    $('ce-close').focus();
+    Sfx.play('ui');
+    var bg = $('ce-bg'), g = bg.getContext('2d'), t0 = performance.now();
+    (function frame(now) {
+      if (!open) return;
+      var r = bg.getBoundingClientRect(), d = window.devicePixelRatio || 1;
+      if (bg.width !== Math.round(r.width * d) || bg.height !== Math.round(r.height * d)) {
+        bg.width = Math.max(1, Math.round(r.width * d));
+        bg.height = Math.max(1, Math.round(r.height * d));
+      }
+      Art.drawRainScene(g, bg.width, bg.height, (now - t0) / 1000 + 3);
+      if (!reduceMotion) requestAnimationFrame(frame);
     })(performance.now());
   }
   // Close the title. go: start the clock (the match was held paused).
@@ -5201,6 +5935,16 @@
     // under-attack check on the latest frame against a copy of it with
     // player 1's entity `id` given `hp` (throttle included); reset it.
     popFullHint: function () { return popFullHint(rep.frames[rep.frames.length - 1]); },
+    // Live history (pass 14): { full, mid, midGap, oldGap, every } in
+    // seconds/frames changes the thinning; returns frames kept, the
+    // ledger's place and samples.
+    history: function (o) {
+      if (o) Object.keys(o).forEach(function (k) { if (k in HIST) HIST[k] = +o[k]; });
+      var L = rep && rep.ledger;
+      return { frames: rep ? rep.frames.length : 0, first: rep && rep.frames[0].tick,
+               last: rep && rep.frames[rep.frames.length - 1].tick,
+               ledger: L ? { upto: L.upto, samples: L.tl.t.length, gap: L.gap, deaths: L.deaths.length, kills: L.kills.log.length } : null };
+    },
     attackCheck: function (id, hp, dt) {
       var fr = rep.frames[rep.frames.length - 1], ents = new Map();
       fr.ents.forEach(function (e, k) { ents.set(k, e); });
@@ -5250,6 +5994,8 @@
       if (o.sheet) showSheet();
       return rollLoad().length;
     },
+    cues: function () { return cue.heard.slice(); },
+    bark: function () { return bark ? { id: bark.id, text: bark.text } : null; },
     // Medals for side p (test hook); { all: true } shows every medal on
     // an open end card (screenshots).
     medals: function (p, o) {

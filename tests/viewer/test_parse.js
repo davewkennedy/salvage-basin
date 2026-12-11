@@ -184,6 +184,32 @@ test('unknown command types are warned about, not dropped silently', () => {
   if (!/line \d+: unknown command type 9/.test(r.warnings[0])) throw new Error(r.warnings[0]);
 });
 
+test('night and convoy T lines (mission 4)', () => {
+  eq(R.parse(tiny()).night, null);
+  eq(R.parse(tiny()).convoy.length, 0);
+  const add = (lines) => tiny().replace('\nF 0\n', '\nF 0\n' + lines.join('\n') + '\n');
+  const r = R.parse(add(['T 0 night dawn=14400', 'T 0 convoy ids 12,13,14',
+    'T 800 convoy halted since=800 press=2300 raiders near the Dry Wash',
+    'T 900 convoy ids 12,14', 'T 950 convoy moving', 'T 960 storm on 30']));
+  eq(r.night.dawnTick, 14400);
+  eq(r.convoy.length, 4);
+  eq(r.convoy[0].ids.join(','), '12,13,14');
+  eq(r.convoy[1].halted, true);
+  eq(r.convoy[1].since, 800);
+  eq(r.convoy[1].pressOnAt, 2300);
+  eq(r.convoy[1].reason, 'raiders near the Dry Wash');
+  eq(r.convoy[2].ids.join(','), '12,14');
+  eq(r.convoy[3].halted, false);
+  eq(R.parse(add(['T 0 night dawn=0'])).night.dawnTick, 0);
+});
+
+test('pname lines name the sides', () => {
+  eq(Object.keys(R.parse(tiny()).pnames).length, 0);
+  const r = R.parse(tiny().replace('\nF 0\n', '\npname 2 Ash Wind\npname 3 Rust Gate\nF 0\n'));
+  eq(r.pnames[2], 'Ash Wind');
+  eq(r.pnames[3], 'Rust Gate');
+});
+
 // Optional: a real replay from rts_headless.
 const [realPath, wantEnts, wantHash] = process.argv.slice(2);
 if (realPath) {
