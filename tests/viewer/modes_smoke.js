@@ -95,6 +95,22 @@ async function go(url) {
       await sleep(800);
       st = await waitState((s) => s.spec === '');
       check(st && st.map === 'skirmish_01.txt' && st.w === 64, 'Skirmish: the hand-made map again (' + (st && st.map) + ')');
+
+      // Title-screen hooks: tutorials() and startMatch().
+      const tl = await evalJs('RTS_LOCAL.tutorials()');
+      check(Array.isArray(tl) && tl.length >= 4 && tl.every((m) => m.id && m.title && m.blurb),
+        'RTS_LOCAL.tutorials() lists the missions (' + (tl && tl.length) + ')');
+      const bad = await evalJs(`RTS_LOCAL.startMatch({ kind: 'tutorial', mission: 'nope' })`);
+      check(bad === false, 'startMatch refuses an unknown mission');
+      await evalJs(`setTimeout(() => RTS_LOCAL.startMatch({ kind: 'tutorial', mission: 'tutorial_1' }), 0); 1`);
+      await sleep(800);
+      st = await waitState((s) => s.map === 'tutorial_1.txt');
+      check(st && st.map === 'tutorial_1.txt' && /Tutorial 1/.test(st.button),
+        'startMatch: tutorial 1 starts without asking (' + (st && st.map) + ', ' + (st && st.button) + ')');
+      await evalJs(`setTimeout(() => RTS_LOCAL.startMatch({ kind: 'random', style: 'basin', sym: 'rot', seed: 5 }), 0); 1`);
+      await sleep(800);
+      st = await waitState((s) => s.map === 'random:basin:5:rot');
+      check(st && st.map === 'random:basin:5:rot', 'startMatch: a random map (' + (st && st.map) + ')');
     }
   } catch (e) {
     check(false, e.message);

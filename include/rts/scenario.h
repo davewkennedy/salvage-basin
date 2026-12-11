@@ -10,7 +10,9 @@
 //   when time >= <seconds>
 //   when units <player> <what> <cmp> <n>      alive units
 //   when buildings <player> <what> <cmp> <n>  finished buildings
-//   when area <player> <what> <x0> <y0> <x1> <y1>   a unit in the tiles
+//   when area <player> <what> <x0> <y0> <x1> <y1> [<cmp> <n>]
+//                                    units (or building centres) in the
+//                                    tiles; default ">= 1"
 //   when stock <player> <res> <cmp> <n>       res: name or 0..3
 //   when fired <trigger id> [<seconds>]       fired (that long ago)
 //   when lost <player> <what> <cmp> <n>       units/buildings it lost

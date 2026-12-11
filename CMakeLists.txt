@@ -47,6 +47,7 @@ add_executable(rts_tests
   tests/test_perf.cpp
   tests/test_mapgen.cpp
   tests/test_scenario.cpp
+  tests/test_tutorial.cpp
 )
 target_link_libraries(rts_tests PRIVATE rts_sim)
 target_compile_definitions(rts_tests PRIVATE

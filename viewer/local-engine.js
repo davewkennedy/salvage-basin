@@ -51,7 +51,23 @@
     var sym = c.sym === 'any' ? (Math.floor(s / 3) % 2 ? 'mirror' : 'rot') : c.sym;
     return 'random:' + style + ':' + s + ':' + sym;
   }
-  var mapSpec = specFor(choice, seed);
+  // Missions (maps/<id>.txt, with scenario triggers). A mission started
+  // from startMatch stays for this tab (sessionStorage), so New match
+  // restarts it; a skirmish or random start clears it.
+  var MISSIONS = [
+    { id: 'tutorial_1', title: 'Tutorial 1: First steps', blurb: 'Select and move units, look around the map, scout.' },
+    { id: 'tutorial_2', title: 'Tutorial 2: Water and scrap', blurb: 'Gather resources and train workers.' },
+    { id: 'tutorial_3', title: 'Tutorial 3: Build a camp', blurb: 'Housing, a drop-off by distant scrap, a trainer.' },
+    { id: 'tutorial_4', title: 'Tutorial 4: Hold the line', blurb: 'Train soldiers, learn the counters, beat a raid and strike back.' }
+  ];
+  var MISSION_KEY = 'rts.mission';
+  function missionOf(id) {
+    for (var i = 0; i < MISSIONS.length; i++) if (MISSIONS[i].id === id) return MISSIONS[i];
+    return null;
+  }
+  var mission = null;
+  try { mission = missionOf(sessionStorage.getItem(MISSION_KEY)); } catch (e) { /* no storage */ }
+  var mapSpec = mission ? 'maps/' + mission.id + '.txt' : specFor(choice, seed);
   var urlMap = (/[?&]map=([^&#]*)/.exec(location.search) || [])[1];
   if (urlMap !== undefined) {
     urlMap = decodeURIComponent(urlMap);
@@ -61,9 +77,15 @@
       mapSpec = 'random:' + um[1] + ':' + seed + ':' + (um[3] || 'rot');
     } else if (urlMap === 'skirmish') {
       mapSpec = '';
+    } else if (missionOf(urlMap)) {
+      mission = missionOf(urlMap);
+      mapSpec = 'maps/' + mission.id + '.txt';
     }
+    if (mapSpec.indexOf('maps/') !== 0) mission = null;
   }
   function mapLabel(spec) {
+    var t = /^maps\/(\w+)\.txt$/.exec(spec || '');
+    if (t && missionOf(t[1])) return missionOf(t[1]).title;
     var m = /^random:(\w+):(\d+):(\w+)$/.exec(spec || '');
     if (!m) return 'Skirmish (hand-made map)';
     return 'Random ' + STYLE_NAME[m[1]] + ' #' + m[2] + (m[3] === 'mirror' ? ', mirrored' : '');
@@ -82,9 +104,23 @@
     seed: seed,
     map: mapSpec,    // the map being played ('' = the hand-made map)
     sent: [],        // lines sent to the engine (test hook; last 200)
+    mission: mission ? mission.id : '',  // the mission being played
     events: events,
     post: post,
-    replay: replay
+    replay: replay,
+    // For a title screen (viewer):
+    //   startMatch({ kind: 'skirmish' | 'random' | 'tutorial', style,
+    //                sym, seed, mission })
+    //     a new match, as the Map menu's Start does, without asking.
+    //     random: style 'any' | 'basin' | 'canyon' | 'lakes', sym 'any' |
+    //     'rot' | 'mirror', seed 0..4294967295 (missing: a random one).
+    //     tutorial: mission = an id from tutorials(). Returns false (and
+    //     does nothing) for a bad choice.
+    //   tutorials()  [{ id, title, blurb }] in play order
+    startMatch: startMatch,
+    tutorials: function () {
+      return MISSIONS.map(function (m) { return { id: m.id, title: m.title, blurb: m.blurb }; });
+    }
   };
   window.RTS_LOCAL = api;
 
@@ -263,7 +299,7 @@
         api.seed = seed;
         // A shared ?map= link was for one match: New match follows the
         // player's own choice again.
-        mapSpec = specFor(choice, seed);
+        mapSpec = mission ? 'maps/' + mission.id + '.txt' : specFor(choice, seed);
         api.map = mapSpec;
         dropUrlMap();
         try { sessionStorage.setItem(SEED_KEY, String(seed)); } catch (e) { /* no storage */ }
@@ -293,7 +329,7 @@
       var blob = new Blob([text], { type: 'application/octet-stream' });
       var a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
-      a.download = 'salvage-basin-' + (mapSpec ? mapSpec.replace(/:/g, '-') : 'seed-' + seed) + '.rtsr';
+      a.download = 'salvage-basin-' + (mapSpec ? mapSpec.replace(/^maps\//, '').replace(/[:.]/g, '-') : 'seed-' + seed) + '.rtsr';
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -337,6 +373,41 @@
     top.appendChild(mb);
   });
 
+  // A new match on a chosen map or mission (see api.startMatch). Reloads
+  // the page, as New match does, without asking.
+  function startMatch(c) {
+    c = c || {};
+    var kind = c.kind, s = c.seed;
+    if (s === undefined || s === null || s === '') s = Math.floor(Math.random() * 1000000);
+    s = Number(s);
+    if (!(Math.floor(s) === s && s >= 0 && s < 4294967296)) return false;
+    if (kind === 'tutorial') {
+      if (!missionOf(c.mission)) return false;
+    } else if (kind === 'random') {
+      var style = c.style || 'any', sym = c.sym || 'any';
+      if (style !== 'any' && STYLES.indexOf(style) < 0) return false;
+      if (sym !== 'any' && sym !== 'rot' && sym !== 'mirror') return false;
+      choice = { kind: 'random', style: style, sym: sym };
+    } else if (kind === 'skirmish') {
+      choice = { kind: 'skirmish', style: choice.style, sym: choice.sym };
+    } else {
+      return false;
+    }
+    try {
+      if (kind === 'tutorial') {
+        sessionStorage.setItem(MISSION_KEY, c.mission);
+      } else {
+        sessionStorage.removeItem(MISSION_KEY);
+        localStorage.setItem(MAP_KEY, JSON.stringify(choice));
+      }
+      sessionStorage.setItem(SEED_KEY, String(kind === 'random' ? s : seed + 1));
+    } catch (e) { /* no storage: the default map */ }
+    dropUrlMap();
+    newMatchReload = true;
+    location.reload();
+    return true;
+  }
+
   function dropUrlMap() {
     if (!/[?&]map=/.test(location.search)) return;
     try {
@@ -364,7 +435,7 @@
     p.innerHTML =
       '<div style="font-weight:bold;margin-bottom:8px">Choose a map</div>' +
       '<label style="display:block;margin:4px 0"><input type="radio" name="mm-kind" value="random"' +
-      (mapSpec || choice.kind === 'random' ? ' checked' : '') + '> Random map: a new one every match</label>' +
+      (!mission && (mapSpec || choice.kind === 'random') ? ' checked' : '') + '> Random map: a new one every match</label>' +
       '<div style="margin:2px 0 8px 22px">' +
       '<label>Style <select id="mm-style">' + opt('any', 'Any', choice.style) +
       opt('basin', 'Open basin', choice.style) + opt('canyon', 'Canyon', choice.style) +
@@ -378,6 +449,10 @@
       'the same map: share it with a friend.</div></div>' +
       '<label style="display:block;margin:4px 0"><input type="radio" name="mm-kind" value="skirmish"' +
       (!mapSpec && choice.kind !== 'random' ? ' checked' : '') + '> Skirmish: the hand-made map</label>' +
+      '<label style="display:block;margin:4px 0"><input type="radio" name="mm-kind" value="tutorial"' +
+      (mission ? ' checked' : '') + '> Tutorial <select id="mm-mission">' +
+      MISSIONS.map(function (m) { return opt(m.id, m.title, mission ? mission.id : ''); }).join('') +
+      '</select></label>' +
       '<div id="mm-link" style="font-size:12px;margin:8px 0;word-break:break-all;opacity:.85"></div>' +
       '<div style="text-align:right;margin-top:8px"><button id="mm-cancel">Cancel</button> ' +
       '<button id="mm-start" style="font-weight:bold">Start match</button></div>';
@@ -387,7 +462,7 @@
       var kind = (p.querySelector('input[name=mm-kind]:checked') || {}).value || 'skirmish';
       var s = parseInt(q('mm-seed').value, 10);
       return { kind: kind, style: q('mm-style').value, sym: q('mm-sym').value,
-        seed: s >= 0 && s < 4294967296 ? s : -1 };
+        seed: s >= 0 && s < 4294967296 ? s : -1, mission: q('mm-mission').value };
     };
     var showLink = function () {
       var c = read();
@@ -406,19 +481,17 @@
       p.querySelector('input[value=random]').checked = true;
       showLink();
     };
+    q('mm-mission').onchange = function () {
+      p.querySelector('input[value=tutorial]').checked = true;
+      showLink();
+    };
     q('mm-cancel').onclick = function () { p.remove(); };
     q('mm-start').onclick = function () {
       var c = read();
       if (c.kind === 'random' && c.seed < 0) { showLink(); return; }
+      if (c.kind !== 'random') c.seed = seed + 1;
       if (game && game.started && !game.ended && !confirm('Start a new match? This one ends.')) return;
-      choice = { kind: c.kind, style: c.style, sym: c.sym };
-      try {
-        localStorage.setItem(MAP_KEY, JSON.stringify(choice));
-        sessionStorage.setItem(SEED_KEY, String(c.kind === 'random' ? c.seed : seed + 1));
-      } catch (e) { /* no storage: the default map */ }
-      dropUrlMap();
-      newMatchReload = true;
-      location.reload();
+      startMatch(c);
     };
     showLink();
   }

@@ -136,9 +136,11 @@ bool parseScenarioLine(const std::vector<std::string>& w, const std::string& raw
         } else if (t == "area") {
             c.type = CondType::Area;
             int32_t a[5];
-            if (w.size() != 8 || !toInt(w[2], a[0]) || !toInt(w[4], a[1]) || !toInt(w[5], a[2]) ||
-                !toInt(w[6], a[3]) || !toInt(w[7], a[4]))
-                return bad("expected 'when area <player> <what> <x0> <y0> <x1> <y1>'");
+            c.n = 1;
+            if ((w.size() != 8 && w.size() != 10) || !toInt(w[2], a[0]) || !toInt(w[4], a[1]) ||
+                !toInt(w[5], a[2]) || !toInt(w[6], a[3]) || !toInt(w[7], a[4]) ||
+                (w.size() == 10 && (!toCmp(w[8], c.cmp) || !toInt(w[9], c.n))))
+                return bad("expected 'when area <player> <what> <x0> <y0> <x1> <y1> [<cmp> <n>]'");
             c.player = a[0];
             c.what = w[3];
             c.x0 = std::min(a[1], a[3]);
@@ -327,14 +329,17 @@ bool World::condHolds(const TrigCond& c) const {
             }
             return cmpHolds(n, c.cmp, c.n);
         }
-        case CondType::Area:
+        case CondType::Area: {
+            // Units by the tile they stand on, buildings by their centre
+            // tile (foundations count: "build it here").
+            int32_t n = 0;
             for (auto& e : ents_) {
                 if (!e.alive || e.owner != c.player || !whatMatches(c.whatKind, e)) continue;
-                if (!data_->kinds[e.kind].isUnit()) continue;
                 int x = tileOf(e.pos.x), y = tileOf(e.pos.y);
-                if (x >= c.x0 && x <= c.x1 && y >= c.y0 && y <= c.y1) return true;
+                if (x >= c.x0 && x <= c.x1 && y >= c.y0 && y <= c.y1) ++n;
             }
-            return false;
+            return cmpHolds(n, c.cmp, c.n);
+        }
         case CondType::Stock:
             return cmpHolds(players_[size_t(c.player)].stock[c.res], c.cmp, c.n);
         case CondType::Fired: {
