@@ -34,6 +34,10 @@ struct MapDef {
     std::vector<MapPlayer> players;
     std::vector<MapEntity> entities;
     ScenarioDef scenario;  // triggers (rts/scenario.h); empty on most maps
+    // "weather storms": dust storms come and go (World, SDD 13).
+    bool storms = false;
+    // "springs refill": water nodes (resource 0) slowly fill up again.
+    bool refill = false;
 
     static bool parse(const std::string& text, const std::string& file, MapDef& out,
                       std::string& err);

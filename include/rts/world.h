@@ -177,6 +177,30 @@ public:
     bool visible(int p, int x, int y) const;
     bool explored(int p, int x, int y) const;
     int winner() const { return winner_; }  // -1 none yet
+    // Dust storms (SDD 13): 0 calm, 1 warned (one is coming), 2 storm.
+    // stormChange() = the tick the phase changes next (0: none due).
+    int stormPhase() const { return stormPhase_; }
+    uint32_t stormChange() const { return stormNext_; }
+    bool hasWeather() const { return stormsOn_ || refill_ || stormPhase_ != 0; }
+    // Sight in tiles and speed in sub-units per tick, storm included.
+    int32_t sightOf(const KindDef& kd) const;
+    int32_t speedOf(const KindDef& kd) const;
+    static constexpr int32_t STORM_SPEED_PCT = 70;  // of normal speed
+    // Storm timing in ticks: the first warning 5-7 minutes in; a warning
+    // 25 s ahead; storms of 40-60 s; the next warning 4-6 minutes after
+    // a storm ends.
+    static constexpr uint32_t FIRST_STORM_MIN = 5 * 60 * TICKS_PER_SEC;
+    static constexpr uint32_t FIRST_STORM_SPREAD = 2 * 60 * TICKS_PER_SEC;
+    static constexpr uint32_t STORM_WARN = 25 * TICKS_PER_SEC;
+    static constexpr uint32_t STORM_LEN_MIN = 40 * TICKS_PER_SEC;
+    static constexpr uint32_t STORM_LEN_SPREAD = 20 * TICKS_PER_SEC;
+    static constexpr uint32_t STORM_GAP_MIN = 4 * 60 * TICKS_PER_SEC;
+    static constexpr uint32_t STORM_GAP_SPREAD = 2 * 60 * TICKS_PER_SEC;
+    // Springs refill: every REFILL_EVERY ticks a living water node gains
+    // 1/REFILL_PARTS of its full amount (600: 5 every 10 s, 30 a minute,
+    // a bit over half of what one worker draws).
+    static constexpr uint32_t REFILL_EVERY = 10 * TICKS_PER_SEC;
+    static constexpr int32_t REFILL_PARTS = 120;
     const WorldStats& stats() const { return stats_; }
     // Events from the last step() (see EventType).
     const std::vector<Event>& events() const { return events_; }
@@ -236,6 +260,8 @@ private:
     void doAction(const TrigAct& a);
     bool whatMatches(int what, const Entity& e) const;
     void hashScenario(Hasher& h) const;
+    void updateWeather();
+    void startStorm(uint32_t warnTicks, uint32_t lenTicks);
 
     bool inContact(const Entity& u, const Entity& t, int32_t extra) const;
     const Entity* nearestDropoff(const Entity& u, int res) const;
@@ -277,6 +303,12 @@ private:
     std::vector<Reveal> reveals_;
     std::vector<std::vector<int32_t>> lost_;  // [player][kind]
     std::vector<int> ai_;                     // [player] MapPlayer::ai
+
+    // Weather (hashed when on, so maps without it hash as before).
+    bool stormsOn_ = false, refill_ = false;
+    uint8_t stormPhase_ = 0;
+    uint32_t stormNext_ = 0, stormLen_ = 0;
+    Rng weatherRng_;
 };
 
 }  // namespace rts

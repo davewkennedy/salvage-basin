@@ -233,6 +233,12 @@ bool parseScenarioLine(const std::vector<std::string>& w, const std::string& raw
             a.x0 = v[0];
             a.y0 = v[1];
             a.text = restAfter(raw, 5);
+        } else if (t == "storm") {
+            a.type = ActType::Storm;
+            if (w.size() != 4 || !ints(2, 2) || v[0] < 0 || v[0] > 600 || v[1] < 1 || v[1] > 600)
+                return bad("expected 'do storm <warning seconds 0..600> <seconds 1..600>'");
+            a.x0 = secs(v[0]);
+            a.n = secs(v[1]);
         } else if (t == "win" || t == "lose") {
             a.type = t == "win" ? ActType::Win : ActType::Lose;
             if (w.size() != 3 || !toInt(w[2], v[0])) return bad("expected 'do " + t + " <player>'");
@@ -456,6 +462,9 @@ void World::doAction(const TrigAct& a) {
             story_.push_back(m);
             break;
         }
+        case ActType::Storm:
+            startStorm(uint32_t(a.x0), uint32_t(a.n));
+            break;
         case ActType::Win:
             if (winner_ < 0) winner_ = a.player;
             break;

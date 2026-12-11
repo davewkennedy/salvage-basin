@@ -85,6 +85,14 @@ bool World::create(std::shared_ptr<const GameData> data, const MapDef& map, uint
     for (size_t p = 1; p < w.players_.size(); ++p) w.ai_[p] = map.players[p - 1].ai;
     w.lost_.assign(w.players_.size(), std::vector<int32_t>(w.data_->kinds.size(), 0));
     w.scen_ = map.scenario;
+    w.stormsOn_ = map.storms;
+    w.refill_ = map.refill;
+    if (w.stormsOn_) {
+        // Its own stream: the weather does not move the sim's numbers.
+        w.weatherRng_.reseed(seed, 0x5354524dULL);
+        w.stormNext_ = FIRST_STORM_MIN + w.weatherRng_.below(FIRST_STORM_SPREAD);
+        w.stormLen_ = 0;
+    }
     if (!w.resolveScenario(err)) return false;
     w.updateFog();
     w.hash_ = w.computeHash();
@@ -513,6 +521,7 @@ void World::step() {
     updateBuildings();
     removeDead();
     if (scen_.present) runTriggers();
+    if (hasWeather()) updateWeather();
     updateFog();
     checkVictory();
     hash_ = computeHash();
@@ -840,7 +849,7 @@ void World::updateUnit(Entity& e) {
     case OrderType::Idle: {
         if (kd.attack <= 0 || kd.carry > 0 || kd.sight <= 0) break;
         if (tick_ % 8 != 0) break;  // same tick for all: ID phases broke mirroring
-        int64_t lim = int64_t(kd.sight) * TILE_SUB;
+        int64_t lim = int64_t(sightOf(kd)) * TILE_SUB;
         int64_t bd = lim * lim + 1;
         const Entity* best = nullptr;
         for (auto& t : ents_) {
@@ -1092,7 +1101,7 @@ void World::steerUnit(Entity& e) {
     if (e.useFlow) {
         Vec2 gc = tileCenterVec(e.flowGx, e.flowGy);
         if (e.hasSlot) {
-            if (dist2(e.pos, e.slot) <= int64_t(kd.speed) * kd.speed) {
+            if (dist2(e.pos, e.slot) <= int64_t(speedOf(kd)) * speedOf(kd)) {
                 e.pos = e.slot;
                 stopMoving(e);
                 e.arrived = true;
@@ -1157,7 +1166,8 @@ void World::steerUnit(Entity& e) {
 
     int64_t d2 = dist2(e.pos, target);
     int32_t len = isqrt32(d2);
-    if (len <= kd.speed) {
+    const int32_t spd = speedOf(kd);
+    if (len <= spd) {
         e.pos = target;
         if (!e.useFlow) {
             ++e.pathIdx;
@@ -1210,8 +1220,8 @@ void World::steerUnit(Entity& e) {
                 len = 256;
             }
         }
-        e.pos.x += int32_t(dx * kd.speed / len);
-        e.pos.y += int32_t(dy * kd.speed / len);
+        e.pos.x += int32_t(dx * spd / len);
+        e.pos.y += int32_t(dy * spd / len);
     }
 
     // Stuck detection: still within half a tile of where it was at the
@@ -1478,7 +1488,7 @@ void World::updateFog() {
     for (auto& e : ents_) {
         if (!e.alive || e.owner == 0) continue;
         const KindDef& kd = K(*data_, e);
-        int r = kd.sight + (kd.isUnit() ? 0 : kd.size / 2);
+        int r = sightOf(kd) + (kd.isUnit() ? 0 : kd.size / 2);
         int cx = tileOf(e.pos.x), cy = tileOf(e.pos.y);
         auto& fog = players_[e.owner].fog;
         int r2 = r * r + r;
@@ -1577,6 +1587,12 @@ uint64_t World::computeHash() const {
         }
     }
     if (scen_.present) hashScenario(h);
+    if (hasWeather()) {
+        h.u8(stormPhase_);
+        h.u32(stormNext_);
+        h.u32(stormLen_);
+        h.u64(weatherRng_.state());
+    }
     return h.value();
 }
 

@@ -25,6 +25,7 @@
 //   do send <player> <x> <y>          its army (not workers) moves there
 //   do mark <id> <x> <y> <text>   |   do unmark <id>   (map marker)
 //   do win <player>  |  do lose <player>
+//   do storm <warning seconds> <storm seconds>   a dust storm now
 // <what>: a kind name, or any (units and buildings), army (units that
 // cannot gather), worker (units that can), building. <cmp>: >= <= == > <
 // !=. Coordinates are tiles. Text runs to the end of the line.
@@ -37,7 +38,8 @@ namespace rts {
 
 enum class CondType : uint8_t { Time, Units, Buildings, Area, Stock, Fired, Lost };
 enum class ActType : uint8_t {
-    Message, Objective, Complete, Fail, Spawn, Reveal, Give, Send, Mark, Unmark, Win, Lose
+    Message, Objective, Complete, Fail, Spawn, Reveal, Give, Send, Mark, Unmark, Win, Lose,
+    Storm
 };
 enum class Cmp : uint8_t { Ge, Le, Eq, Gt, Lt, Ne };
 
@@ -92,7 +94,9 @@ bool parseScenarioLine(const std::vector<std::string>& w, const std::string& raw
                        ScenarioDef& sc, std::string& err, bool& known);
 
 // What the player is told (World::story(), output only, never hashed).
-enum class StoryType : uint8_t { Message, Objective, Mark, Unmark, Title };
+// Weather: id "warn" (a storm comes in `state` seconds), "on" (it lasts
+// `state` seconds), "off".
+enum class StoryType : uint8_t { Message, Objective, Mark, Unmark, Title, Weather };
 struct StoryLine {
     StoryType type = StoryType::Message;
     std::string id;

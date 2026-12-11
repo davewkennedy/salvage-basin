@@ -112,6 +112,14 @@ bool MapDef::parse(const std::string& text, const std::string& file, MapDef& out
             e.kind = w[1];
             e.line = lineNo;
             m.entities.push_back(e);
+        } else if (w[0] == "weather") {
+            if (w.size() != 2 || (w[1] != "storms" && w[1] != "calm"))
+                return fail(lineNo, "expected 'weather storms' or 'weather calm'");
+            m.storms = w[1] == "storms";
+        } else if (w[0] == "springs") {
+            if (w.size() != 2 || (w[1] != "refill" && w[1] != "dry"))
+                return fail(lineNo, "expected 'springs refill' or 'springs dry'");
+            m.refill = w[1] == "refill";
         } else {
             // Scenario lines (rts/scenario.h): title, victory, trigger,
             // when, do.

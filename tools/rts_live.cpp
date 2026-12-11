@@ -5,7 +5,7 @@
 // whole match, with every command, is saved as a replay file.
 //
 //   rts_live [--map F] [--data F] [--seed N] [--names F] [--every N]
-//            [--out F] [--rate TICKS_PER_SECOND]
+//            [--out F] [--rate TICKS_PER_SECOND] [--ai 1|2|3]
 //   rts_live --verify F     re-run a saved live replay from its commands
 //                           and check the final hash (determinism).
 //   rts_live --lockstep ... no clock: stdin is read in order, and each
@@ -31,7 +31,8 @@
 //   @T <tick>    scenario lines (rts/scenario.h), one per line:
 //                title <text> | msg <text> | obj <id> <0|1|2> <text>
 //                (active, done, failed) | mark <id> <x> <y> <text> |
-//                unmark <id> | reset (the lines after it are the whole
+//                unmark <id> | storm warn <s> | storm on <s> |
+//                storm off (dust storms) | reset (the lines after it are the whole
 //                state: sent with the first keyframe and every "full")
 // Commands are stamped for the next tick to be simulated and applied by
 // World like any other command, so the saved replay re-simulates.
@@ -108,6 +109,7 @@ int main(int argc, char** argv) {
             return argv[++i];
         };
         if (!std::strcmp(argv[i], "--map")) s.mapPath = next();
+        else if (!std::strcmp(argv[i], "--ai")) s.aiLevel = std::atoi(next());
         else if (!std::strcmp(argv[i], "--data")) s.dataPath = next();
         else if (!std::strcmp(argv[i], "--seed")) s.seed = std::strtoull(next(), nullptr, 10);
         else if (!std::strcmp(argv[i], "--names")) s.namesPath = next();
