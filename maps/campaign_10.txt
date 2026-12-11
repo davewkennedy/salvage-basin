@@ -1,0 +1,338 @@
+map 1
+// Campaign mission 10: The Drowned Works, the finale of the second arc.
+// Our camp is west of the Old Channel; the Iron Ferry's hall is east,
+// and the old sluice house (the Drowned Works) is north-east, kept by
+// its keepers (player 3, civil). Three fords cross the river and flood
+// on a scripted tide. Each sluice gate (east end of a ford) that we
+// hold alone for 15 s drains its ford for good. The keepers join us at
+// the first gate. Made by a one-off script; the file is the source now.
+size 80 50
+rows
+################################################################################
+#.................................~~~~~~~~~~............##.....................#
+#.................................~~~~~~~~~~............##.....................#
+#.................................~~~~~~~~~~............##.....................#
+#.................................~~~~~~~~~~............##.....................#
+#.................................~~~~~~~~~~............##.....................#
+#.......................................................##.....................#
+#.......................................................##.....................#
+#.......................................................##.....................#
+#.......................................................##.....................#
+#...................####..........~~~~~~~~~~............###############........#
+#...................####..........~~~~~~~~~~...................................#
+#...................####..........~~~~~~~~~~###................................#
+#...................####..........~~~~~~~~~~###................................#
+#.................................~~~~~~~~~~###................................#
+#.................................~~~~~~~~~~###................................#
+#.................................~~~~~~~~~~###................................#
+#.................................~~~~~~~~~~###................................#
+#.................................~~~~~~~~~~###...........####.................#
+#.................................~~~~~~~~~~..............####.................#
+#.................................~~~~~~~~~~..............####.................#
+#.................................~~~~~~~~~~..............####.................#
+#..............................................................................#
+#..............................................................................#
+#..............................................................................#
+#..............................................................................#
+#.................................~~~~~~~~~~...................................#
+#.................................~~~~~~~~~~...................................#
+#.................................~~~~~~~~~~...................................#
+#.................................~~~~~~~~~~###................................#
+#.................................~~~~~~~~~~###................................#
+#.................................~~~~~~~~~~###................................#
+#.................................~~~~~~~~~~###................................#
+#.................................~~~~~~~~~~###................................#
+#.................................~~~~~~~~~~###................................#
+#.................................~~~~~~~~~~###................................#
+#...................####..........~~~~~~~~~~...................................#
+#...................####..........~~~~~~~~~~...................................#
+#...................####.......................................................#
+#...................####.......................................................#
+#..............................................................................#
+#..............................................................................#
+#.................................~~~~~~~~~~...................................#
+#.................................~~~~~~~~~~...................................#
+#.................................~~~~~~~~~~..............####.................#
+#.................................~~~~~~~~~~..............####.................#
+#.................................~~~~~~~~~~..............####.................#
+#.................................~~~~~~~~~~..............####.................#
+#.................................~~~~~~~~~~...................................#
+################################################################################
+end
+// Our camp.
+entity hq 1 6 23
+entity trainer_a 1 12 30
+entity shelter 1 12 18
+entity shelter 1 15 18
+entity shelter 1 15 33
+entity shelter 1 12 36
+entity worker 1 10 20
+entity worker 1 10 21
+entity worker 1 10 22
+entity worker 1 10 23
+entity worker 1 10 26
+entity worker 1 10 27
+entity worker 1 10 28
+entity worker 1 10 29
+entity melee_a 1 16 21
+entity melee_a 1 16 22
+entity melee_a 1 16 23
+entity melee_a 1 16 28
+entity ranged_a 1 17 22
+entity ranged_a 1 17 23
+entity fast_a 1 18 24
+entity node_a 0 2 18
+entity node_a 0 2 19
+entity node_a 0 2 30
+entity node_a 0 2 31
+entity node_b 0 4 42
+entity node_b 0 5 42
+entity node_b 0 6 42
+entity node_b 0 4 43
+entity node_b 0 5 43
+entity node_b 0 6 43
+entity node_b 0 4 44
+entity node_b 0 5 44
+entity node_b 0 6 44
+entity node_b 0 4 6
+entity node_b 0 5 6
+entity node_b 0 6 6
+entity node_b 0 4 7
+entity node_b 0 5 7
+entity node_b 0 6 7
+entity node_b 0 4 8
+entity node_b 0 5 8
+entity node_b 0 6 8
+// The Iron Ferry: a hall and a yard, guarded, and three slingers and
+// three foot soldiers at each sluice gate. Their waves and the help
+// they call are riders, sent by kind, so the guards stay put.
+entity hq 2 66 29
+entity trainer_a 2 62 40
+entity ranged_a 2 64 27
+entity ranged_a 2 70 27
+entity ranged_a 2 64 33
+entity ranged_a 2 70 33
+entity ranged_a 2 62 30
+entity ranged_a 2 72 30
+entity ranged_a 2 63 36
+entity ranged_a 2 66 37
+entity ranged_a 2 60 34
+entity ranged_a 2 72 34
+entity ranged_a 2 46 6
+entity ranged_a 2 48 8
+entity ranged_a 2 46 10
+entity ranged_a 2 46 22
+entity ranged_a 2 48 24
+entity ranged_a 2 46 26
+entity ranged_a 2 46 38
+entity ranged_a 2 48 40
+entity ranged_a 2 46 42
+entity melee_a 2 48 6
+entity melee_a 2 49 7
+entity melee_a 2 48 10
+entity melee_a 2 48 22
+entity melee_a 2 49 23
+entity melee_a 2 48 26
+entity melee_a 2 48 38
+entity melee_a 2 49 39
+entity melee_a 2 48 42
+entity melee_a 2 64 31
+entity melee_a 2 70 31
+entity melee_a 2 66 26
+entity melee_a 2 66 34
+entity ranged_a 2 68 26
+entity ranged_a 2 68 34
+// The keepers of the Drowned Works and their sluice house.
+entity hq 3 64 4
+entity melee_a 3 60 3
+entity melee_a 3 60 5
+entity melee_a 3 62 8
+entity melee_a 3 68 8
+entity ranged_a 3 70 3
+entity ranged_a 3 70 5
+player 1 stock 300 300 0 0
+player 2 stock 0 0 0 0 ai none
+player 3 stock 0 0 0 0 ai none
+player 2 name Iron Ferry
+player 3 name Keepers of the Works
+player 3 civil
+
+title Mission 10: The Drowned Works
+victory none
+ford works 34 6 43 9 the Works Ford
+ford mill 34 22 43 25 the Mill Ford
+ford low 34 38 43 41 the Low Ford
+
+trigger intro
+do message The rain has stopped at last, but the Old Channel still rises and falls twice an hour. Upstream, the Drowned Works decides where the water goes.
+do message Three sluice gates stand at the east ends of the fords. The Iron Ferry holds them, and opens and shuts them as it pleases.
+do message Take the gates: hold each one alone for a while, with no one of theirs near, and its ford runs dry for good. Then burn the Iron Ferry's hall, and the river is ours to keep.
+do objective g_works Take the Works gate (the north ford)
+do objective g_mill Take the Mill gate (the middle ford)
+do objective g_low Take the Low gate (the south ford)
+do objective hall Burn the Iron Ferry's {hq}
+do mark g_works 47 8 Works gate
+do mark g_mill 47 24 Mill gate
+do mark g_low 47 40 Low gate
+do mark iron 66 29 Iron Ferry
+do mark keepers 64 4 The Drowned Works
+// The east bank by the gates is in view at the start.
+do reveal 1 44 1 52 48 25
+
+trigger turncoats
+when flag won_campaign_9
+do message The Rust Gate keeps its word from the Market Stones: three of their {melee_a}s march with us.
+do spawn melee_a 1 18 20 3
+
+trigger tip
+when time >= 20
+do message Tip: the fords are under water until 1:30, then flood again at 4:00 for 75 s, and every 3:45 after that. Anyone in a ford then is swept away. Cross at low water; a gate held alone for 20 s drains its ford for good.
+
+// The tide: warned 20 s ahead, high for 75 s, every 225 s. The fords
+// whose gates are ours stay dry.
+trigger warn every 225
+when time >= 220
+when stock 3 3 < 3
+do message High water in 20 s: the open fords flood for 75 s. Get off them!
+
+trigger lowmsg every 225
+when time >= 315
+when stock 3 3 < 3
+do message Low water: the fords are open for 2:30.
+
+trigger start_works
+do flood works
+
+trigger first_works
+when time >= 90
+when fired !gate_works
+do drain works
+
+trigger up_works every 225
+when time >= 240
+when fired !gate_works
+do flood works
+
+trigger down_works every 225
+when time >= 315
+when fired !gate_works
+do drain works
+
+trigger call_works
+when area 1 army 44 4 50 11 >= 1
+do spawn fast_a 2 62 29 4
+do send 2 47 8 fast_a
+do message Riders from the Iron Ferry's hall make for the Works gate!
+
+trigger gate_works hold 20
+when held 1 44 4 50 11
+do drain works
+do complete g_works
+do unmark g_works
+do give 3 3 1
+do message The Works gate is ours. We wind it shut, and the water drains off the Works Ford. It stays dry now, whatever the river does.
+
+trigger start_mill
+do flood mill
+
+trigger first_mill
+when time >= 90
+when fired !gate_mill
+do drain mill
+
+trigger up_mill every 225
+when time >= 240
+when fired !gate_mill
+do flood mill
+
+trigger down_mill every 225
+when time >= 315
+when fired !gate_mill
+do drain mill
+
+trigger call_mill
+when area 1 army 44 20 50 27 >= 1
+do spawn fast_a 2 62 29 4
+do send 2 47 24 fast_a
+do message Riders from the Iron Ferry's hall make for the Mill gate!
+
+trigger gate_mill hold 20
+when held 1 44 20 50 27
+do drain mill
+do complete g_mill
+do unmark g_mill
+do give 3 3 1
+do message The Mill gate is ours. We wind it shut, and the water drains off the Mill Ford. It stays dry now, whatever the river does.
+
+trigger start_low
+do flood low
+
+trigger first_low
+when time >= 90
+when fired !gate_low
+do drain low
+
+trigger up_low every 225
+when time >= 240
+when fired !gate_low
+do flood low
+
+trigger down_low every 225
+when time >= 315
+when fired !gate_low
+do drain low
+
+trigger call_low
+when area 1 army 44 36 50 43 >= 1
+do spawn fast_a 2 62 29 4
+do send 2 47 40 fast_a
+do message Riders from the Iron Ferry's hall make for the Low gate!
+
+trigger gate_low hold 20
+when held 1 44 36 50 43
+do drain low
+do complete g_low
+do unmark g_low
+do give 3 3 1
+do message The Low gate is ours. We wind it shut, and the water drains off the Low Ford. It stays dry now, whatever the river does.
+
+// The keepers of the Works join us at the first gate (player 3's
+// crops count the gates).
+trigger keepers
+when stock 3 3 >= 1
+do convert 3 1 1 1 78 48
+do unmark keepers
+do message The keepers of the Drowned Works come out to meet us. They have waited three generations for someone to close the gates properly. Their sluice house is ours.
+
+// The Iron Ferry's waves at our hall, over whatever ford is open.
+trigger wave every 75
+when time >= 180
+when buildings 2 hq >= 1
+do spawn fast_a 2 60 39 3
+do send 2 6 23 fast_a
+
+trigger hallburns
+when buildings 2 hq == 0
+when stock 3 3 < 3
+do complete hall
+do message The Iron Ferry's hall burns. Their last fighters hold the gates: take them all.
+
+trigger won
+when buildings 2 hq == 0
+when stock 3 3 >= 3
+do complete hall
+do message The gates are shut, and the Iron Ferry's hall is ash. The Old Channel keeps to its bed, and the water goes where the basin needs it: to the Long Well, the Green Hollow and the fields. The Wet Season is over.
+do win 1
+
+trigger fallen
+when buildings 1 hq == 0
+do fail hall
+do message Our {hq} has fallen. The Iron Ferry keeps the gates, and the river goes wherever they send it.
+do lose 1
+
+trigger season
+when time >= 2100
+do fail hall
+do message The rains come back before the gates are ours. The Old Channel runs wild for another year.
+do lose 1
+

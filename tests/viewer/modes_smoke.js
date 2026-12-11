@@ -155,7 +155,7 @@ async function go(url) {
         delete all.campaign_5; localStorage.setItem('rts.done', JSON.stringify(all)); const no = RTS_LOCAL.campaignDone();
         if (keep === null) localStorage.removeItem('rts.done'); else localStorage.setItem('rts.done', keep);
         return { yes, no, n: Object.keys(all).length + 1, endHow: RTS_LOCAL.endHow }; })()`);
-      check(cd.yes === true && cd.no === false && cd.n === 9 && cd.endHow === '',
+      check(cd.yes === true && cd.no === false && cd.n === 10 && cd.endHow === '',
         'campaignDone() needs the first arc (missions 1-5) won (' + JSON.stringify(cd) + ')');
       const bad = await evalJs(`RTS_LOCAL.startMatch({ kind: 'tutorial', mission: 'nope' })`);
       check(bad === false, 'startMatch refuses an unknown mission');
