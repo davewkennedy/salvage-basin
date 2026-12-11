@@ -305,10 +305,10 @@ do unmark keepers
 do message The keepers of the Drowned Works come out to meet us. They have waited three generations for someone to close the gates properly. Their sluice house is ours.
 
 // The Iron Ferry's waves at our hall, over whatever ford is open.
-trigger wave every 75
+trigger wave every 90
 when time >= 180
 when buildings 2 hq >= 1
-do spawn fast_a 2 60 39 3
+do spawn fast_a 2 60 39 2
 do send 2 6 23 fast_a
 
 trigger hallburns
@@ -333,6 +333,6 @@ do lose 1
 trigger season
 when time >= 2100
 do fail hall
-do message The rains come back before the gates are ours. The Old Channel runs wild for another year.
+do message The rains come back, and the Iron Ferry still holds the Old Channel. It runs wild for another year.
 do lose 1
 
