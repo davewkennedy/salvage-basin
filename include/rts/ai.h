@@ -11,6 +11,17 @@
 namespace rts {
 
 struct AiConfig {
+    // Skill (SRS-AI-007): 1 easy, 2 normal, 3 hard. Normal is the basic
+    // AI exactly as before (old replays still verify). The BasicAi
+    // constructor sets the numbers below for easy and hard:
+    //   easy:  thinks every two seconds, 7 workers, at most 6 soldiers,
+    //          waits 10 minutes before it attacks, in groups of 5;
+    //   hard:  20 workers, a second trainer, trains what counters the
+    //          army it has seen, attacks in groups of 10 (the first at
+    //          7), hunts enemy units when it knows no buildings, scouts
+    //          the part of the map it saw longest ago, and builds
+    //          drop-offs next to resources far from home.
+    int level = 2;
     int workerTarget = 14;
     int armySize = 8;
     int thinkEvery = 10;  // ticks
@@ -63,6 +74,14 @@ private:
     };
     std::vector<SentGather> lastGather_;
     std::vector<EntityId> badNodes_;
+    int armyCap_ = 0;            // easy: no more soldiers than this (0 = none)
+    uint32_t firstAttack_ = 0;   // easy: no attack before this tick
+    int firstWave_ = 0;          // hard: size of the first attack
+    bool attacked_ = false;
+    // Hard: when each 8 x 8 tile cell was last in view (scouting goes to
+    // the cell seen longest ago), and depots ordered near far resources.
+    std::vector<uint32_t> cellSeen_;
+    int depotsOrdered_ = 0;
 };
 
 }  // namespace rts

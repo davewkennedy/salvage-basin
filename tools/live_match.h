@@ -22,6 +22,10 @@ struct LiveSetup {
     std::string namesPath = "data/names-salvage-basin.txt";
     uint64_t seed = 1;
     int every = 2;  // ticks between delta frames (and replay frames)
+    // Computer player skill for every AI slot: 1 easy, 2 normal, 3 hard;
+    // 0 = what the map says (MapPlayer::ai). Saved in the replay's meta
+    // line as ai=N (only when set), so --verify replays it the same.
+    int aiLevel = 0;
 };
 
 // "cmd <type> <units|-> <x> <y> <target> <kind> <queue>" -> Command.
@@ -29,7 +33,7 @@ bool parseLiveCmd(const std::string& line, Command& c);
 
 // The computer players of a match: players 2+ whose map slot has an AI
 // (MapPlayer::ai; "ai none" in a scenario leaves a slot idle).
-std::vector<BasicAi> makeLiveAis(const World& w, uint64_t seed);
+std::vector<BasicAi> makeLiveAis(const World& w, uint64_t seed, int aiLevel = 0);
 
 // Scenario lines for the @T block (see tools/rts_live.cpp): the last
 // step's story lines, or with all = true the whole state ("reset", the

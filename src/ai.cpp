@@ -4,10 +4,26 @@
 
 namespace rts {
 
+namespace {
+constexpr int32_t PLENTY = 300;  // hard AI: enough of a resource for now
+}  // namespace
+
 BasicAi::BasicAi(int player, uint64_t matchSeed, AiConfig cfg)
     : player_(player),
       rng_(cfg.sharedRng ? matchSeed : matchSeed ^ (0x9E3779B97F4A7C15ULL * uint64_t(player)), 77),
-      cfg_(cfg) {}
+      cfg_(cfg) {
+    if (cfg_.level == 1) {
+        cfg_.thinkEvery = 40;
+        cfg_.workerTarget = 7;
+        cfg_.armySize = 5;
+        armyCap_ = 6;
+        firstAttack_ = 10 * 60 * TICKS_PER_SEC;
+    } else if (cfg_.level >= 3) {
+        cfg_.workerTarget = 20;
+        cfg_.armySize = 10;
+        firstWave_ = 7;
+    }
+}
 
 Command BasicAi::make(const World& w, CmdType t) {
     Command c;
@@ -85,6 +101,17 @@ std::vector<Command> BasicAi::think(const World& w) {
         bool have = false;
         for (auto& k : knownEnemy_) have |= k.id == e.id;
         if (!have) knownEnemy_.push_back({e.id, e.pos});
+    }
+    // Hard: note which map cells are in view now.
+    if (cfg_.level >= 3) {
+        const int cw = (w.grid().w + 7) / 8, ch = (w.grid().h + 7) / 8;
+        if (cellSeen_.empty()) cellSeen_.assign(size_t(cw * ch), 0);
+        for (int cy = 0; cy < ch; ++cy)
+            for (int cx = 0; cx < cw; ++cx) {
+                int x = std::min(cx * 8 + 4, w.grid().w - 1);
+                int y = std::min(cy * 8 + 4, w.grid().h - 1);
+                if (w.visible(player_, x, y)) cellSeen_[size_t(cy * cw + cx)] = w.tick();
+            }
     }
     // Forget ones we can see are gone.
     knownEnemy_.erase(std::remove_if(knownEnemy_.begin(), knownEnemy_.end(),
@@ -229,6 +256,48 @@ std::vector<Command> BasicAi::think(const World& w) {
     }
     if (me.pop + 3 >= me.popCap && me.popCap < D.popMax) tryBuild(popKind);
     if (trainers.empty() && workers.size() >= 6) tryBuild(trainerKind);
+    if (cfg_.level >= 3 && trainers.size() == 1 && workers.size() >= 14) tryBuild(trainerKind);
+    // Hard: a drop-off next to a resource its workers carry far.
+    if (cfg_.level >= 3 && unfinished == 0 && depotsOrdered_ < 3) {
+        int depotKind = -1;
+        for (size_t k = 0; k < D.kinds.size(); ++k) {
+            const KindDef& kd = D.kinds[k];
+            if (kd.isBuilding() && kd.dropoffMask && kd.trains.empty() && depotKind < 0)
+                depotKind = int(k);
+        }
+        const int64_t far = int64_t(12) * TILE_SUB;
+        for (auto* wk : workers) {
+            if (depotKind < 0 || wk->order.type != OrderType::Gather) continue;
+            const Entity* n = w.find(wk->order.target);
+            if (!n) continue;
+            int res = D.kinds[n->kind].resource;
+            if (!(D.kinds[size_t(depotKind)].dropoffMask & (1u << res))) continue;
+            int64_t nd = INT64_MAX;
+            for (auto& b : w.entities())
+                if (b.owner == player_ && D.kinds[b.kind].isBuilding() &&
+                    (D.kinds[b.kind].dropoffMask & (1u << res)))
+                    nd = std::min(nd, dist2(b.pos, n->pos));
+            if (nd <= far * far) continue;
+            const KindDef& dk = D.kinds[size_t(depotKind)];
+            if (!affordable(dk)) break;
+            int x, y;
+            if (!findSpot(w, uint16_t(depotKind), n->pos, x, y)) continue;
+            const Entity* b = pickBuilder({x * TILE_SUB + dk.size * TILE_SUB / 2,
+                                           y * TILE_SUB + dk.size * TILE_SUB / 2});
+            if (!b) break;
+            Command c = make(w, CmdType::Build);
+            c.units = {b->id};
+            busy.push_back(b->id);
+            c.kind = uint16_t(depotKind);
+            c.x = x;
+            c.y = y;
+            spend(dk);
+            ++unfinished;
+            ++depotsOrdered_;
+            out.push_back(c);
+            break;
+        }
+    }
 
     // 3. Idle workers gather the least-covered resource that has a node
     //    we have explored.
@@ -250,10 +319,14 @@ std::vector<Command> BasicAi::think(const World& w) {
         const Entity* bestNode = nullptr;
         int bestRes = -1;
         int64_t bestScore = INT64_MAX;
+        // Hard: first look past resources it has plenty of (a stock of
+        // PLENTY), then, if nothing else is there, take any.
+        for (int pass = cfg_.level >= 3 ? 0 : 1; pass < 2 && !bestNode; ++pass)
         for (int r = 0; r < NUM_RES; ++r) {
             const Entity* near = nullptr;
             int64_t nd = INT64_MAX;
             if (!(dropMask & (1u << r))) continue;
+            if (pass == 0 && stock[r] >= PLENTY) continue;
             for (auto& n : w.entities()) {
                 const KindDef& nk = D.kinds[n.kind];
                 if (!nk.isNode() || nk.resource != r) continue;
@@ -288,11 +361,57 @@ std::vector<Command> BasicAi::think(const World& w) {
         if (!found) lastGather_.push_back({wk->id, bestNode->id, w.tick()});
     }
 
-    // 4. Train combat units.
+    // Hard: every 30 s, up to two workers leave a resource it has far
+    // too much of (they are given a new job when idle).
+    if (cfg_.level >= 3 && w.tick() % (30 * TICKS_PER_SEC) < uint32_t(cfg_.thinkEvery)) {
+        int moved = 0;
+        for (auto* wk : workers) {
+            if (moved >= 2) break;
+            if (wk->order.type != OrderType::Gather && wk->order.type != OrderType::Return) continue;
+            int r = wk->order.x;
+            if (r < 0 || r >= NUM_RES || stock[r] < 2 * PLENTY || wk->carry > 0) continue;
+            if (std::find(busy.begin(), busy.end(), wk->id) != busy.end()) continue;
+            Command c = make(w, CmdType::Stop);
+            c.units = {wk->id};
+            out.push_back(c);
+            ++moved;
+        }
+    }
+
+    // 4. Train combat units. Hard: what counters the enemy soldiers it
+    //    can see (by counter class), else at random like normal.
+    int enemyCls = -1;
+    if (cfg_.level >= 3) {
+        std::vector<int> seen(D.classes.size(), 0);
+        for (auto& e : w.entities()) {
+            if (e.owner == 0 || e.owner == player_) continue;
+            const KindDef& k = D.kinds[e.kind];
+            if (!k.isUnit() || k.carry > 0) continue;
+            if (!w.visible(player_, tileOf(e.pos.x), tileOf(e.pos.y))) continue;
+            if (k.cls >= 0 && size_t(k.cls) < seen.size()) ++seen[size_t(k.cls)];
+        }
+        int most = 0;
+        for (size_t c = 0; c < seen.size(); ++c)
+            if (seen[c] > most) {
+                most = seen[c];
+                enemyCls = int(c);
+            }
+    }
     for (auto* t : trainers) {
         const KindDef& tk = D.kinds[t->kind];
         if (t->trainQ.size() >= 2 || tk.trains.empty()) continue;
+        if (armyCap_ > 0 && int(army.size()) >= armyCap_) break;
         uint16_t pick = tk.trains[rng_.below(uint32_t(tk.trains.size()))];
+        if (enemyCls >= 0) {
+            int32_t best = 100;
+            for (auto k : tk.trains) {
+                int32_t c = D.counter(D.kinds[k].cls, enemyCls);
+                if (c > best) {
+                    best = c;
+                    pick = k;
+                }
+            }
+        }
         if (!affordable(D.kinds[pick])) continue;
         Command c = make(w, CmdType::Train);
         c.target = t->id;
@@ -309,7 +428,31 @@ std::vector<Command> BasicAi::think(const World& w) {
     bool canGrow = false;
     for (auto* t : trainers)
         for (auto k : D.kinds[t->kind].trains) canGrow |= affordable(D.kinds[k]);
-    if (int(idle.size()) >= cfg_.armySize || (!canGrow && idle.size() >= 3 && !trainers.empty())) {
+    int need = cfg_.armySize;
+    if (firstWave_ > 0 && !attacked_) need = firstWave_;
+    bool go = int(idle.size()) >= need || (!canGrow && idle.size() >= 3 && !trainers.empty());
+    if (w.tick() < firstAttack_) go = false;
+    // Hard: no buildings known, but enemy units in view: go for them.
+    const Entity* prey = nullptr;
+    if (cfg_.level >= 3 && go && knownEnemy_.empty()) {
+        int64_t bd = INT64_MAX;
+        for (auto& e : w.entities()) {
+            if (e.owner == 0 || e.owner == player_ || !D.kinds[e.kind].isUnit()) continue;
+            if (!w.visible(player_, tileOf(e.pos.x), tileOf(e.pos.y))) continue;
+            int64_t d = dist2(e.pos, home);
+            if (d < bd) {
+                bd = d;
+                prey = &e;
+            }
+        }
+    }
+    if (go) attacked_ = true;
+    if (go && prey) {
+        Command c = make(w, CmdType::Attack);
+        c.units = idle;
+        c.target = prey->id;
+        out.push_back(c);
+    } else if (go) {
         if (!knownEnemy_.empty()) {
             const Known* best = &knownEnemy_[0];
             for (auto& k : knownEnemy_)
@@ -332,6 +475,27 @@ std::vector<Command> BasicAi::think(const World& w) {
             // currently see. A new target is picked once the old one is in
             // view.
             auto pickNew = [&] {
+                if (cfg_.level >= 3) {
+                    // The open cell seen longest ago; ties: nearest home.
+                    const int cw = (w.grid().w + 7) / 8, ch = (w.grid().h + 7) / 8;
+                    uint32_t bestSeen = UINT32_MAX;
+                    int64_t bestD = INT64_MAX;
+                    for (int cy = 0; cy < ch; ++cy)
+                        for (int cx = 0; cx < cw; ++cx) {
+                            int x = std::min(cx * 8 + 4, w.grid().w - 1);
+                            int y = std::min(cy * 8 + 4, w.grid().h - 1);
+                            if (!w.grid().passable(x, y) || w.visible(player_, x, y)) continue;
+                            uint32_t s = cellSeen_[size_t(cy * cw + cx)];
+                            int64_t d = dist2(tileCenterVec(x, y), home);
+                            if (s < bestSeen || (s == bestSeen && d < bestD)) {
+                                bestSeen = s;
+                                bestD = d;
+                                scoutX_ = x;
+                                scoutY_ = y;
+                            }
+                        }
+                    if (bestSeen != UINT32_MAX) return;
+                }
                 for (int tries = 0; tries < 40; ++tries) {
                     int x = int(rng_.below(uint32_t(w.grid().w)));
                     int y = int(rng_.below(uint32_t(w.grid().h)));

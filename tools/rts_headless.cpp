@@ -2,7 +2,7 @@
 // per-minute summary and the final tick, winner and state hash.
 //
 //   rts_headless [--map F] [--data F] [--seed N] [--minutes M]
-//                [--swap-sides] [--phase A,B]
+//                [--swap-sides] [--phase A,B] [--ai A,B] (1 easy..3 hard)
 //                [--replay F [--every N] [--names F]]
 // --swap-sides gives player 1 the units, buildings and stock of player
 // 2 and vice versa (2-player maps), to separate a map-side bias from a
@@ -51,6 +51,7 @@ int main(int argc, char** argv) {
     int minutes = 30;
     bool swapSides = false;
     int phase[3] = {0, 0, 0};  // diagnostics: AI think phase per player
+    int level[3] = {2, 2, 2};  // AI skill per player (--ai A,B)
     std::string replayPath, namesPath = "data/names-salvage-basin.txt";
     int every = 10;
     for (int i = 1; i < argc; ++i) {
@@ -66,6 +67,12 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(argv[i], "--seed")) seed = std::strtoull(next(), nullptr, 10);
         else if (!std::strcmp(argv[i], "--minutes")) minutes = std::atoi(next());
         else if (!std::strcmp(argv[i], "--swap-sides")) swapSides = true;
+        else if (!std::strcmp(argv[i], "--ai")) {
+            if (std::sscanf(next(), "%d,%d", &level[1], &level[2]) != 2) {
+                std::fprintf(stderr, "--ai wants A,B (1 easy, 2 normal, 3 hard)\n");
+                return 2;
+            }
+        }
         else if (!std::strcmp(argv[i], "--phase")) {
             if (std::sscanf(next(), "%d,%d", &phase[1], &phase[2]) != 2) {
                 std::fprintf(stderr, "--phase wants A,B\n");
@@ -77,7 +84,7 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(argv[i], "--names")) namesPath = next();
         else {
             std::fprintf(stderr, "usage: rts_headless [--map F] [--data F] [--seed N] "
-                                 "[--minutes M] [--swap-sides] [--phase A,B] "
+                                 "[--minutes M] [--swap-sides] [--phase A,B] [--ai A,B] "
                                  "[--replay F [--every N] [--names F]]\n");
             return 2;
         }
@@ -107,6 +114,7 @@ int main(int argc, char** argv) {
     for (int p = 1; p <= w.numPlayers(); ++p) {
         AiConfig cfg;
         if (p <= 2) cfg.thinkPhase = phase[p];
+        if (p <= 2) cfg.level = level[p];
         if (p >= 2 && w.aiLevel(p) == 0) continue;  // a scenario slot with "ai none"
         ais.emplace_back(p, seed, cfg);
     }

@@ -8,6 +8,8 @@
 //   int rts_start_map(unsigned seed, const char* map)
 //                                      new match on a map file or a
 //                                      random map spec (rts/mapgen.h)
+//   void rts_set_ai(int level)         AI skill for later matches (0
+//                                      the map's, 1 easy .. 3 hard)
 //   int rts_start(unsigned seed)       new match (default map, data and
 //                                      names; player 1 human, the rest
 //                                      basic AI), paused; 0 = ok
@@ -40,6 +42,7 @@ std::string g_out;      // output not yet returned by rts_tick
 std::string g_ret;      // what rts_tick returned last
 std::string g_replay;   // what rts_replay returned last
 std::string g_verify;   // what rts_verify returned last
+int g_aiLevel = 0;      // rts_set_ai: for the next match
 
 void endMatch() {
     g_match.reset();
@@ -60,6 +63,7 @@ EMSCRIPTEN_KEEPALIVE int rts_start_map(unsigned seed, const char* map) {
     LiveSetup s;
     s.seed = seed;
     if (map && *map) s.mapPath = map;
+    s.aiLevel = g_aiLevel;
     g_rf = std::fopen(kReplayPath, "wb");
     if (!g_rf) return 2;
     auto m = std::make_unique<LiveMatch>();
@@ -75,6 +79,10 @@ EMSCRIPTEN_KEEPALIVE int rts_start_map(unsigned seed, const char* map) {
 }
 
 EMSCRIPTEN_KEEPALIVE int rts_start(unsigned seed) { return rts_start_map(seed, nullptr); }
+
+// The computer players' skill for the matches started after it: 1 easy,
+// 2 normal, 3 hard, 0 = the map's (the default).
+EMSCRIPTEN_KEEPALIVE void rts_set_ai(int level) { g_aiLevel = level >= 0 && level <= 3 ? level : 0; }
 
 EMSCRIPTEN_KEEPALIVE void rts_input(const char* line) {
     if (!g_match || !line) return;
