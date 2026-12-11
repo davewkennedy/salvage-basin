@@ -103,6 +103,17 @@ async function go(url) {
     check(la.ais[0] === 1 && la.ai === 1 && la.saved !== '1',
       'a shared &ai=1 link sets the opponent for that match (' + JSON.stringify(la) + ')');
     await leave();
+    // Bill round 6: a skill by name, and with no &map= (the saved map).
+    await go(base + '?ai=hard');
+    st = await waitState();
+    await sleep(300);
+    const lh = await evalJs('({ ai: RTS_LOCAL.ai, t: JSON.stringify(RtsViewer.state().toasts || []) })');
+    check(lh.ai === 3 && lh.t.indexOf('Unknown AI') < 0,
+      '?ai=hard (no &map=) sets a hard opponent with no toast (' + JSON.stringify(lh) + ')');
+    await leave();
+    // ... and the concede is listed for the end card (RTS_LOCAL.conceded).
+    const lc = await evalJs('JSON.stringify(RTS_LOCAL.conceded)');
+    check(lc === '[1]', 'a concede is listed in RTS_LOCAL.conceded (' + lc + ')');
     await go(base + '?map=random:canyon:42');
     st = await waitState();
 

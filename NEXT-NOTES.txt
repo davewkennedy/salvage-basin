@@ -723,6 +723,21 @@ WHAT'S NEW
    - Also (Boomhauer, Peggy): every flag's glide calls
      RtsViewer.frameFlag first (his hook frames the flag and our units,
      clear of the boxes; tilt view falls back to the old glide).
+39. Bill's playtest round 6 (via Hank), my items:
+   - MED: the AI's mop-up concede was seen nowhere, so the end card
+     said "You destroyed every enemy unit and building" while its yard
+     stood. Every concede is now told: World::conceded() (not hashed),
+     a Conceded story line (live @T "conceded <p> <name>"), a message
+     "<name> concede: with their hall gone they cannot rebuild." (or
+     "<name> concede." if a hall stands), the end line's
+     " conceded=2[,3]" in both replay kinds, and RTS_LOCAL.conceded
+     ([p, ...]) for the card. Hashes unchanged (2p normal a3477cae...).
+   - LOW: the replay download for a mission was
+     "salvage-basin-campaign_8-txt.rtsc"; the ".txt" is dropped now.
+   - LOW: &ai=hard (or easy, normal; lists such as hard,easy) works,
+     as do 1-3; and &ai= (and &aistyle=) with no &map= apply to the
+     saved map instead of being ignored. modes_smoke checks ?ai=hard
+     and RTS_LOCAL.conceded after a concede.
 
 THE SECOND ARC: "THE WET SEASON" (missions 6-10)
 ------------------------------------------------------------------------------
