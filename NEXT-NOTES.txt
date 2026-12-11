@@ -476,8 +476,81 @@ WHAT'S NEW
 32. Open for a fresh Dale (Hank's pick list, 2026-12-11): (a) skirmish
    AI personalities for easy and hard (rusher, boomer, turtle), picked
    by seed, with normal frozen (its hash a3477cae2c731791 must not
-   move). Not started. (c) normal-level mop-up as a separate level so
-   old replays stay valid: not started.
+   move). Done: item 33. (c) normal-level mop-up as a separate level
+   so old replays stay valid: not started.
+
+33. AI personalities for easy and hard (SRS-AI-008; SDD 11). Normal has
+   none and is unchanged (hash a3477cae2c731791).
+     rusher  "Raiders"       "They come early and keep coming in small
+                             groups. Keep soldiers at home from the start."
+     boomer  "Builders"      "They grow a big camp and stay home, then
+                             march with one big army. Hit them early."
+     turtle  "Wall-keepers"  "They hide behind a line of lean-tos with a
+                             home guard, and send riders after your
+                             workers."
+   Rusher: few workers, an early trainer, first attack at 4:00 (easy) /
+   3:00 (hard), then a stream of half-size groups. Boomer: 8 / 26
+   workers, no attack before 8:00 / 9:00, then one big army. Turtle: a
+   line of lean-tos 7 tiles out toward the map centre (2 / 6), a home
+   guard (hard: all match), riders raiding in twos / threes, the main
+   army at 10:00 / 12:00. Rusher and turtle groups raid: they walk to
+   the nearest drop-off they have seen, and hard raiders go for the
+   workers there before any building.
+   Who plays what: on skirmish and random maps the seed picks one per
+   easy or hard computer player (pickAiStyle; a shared map link gives
+   the same one). Missions and tutorials stay plain unless their map
+   says "player <id> style rusher|boomer|turtle|plain" (none does yet).
+   A link's &aistyle=turtle (or rusher,auto,boomer for a free-for-all),
+   RTS_LOCAL.startMatch({ aiStyle }), the Map menu's "Their plan" row,
+   rts_live/rts_headless --style and wasm rts_set_styles force one; a
+   forced one rides in the replay meta ("style=turtle"), the seed's
+   pick needs nothing there.
+   Hooks for Boomhauer: RTS_LOCAL.aiStyle = { 2: { id, name, text } }
+   ({} for normal and missions), from the header line "pstyle <p> <id>
+   <name>|<text>" (replay files too; REPLAY-FORMAT). A side panel or
+   end card can say "Player 2 are Raiders today" (or the clan name from
+   playerNames). replay-parse.js does not read pstyle yet (its default
+   case skips it); the Replays page could show it.
+   Win rates: tools/ai_levels.sh 20 45 (20 seeds x 4 maps x 2 sides,
+   160 a pair; a level may name a style, "3/rusher 2"). Wins are row
+   first, then column, then no winner. The personality is in seat 1.
+   "Before" is plain (the old easy and hard, unchanged: the same
+   numbers from the 12-11 build).
+     vs normal        easy                 hard
+     plain (before)   21-134,  5 none      104-49,  7 none
+     rusher           16-137,  7 none      158-1,   1 none
+     boomer           29-106, 25 none      142-12,  6 none
+     turtle           29-118, 13 none      154-3,   3 none
+     among themselves      easy               hard
+     rusher v boomer  32-110, 18 none      127-30,  3 none
+     rusher v turtle  38-109, 13 none       71-86,  3 none
+     boomer v turtle  69-81,  10 none       43-105, 12 none
+     mirror (seat 1-2)
+     rusher           82-78,   0 none       69-89,  2 none
+     boomer           77-81,   2 none       64-69, 27 none
+     turtle           72-80,   8 none       73-68, 19 none
+     plain            91-69,   0 none       75-77,  8 none
+   Every easy personality loses to normal at least as clearly as plain
+   easy did (10-18% of matches won), so a beginner's band holds. Every
+   hard one beats normal more clearly than plain hard did; the raids on
+   workers are what normal cannot answer (it never defends home).
+   Among hard: rusher beats boomer (the textbook rush), turtle edges
+   rusher and beats boomer. Boomer is the weakest hard. Boomer and
+   turtle mirrors draw more (27 and 19 in 160): both sit at home.
+   Seat note: with the same binary, plain hard won 104-49 as player 1
+   but 128-25 as player 2 (item 21's row). AI-vs-AI order still favours
+   player 2 here; the human is always player 1, so it does not touch
+   play, but compare rows only within one seating.
+   Tests: ai_style_pick_and_resolve (names, the seed's pick covers all
+   three, normal is plain, missions are plain, the map line, bad
+   lines), ai_style_normal_is_untouched (a style given to normal changes
+   nothing, tick for tick), ai_styles_play_their_plans (rusher's first
+   soldier comes first, boomer has the most workers, turtle builds its
+   line); live replay verify part 7 (meta, pstyle, verify, another style
+   does not verify, compact round trip, auto pick, normal none); modes
+   smoke (a chosen turtle in RTS_LOCAL.aiStyle and the meta; the
+   free-for-all's hard and easy get picks, normal none; a bad style is
+   refused).
 
 THE SECOND ARC: "THE WET SEASON" (missions 6-10)
 ------------------------------------------------------------------------------
@@ -560,7 +633,8 @@ HOW TO TRY IT
 
 TESTS
 ------------------------------------------------------------------------------
-129 unit tests, --skip-perf (campaign_5_other_clan_razes_a_hall,
+132 unit tests, --skip-perf (the three ai_style tests,
+campaign_5_other_clan_razes_a_hall,
 mapgen_daily_mods, mission_concede_ends_it;
 mission 10 added 2, plain and rash; mission 9 added 3: plain, rash and "held";
 mission 8 added 2, a plain and a rash plan; playtest 4 added 2, the halt

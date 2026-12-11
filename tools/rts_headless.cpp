@@ -4,6 +4,9 @@
 //   rts_headless [--map F] [--data F] [--seed N] [--minutes M]
 //                [--swap-sides] [--rotate-seats N] [--phase A,B]
 //                [--ai A,B[,C,D]] (1 easy..3 hard) [--flags a,b] (match flags)
+//                [--style A,B[,C,D]] (plain|rusher|boomer|turtle|auto, per
+//                player; easy and hard only; default auto: the seed's
+//                pick on a skirmish map, plain on a mission)
 //                [--replay F [--every N] [--names F]]
 // --swap-sides gives player 1 the units, buildings and stock of player
 // 2 and vice versa (2-player maps), to separate a map-side bias from a
@@ -57,6 +60,7 @@ int main(int argc, char** argv) {
     std::string replayPath, namesPath = "data/names-salvage-basin.txt";
     int every = 10;
     std::string flags;  // --flags a,b: match flags (mission carry-over)
+    int style[5] = {-1, -1, -1, -1, -1};  // --style: AI personality per player (-1 auto)
     for (int i = 1; i < argc; ++i) {
         auto next = [&]() -> const char* {
             if (i + 1 >= argc) {
@@ -87,6 +91,20 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(argv[i], "--every")) every = std::atoi(next());
         else if (!std::strcmp(argv[i], "--names")) namesPath = next();
         else if (!std::strcmp(argv[i], "--flags")) flags = next();
+        else if (!std::strcmp(argv[i], "--style")) {
+            std::string v = next();
+            size_t a = 0;
+            for (int p = 1; p <= 4 && a <= v.size(); ++p) {
+                size_t b = v.find(',', a);
+                if (b == std::string::npos) b = v.size();
+                style[p] = aiStyleFromText(v.substr(a, b - a));
+                if (style[p] < -1) {
+                    std::fprintf(stderr, "--style wants plain|rusher|boomer|turtle|auto\n");
+                    return 2;
+                }
+                a = b + 1;
+            }
+        }
         else {
             std::fprintf(stderr, "usage: rts_headless [--map F] [--data F] [--seed N] "
                                  "[--minutes M] [--swap-sides] [--phase A,B] [--ai A,B] "
@@ -138,6 +156,7 @@ int main(int argc, char** argv) {
         if (p <= 2) cfg.thinkPhase = phase[p];
         if (p <= 4) cfg.level = level[p];
         if (p >= 2 && w.aiLevel(p) == 0) continue;  // a scenario slot with "ai none"
+        cfg.style = resolveAiStyle(w, p, cfg.level, seed, p <= 4 ? style[p] : -1);
         ais.emplace_back(p, seed, cfg);
     }
 
@@ -160,6 +179,9 @@ int main(int argc, char** argv) {
 
     std::printf("map=%s seed=%llu players=%d%s\n", mapPath.c_str(), (unsigned long long)seed,
                 w.numPlayers(), swapSides ? " (sides swapped)" : "");
+    for (auto& ai : ais)
+        if (ai.style() > AI_STYLE_PLAIN)
+            std::printf("style p%d=%s\n", ai.player(), aiStyleInfo(ai.style()).id);
     const uint32_t limit = uint32_t(minutes) * 60 * TICKS_PER_SEC;
     unsigned long long byType[6] = {0, 0, 0, 0, 0, 0};
     auto t0 = std::chrono::steady_clock::now();

@@ -1,6 +1,8 @@
 #include "rts/ai.h"
 
 #include <algorithm>
+#include <climits>
+#include <string>
 
 namespace rts {
 
@@ -12,18 +14,104 @@ BasicAi::BasicAi(int player, uint64_t matchSeed, AiConfig cfg)
     : player_(player),
       rng_(cfg.sharedRng ? matchSeed : matchSeed ^ (0x9E3779B97F4A7C15ULL * uint64_t(player)), 77),
       cfg_(cfg) {
+    constexpr uint32_t MIN = 60 * TICKS_PER_SEC;
     if (cfg_.level == 1) {
         cfg_.thinkEvery = 40;
         cfg_.workerTarget = 6;
         cfg_.armySize = 3;
         armyCap_ = 6;
         trainQMax_ = 1;
-        firstAttack_ = 6 * 60 * TICKS_PER_SEC;
+        firstAttack_ = 6 * MIN;
     } else if (cfg_.level >= 3) {
         cfg_.workerTarget = 20;
         cfg_.armySize = 10;
         firstWave_ = 7;
+        trainer2At_ = 14;
+        trainersMax_ = 2;
+        depotsMax_ = 3;
+        defendUntil_ = 12 * MIN;
+        outnumberBy_ = 2;
     }
+    // Personalities (SRS-AI-008) bend the level's plan; never the rules,
+    // and never what the AI can see. Normal has none.
+    if (cfg_.level == 2 || cfg_.style <= AI_STYLE_PLAIN || cfg_.style >= AI_STYLE_COUNT) {
+        cfg_.style = AI_STYLE_PLAIN;
+        return;
+    }
+    const bool hard = cfg_.level >= 3;
+    switch (cfg_.style) {
+        case AI_STYLE_RUSHER:  // few workers, an early trainer, a stream of raids
+            cfg_.workerTarget = hard ? 12 : 6;
+            trainerAt_ = hard ? 5 : 4;
+            if (hard) trainer2At_ = 10;
+            cfg_.armySize = hard ? 6 : 3;
+            firstWave_ = hard ? 4 : 0;
+            firstAttack_ = (hard ? 3 : 4) * MIN;
+            if (hard) needCap_ = 8, outnumberBy_ = 0;
+            stream_ = true;
+            break;
+        case AI_STYLE_BOOMER:  // a big economy first, then one big army
+            cfg_.workerTarget = hard ? 26 : 8;
+            if (hard) depotsMax_ = 4, trainer2At_ = 14, trainersMax_ = 3;
+            cfg_.armySize = hard ? 16 : 5;
+            firstWave_ = 0;
+            firstAttack_ = (hard ? 9 : 8) * MIN;
+            if (hard) needCap_ = 20, defendUntil_ = 20 * MIN;
+            else armyCap_ = 5;
+            break;
+        case AI_STYLE_TURTLE:  // a line of lean-tos and a home guard; riders raid
+            wallsMax_ = hard ? 6 : 2;
+            if (hard) defendUntil_ = UINT32_MAX, trainerAt_ = 5;
+            raidSize_ = hard ? 3 : 2;
+            raidFrom_ = (hard ? 4 : 8) * MIN;
+            cfg_.armySize = hard ? 14 : 5;
+            firstWave_ = 0;
+            firstAttack_ = (hard ? 12 : 10) * MIN;
+            if (!hard) armyCap_ = 5;
+            break;
+        default: break;
+    }
+}
+
+const AiStyleInfo& aiStyleInfo(int style) {
+    static const AiStyleInfo info[AI_STYLE_COUNT] = {
+        {"plain", "", ""},
+        {"rusher", "Raiders",
+         "They come early and keep coming in small groups. Keep soldiers at home from the "
+         "start."},
+        {"boomer", "Builders",
+         "They grow a big camp and stay home, then march with one big army. Hit them early."},
+        {"turtle", "Wall-keepers",
+         "They hide behind a line of lean-tos with a home guard, and send riders after your "
+         "workers."},
+    };
+    return info[style > 0 && style < AI_STYLE_COUNT ? style : 0];
+}
+
+int aiStyleFromText(const std::string& s) {
+    if (s.empty() || s == "auto" || s == "-1") return -1;
+    for (int i = 0; i < AI_STYLE_COUNT; ++i)
+        if (s == aiStyleInfo(i).id || s == std::to_string(i)) return i;
+    return -2;
+}
+
+int pickAiStyle(uint64_t matchSeed, int player) {
+    // splitmix64 of (seed, player): a stream of its own, so the pick does
+    // not move when the AI's own random numbers change.
+    uint64_t z = matchSeed + 0x9E3779B97F4A7C15ULL * uint64_t(player + 1) + 0x5354594CULL;
+    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL;
+    z = (z ^ (z >> 27)) * 0x94D049BB133111EBULL;
+    z ^= z >> 31;
+    return 1 + int(z % 3);
+}
+
+int resolveAiStyle(const World& w, int player, int level, uint64_t matchSeed, int forced) {
+    if (level == 2) return AI_STYLE_PLAIN;
+    if (forced >= 0 && forced < AI_STYLE_COUNT) return forced;
+    const int m = aiStyleFromText(w.aiStyleName(player));
+    if (m >= 0) return m;
+    if (w.hasScenario()) return AI_STYLE_PLAIN;
+    return pickAiStyle(matchSeed, player);
 }
 
 Command BasicAi::make(const World& w, CmdType t) {
@@ -246,15 +334,15 @@ std::vector<Command> BasicAi::think(const World& w) {
         }
         return best;
     };
-    auto tryBuild = [&](int kind) {
-        if (kind < 0 || unfinished > 0) return;
+    auto tryBuildAt = [&](int kind, Vec2 near) {
+        if (kind < 0 || unfinished > 0) return false;
         const KindDef& kd = D.kinds[size_t(kind)];
-        if (!affordable(kd)) return;
+        if (!affordable(kd)) return false;
         int x, y;
-        if (!findSpot(w, uint16_t(kind), home, x, y)) return;
+        if (!findSpot(w, uint16_t(kind), near, x, y)) return false;
         const Entity* b = pickBuilder({x * TILE_SUB + kd.size * TILE_SUB / 2,
                                        y * TILE_SUB + kd.size * TILE_SUB / 2});
-        if (!b) return;
+        if (!b) return false;
         Command c = make(w, CmdType::Build);
         c.units = {b->id};
         busy.push_back(b->id);
@@ -264,7 +352,9 @@ std::vector<Command> BasicAi::think(const World& w) {
         spend(kd);
         ++unfinished;
         out.push_back(c);
+        return true;
     };
+    auto tryBuild = [&](int kind) { tryBuildAt(kind, home); };
     int popKind = -1, trainerKind = -1;
     for (size_t k = 0; k < D.kinds.size(); ++k) {
         const KindDef& kd = D.kinds[k];
@@ -289,10 +379,27 @@ std::vector<Command> BasicAi::think(const World& w) {
         out.push_back(c);
     }
     if (me.pop + 3 >= me.popCap && me.popCap < D.popMax) tryBuild(popKind);
-    if (trainers.empty() && workers.size() >= 6) tryBuild(trainerKind);
-    if (cfg_.level >= 3 && trainers.size() == 1 && workers.size() >= 14) tryBuild(trainerKind);
+    if (trainers.empty() && int(workers.size()) >= trainerAt_) tryBuild(trainerKind);
+    if (trainer2At_ > 0 && !trainers.empty() && int(trainers.size()) < trainersMax_ &&
+        int(workers.size()) >= trainer2At_ + 4 * (int(trainers.size()) - 1))
+        tryBuild(trainerKind);
+    // Turtle: lean-tos in a line across the way in, 7 tiles from home
+    // toward the map centre (where the enemy comes from on these maps),
+    // 3 tiles apart: they soak the first blows while the guard comes.
+    if (wallsOrdered_ < wallsMax_ && !trainers.empty() && unfinished == 0) {
+        const int64_t dx = mid.x - home.x, dy = mid.y - home.y;
+        const int64_t len = isqrt32(dx * dx + dy * dy);
+        if (len > 0) {
+            const int i = wallsOrdered_;
+            const int64_t off = int64_t((i + 1) / 2) * (i % 2 ? 3 : -3) * TILE_SUB;
+            const int64_t r = int64_t(7) * TILE_SUB;
+            const Vec2 at{int32_t(home.x + (dx * r - dy * off) / len),
+                          int32_t(home.y + (dy * r + dx * off) / len)};
+            if (tryBuildAt(popKind, at)) ++wallsOrdered_;
+        }
+    }
     // Hard: a drop-off next to a resource its workers carry far.
-    if (cfg_.level >= 3 && unfinished == 0 && depotsOrdered_ < 3) {
+    if (depotsMax_ > 0 && unfinished == 0 && depotsOrdered_ < depotsMax_) {
         int depotKind = -1;
         for (size_t k = 0; k < D.kinds.size(); ++k) {
             const KindDef& kd = D.kinds[k];
@@ -438,6 +545,14 @@ std::vector<Command> BasicAi::think(const World& w) {
                 enemyCls = int(c);
             }
     }
+    // Turtle: its raiders are the fastest soldiers it can train.
+    int raider = -1, riders = 0;
+    if (raidSize_ > 0) {
+        for (auto* t : trainers)
+            for (auto k : D.kinds[t->kind].trains)
+                if (raider < 0 || D.kinds[k].speed > D.kinds[size_t(raider)].speed) raider = int(k);
+        for (auto* a : army) riders += int(a->kind) == raider;
+    }
     for (auto* t : trainers) {
         const KindDef& tk = D.kinds[t->kind];
         if (int(t->trainQ.size()) >= trainQMax_ || tk.trains.empty()) continue;
@@ -462,6 +577,11 @@ std::vector<Command> BasicAi::think(const World& w) {
                 }
             }
         }
+        // Turtle: keep two raids' worth of riders.
+        if (raider >= 0 && riders < 2 * raidSize_ && affordable(D.kinds[size_t(raider)])) {
+            pick = uint16_t(raider);
+            ++riders;
+        }
         if (!affordable(D.kinds[pick])) continue;
         Command c = make(w, CmdType::Train);
         c.target = t->id;
@@ -482,7 +602,9 @@ std::vector<Command> BasicAi::think(const World& w) {
     if (firstWave_ > 0 && !attacked_) need = firstWave_;
     // Hard: outnumber the biggest army it has seen (up to 16), so it does
     // not feed small groups to a defended base.
-    if (cfg_.level >= 3) need = std::max(need, std::min(enemyArmyMax_ + 2, 16));
+    if (outnumberBy_ >= 0) need = std::max(need, std::min(enemyArmyMax_ + outnumberBy_, needCap_));
+    // Rusher: after the first attack, keep the pressure on with half groups.
+    if (stream_ && attacked_) need = std::max(2, need / 2);
     bool go = int(idle.size()) >= need || (!canGrow && idle.size() >= 3 && !trainers.empty());
     // Hard: a dust storm is cover (the enemy sees less): go with half.
     if (cfg_.level >= 3 && w.stormPhase() == 2 && int(idle.size()) * 2 >= need &&
@@ -545,7 +667,7 @@ std::vector<Command> BasicAi::think(const World& w) {
     // it stays on the attack: defending all match long made hard-vs-hard
     // a siege that the map ran dry under (31 of 160 matches with no
     // winner at 45 minutes, against 8 with the 12-minute limit).
-    if (cfg_.level >= 3 && w.tick() < uint32_t(12 * 60 * TICKS_PER_SEC)) {
+    if (w.tick() < defendUntil_) {
         const int64_t near = int64_t(14) * TILE_SUB, homeR = int64_t(20) * TILE_SUB;
         const Entity* threat = nullptr;
         int64_t bd = INT64_MAX;
@@ -572,7 +694,8 @@ std::vector<Command> BasicAi::think(const World& w) {
                 const Entity* t = a->order.type == OrderType::Attack ? w.find(a->order.target) : nullptr;
                 const bool fightingUnit = t && D.kinds[t->kind].isUnit();
                 if (onIt || fightingUnit) continue;
-                if (free || homeSide) def.push_back(a->id);
+                // Turtle: only the home guard; riders out on a raid go on.
+                if (homeSide || (free && raidSize_ == 0)) def.push_back(a->id);
             }
             if (!def.empty()) {
                 Command c = make(w, CmdType::Attack);
@@ -581,6 +704,99 @@ std::vector<Command> BasicAi::think(const World& w) {
                 out.push_back(c);
                 return out;
             }
+        }
+    }
+    // Raids (rusher groups, turtle riders). A raid walks to the nearest
+    // drop-off it knows of, where the enemy's workers are, and goes for
+    // the units it sees there before any building.
+    if (stream_ || raidSize_ > 0) {
+        raidGroup_.erase(std::remove_if(raidGroup_.begin(), raidGroup_.end(),
+                                        [&](EntityId id) { return !w.find(id); }),
+                         raidGroup_.end());
+        // Hard: each raider that is idle, on the way, or hitting a building
+        // takes the nearest enemy unit it can see within 7 tiles; a soldier
+        // counts as twice as far as a worker. (Easy raiders just go.)
+        const int64_t reach = int64_t(7) * TILE_SUB;
+        std::vector<std::pair<EntityId, std::vector<EntityId>>> orders;
+        std::vector<EntityId> ordered;
+        for (EntityId id : cfg_.level >= 3 ? raidGroup_ : std::vector<EntityId>{}) {
+            const Entity* a = w.find(id);
+            const Entity* cur = a->order.type == OrderType::Attack ? w.find(a->order.target) : nullptr;
+            if (cur && D.kinds[cur->kind].isUnit()) continue;
+            if (a->order.type != OrderType::Idle && a->order.type != OrderType::Move && !cur) continue;
+            const Entity* best = nullptr;
+            int64_t bd = reach * reach + 1;
+            for (auto& e : w.entities()) {
+                if (!e.alive || e.owner == 0 || e.owner == player_ || !D.kinds[e.kind].isUnit()) continue;
+                if (!w.visible(player_, tileOf(e.pos.x), tileOf(e.pos.y))) continue;
+                int64_t d = dist2(e.pos, a->pos);
+                if (D.kinds[e.kind].carry == 0) d *= 4;
+                if (d < bd) {
+                    bd = d;
+                    best = &e;
+                }
+            }
+            if (!best) continue;
+            bool added = false;
+            for (auto& o : orders)
+                if (o.first == best->id) {
+                    o.second.push_back(id);
+                    added = true;
+                }
+            if (!added) orders.push_back({best->id, {id}});
+            ordered.push_back(id);
+        }
+        for (auto& o : orders) {
+            Command c = make(w, CmdType::Attack);
+            c.units = o.second;
+            c.target = o.first;
+            out.push_back(c);
+        }
+        if (!ordered.empty())
+            idle.erase(std::remove_if(idle.begin(), idle.end(),
+                                      [&](EntityId id) {
+                                          return std::find(ordered.begin(), ordered.end(), id) !=
+                                                 ordered.end();
+                                      }),
+                       idle.end());
+        const Known* tgt = nullptr;
+        for (auto& k : knownEnemy_) {
+            const Entity* e = w.find(k.id);
+            if (!e || !D.kinds[e->kind].dropoffMask) continue;
+            if (!tgt || dist2(k.pos, home) < dist2(tgt->pos, home)) tgt = &k;
+        }
+        auto send = [&](const std::vector<EntityId>& g) {
+            Command c = make(w, CmdType::Move);
+            c.units = g;
+            c.x = tileOf(tgt->pos.x);
+            c.y = tileOf(tgt->pos.y);
+            out.push_back(c);
+            raidGroup_.insert(raidGroup_.end(), g.begin(), g.end());
+        };
+        // Idle raiders already out there wait for the next think's look.
+        std::vector<EntityId> fresh;
+        for (EntityId id : idle)
+            if (std::find(raidGroup_.begin(), raidGroup_.end(), id) == raidGroup_.end())
+                fresh.push_back(id);
+        if (tgt && raidSize_ > 0 && raider >= 0 && w.tick() >= raidFrom_ &&
+            !(go && int(idle.size()) >= need)) {
+            // Turtle: riders in groups of raidSize_; the rest stay home.
+            std::vector<EntityId> riders, rest;
+            for (EntityId id : idle) {
+                const Entity* e = w.find(id);
+                const bool isFresh = std::find(fresh.begin(), fresh.end(), id) != fresh.end();
+                (e && isFresh && e->kind == raider ? riders : rest).push_back(id);
+            }
+            if (int(riders.size()) >= raidSize_) {
+                send(riders);
+                idle = rest;
+                go = go && !idle.empty();
+            }
+        } else if (tgt && stream_ && go && !prey && !fresh.empty()) {
+            // Rusher: every group is a raid.
+            send(fresh);
+            attacked_ = true;
+            return out;
         }
     }
     if (go) attacked_ = true;

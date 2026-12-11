@@ -216,13 +216,20 @@ async function go(url) {
       check(sp.length === 2, 'the two salvagers the mission sends are listed as spawned (' + JSON.stringify(sp) + ')');
       await sleep(400);
       await shot('modes-5-tutorial-done.png');
-      await evalJs(`setTimeout(() => RTS_LOCAL.startMatch({ kind: 'random', style: 'basin', sym: 'rot', seed: 5, ai: 'hard' }), 0); 1`);
+      const badStyle = await evalJs(`RTS_LOCAL.startMatch({ kind: 'random', aiStyle: 'dancer' })`);
+      check(badStyle === false, 'startMatch refuses an unknown AI personality');
+      await evalJs(`setTimeout(() => RTS_LOCAL.startMatch({ kind: 'random', style: 'basin', sym: 'rot', seed: 5, ai: 'hard', aiStyle: 'turtle' }), 0); 1`);
       await sleep(800);
       st = await waitState((s) => s.map === 'random:basin:5:rot');
       check(st && st.map === 'random:basin:5:rot', 'startMatch: a random map (' + (st && st.map) + ')');
       const ai = await evalJs('({ level: RTS_LOCAL.ai, meta: RtsViewer.state().rep.meta.ai, button: document.getElementById("map-button").textContent })');
       check(ai.level === 3 && ai.meta === 3 && /Hard AI/.test(ai.button),
         'startMatch: a hard AI, in the replay header too (' + JSON.stringify(ai) + ')');
+      // AI personality (SRS-AI-008): the one asked for, named for the view.
+      const sty = await evalJs('({ s: RTS_LOCAL.aiStyle, asked: RTS_LOCAL.aiStyles, meta: RtsViewer.state().rep.meta.style })');
+      check(sty.s[2] && sty.s[2].id === 'turtle' && sty.s[2].name === 'Wall-keepers' &&
+        sty.s[2].text.length > 20 && sty.asked === 'turtle' && sty.meta === 'turtle',
+        'startMatch: a chosen AI personality, named in RTS_LOCAL.aiStyle (' + JSON.stringify(sty) + ')');
       // Free-for-all: 4 players, each computer player its own skill.
       const badFfa = await evalJs(`RTS_LOCAL.startMatch({ kind: 'random', players: 5 })`);
       check(badFfa === false, 'startMatch refuses 5 players');
@@ -242,6 +249,12 @@ async function go(url) {
       check(ffa.players === 4 && ffa.ai === '3,1,2' && ffa.n === 4 && ffa.owners.join() === '1,2,3,4' &&
         /4-player free-for-all \(Hard, Easy, Normal\)/.test(ffa.button),
         'a free-for-all: four sides on the map, skills in the replay header (' + JSON.stringify(ffa) + ')');
+      // No personality asked for: hard and easy get the seed's pick,
+      // normal none.
+      const ffaSty = await evalJs('({ s: RTS_LOCAL.aiStyle, asked: RTS_LOCAL.aiStyles })');
+      check(ffaSty.asked === '' && ['rusher', 'boomer', 'turtle'].indexOf(ffaSty.s[2] && ffaSty.s[2].id) >= 0 &&
+        ['rusher', 'boomer', 'turtle'].indexOf(ffaSty.s[3] && ffaSty.s[3].id) >= 0 && !ffaSty.s[4],
+        'a free-for-all: the seed picks easy and hard personalities, normal has none (' + JSON.stringify(ffaSty) + ')');
       await shot('modes-5b-ffa.png');
       // The Map menu shows the rows for players 3 and 4.
       await evalJs(`document.getElementById('map-button').click(); 1`);

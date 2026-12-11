@@ -53,8 +53,32 @@ std::vector<int> parseAiLevels(const std::string& s) {
     return v;
 }
 
+std::vector<int> parseAiStyles(const std::string& s) {
+    std::vector<int> v;
+    if (s.empty()) return v;
+    size_t a = 0;
+    while (a <= s.size()) {
+        size_t b = s.find(',', a);
+        if (b == std::string::npos) b = s.size();
+        v.push_back(std::max(-1, aiStyleFromText(s.substr(a, b - a))));
+        a = b + 1;
+    }
+    return v;
+}
+
+std::string aiStyleLines(const std::vector<BasicAi>& ais) {
+    std::string s;
+    for (auto& ai : ais) {
+        if (ai.style() <= AI_STYLE_PLAIN) continue;
+        const AiStyleInfo& i = aiStyleInfo(ai.style());
+        s += "pstyle " + std::to_string(ai.player()) + " " + i.id + " " + i.name + "|" + i.text + "\n";
+    }
+    return s;
+}
+
 std::vector<BasicAi> makeLiveAis(const World& w, uint64_t seed, int aiLevel,
-                                 const std::vector<int>& aiLevels) {
+                                 const std::vector<int>& aiLevels, const std::string& styles) {
+    const std::vector<int> st = parseAiStyles(styles);
     std::vector<BasicAi> ais;
     for (int p = 2; p <= w.numPlayers(); ++p) {
         if (w.aiLevel(p) <= 0) continue;  // "ai none" stays idle
@@ -62,6 +86,10 @@ std::vector<BasicAi> makeLiveAis(const World& w, uint64_t seed, int aiLevel,
         cfg.level = aiLevel > 0 ? aiLevel : w.aiLevel(p);
         if (size_t(p - 2) < aiLevels.size() && aiLevels[size_t(p - 2)] > 0)
             cfg.level = aiLevels[size_t(p - 2)];
+        int forced = -1;
+        if (st.size() == 1) forced = st[0];
+        else if (size_t(p - 2) < st.size()) forced = st[size_t(p - 2)];
+        cfg.style = resolveAiStyle(w, p, cfg.level, seed, forced);
         ais.emplace_back(p, seed, cfg);
     }
     return ais;
@@ -210,6 +238,11 @@ bool verifyLiveReplay(const std::string& text, const std::string& label, LiveSet
             if (!mode.empty() && mode.back() == '\r') mode.pop_back();
             auto fl = line.find(" flags=");
             if (fl != std::string::npos) s.flags = line.substr(fl + 7, line.find(' ', fl + 7) - fl - 7);
+            auto sty = line.find(" style=");
+            if (sty != std::string::npos) {
+                s.styles = line.substr(sty + 7, line.find(' ', sty + 7) - sty - 7);
+                if (!s.styles.empty() && s.styles.back() == '\r') s.styles.pop_back();
+            }
             auto m = line.find(" map=");
             if (m != std::string::npos) {
                 std::string name = line.substr(m + 5, line.find(' ', m + 5) - m - 5);
@@ -268,14 +301,14 @@ bool verifyLiveReplay(const std::string& text, const std::string& label, LiveSet
         result = "error: " + err;
         return false;
     }
-    std::vector<BasicAi> ais = makeLiveAis(w, s.seed, s.aiLevel, s.aiLevels);
+    std::vector<BasicAi> ais = makeLiveAis(w, s.seed, s.aiLevel, s.aiLevels, s.styles);
     ReplayWriter writer;
     DisplayNames names;
     if (expand) {
         std::string nerr;
         if (!names.load(s.namesPath, nerr)) names.names.clear();
         writer.begin(expand, w, s.mapPath.substr(s.mapPath.find_last_of('/') + 1), s.seed, every,
-                     &names, mode);
+                     &names, mode, aiStyleLines(ais));
     }
     size_t next = 0, checked = 0;
     long firstBad = -1;
@@ -340,11 +373,16 @@ bool LiveMatch::start(const LiveSetup& s, std::FILE* replay, Sink sink, std::str
             mode += (i ? "," : "") + std::to_string(s_.aiLevels[i]);
     }
     if (!s_.flags.empty()) mode += " flags=" + s_.flags;
-    file_.begin(rf_, w_, mapName_, s_.seed, s_.every, &names_, mode);
-    block("@H", ReplayWriter::headerText(w_, mapName_, s_.seed, s_.every, &names_, mode));
+    // Only a chosen personality rides in the meta line; the default is
+    // the seed's pick, which verify makes again from the seed.
+    if (!s_.styles.empty()) mode += " style=" + s_.styles;
+    ais_ = makeLiveAis(w_, s_.seed, s_.aiLevel, s_.aiLevels, s_.styles);
+    const std::string styleLines = aiStyleLines(ais_);
+    file_.begin(rf_, w_, mapName_, s_.seed, s_.every, &names_, mode, styleLines);
+    block("@H", ReplayWriter::headerText(w_, mapName_, s_.seed, s_.every, &names_, mode,
+                                         styleLines));
     block("@K " + std::to_string(w_.tick()), stream_.frameText(w_, false));
     if (w_.hasScenario() || w_.hasWeather()) block("@T " + std::to_string(w_.tick()), storyText(w_, true));
-    ais_ = makeLiveAis(w_, s_.seed, s_.aiLevel, s_.aiLevels);
     return true;
 }
 
