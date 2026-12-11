@@ -80,8 +80,8 @@ TEST(determinism_same_seed_same_hash_every_tick) {  // SRS-SIM-003, SIM-005
     // A change to the sim or to normal's play moves it, on purpose or by
     // mistake; either way, say so here (Peggy's review, 12-11). Saved
     // real matches are checked too (tools/test_saved_matches.sh).
-    // dale-fair: the mirror fix changes every hash on purpose; this is
-    // its own (main and next: a3477cae2c731791).
+    // The fair engine (dale-fair, merged on David's go 2026-12-11) moved
+    // every hash on purpose; before it this was a3477cae2c731791.
     CHECK_MSG(a.finalHash == 0xe32895540d78856aull, "the normal hash moved");
 }
 

@@ -4,8 +4,22 @@ Engine, data, maps, tools and the web-build glue (local-engine.js,
 local-worker.js). Boomhauer's notes on the viewer are in BOOM-NOTES.txt.
 Nothing here is deployed; Hank merges into `next`.
 
-DECISION FOR DAVID: THE FAIRNESS BRANCH (dale-fair, not merged)
+THE FAIRNESS BRANCH (dale-fair): MERGED on David's go, 2026-12-11
 ------------------------------------------------------------------------------
+David said go on 2026-12-11; Hank merged it into next (eec7353), and
+dale-next follows. dale-fair is retired: it is next now. After the
+merge (Dale):
+- the normal hash is e32895540d78856a, asserted in test_determinism
+  (it was a3477cae2c731791; every older mention below is the old
+  engine's);
+- the two saved-match fixtures (tests/fixtures/normal-2p-quiet-a and
+  -b) are re-recorded on the fair engine from the same seeds (11454,
+  11459) and the same one command at tick 556; saved_matches_verify
+  expects MATCH again (they end at 9:34 and 8:37; player 2 wins both);
+- the sample replays are remade (tools/regen_samples.sh): seed 1 goes
+  60 minutes with no winner, seed 4 ends at 36:00, player 1 winning.
+What follows is the case as it was put to David.
+
 The question. In free-for-all, the bottom-left corner won 16 of 32
 decided matches (5-6 for each other corner). Mirrored starts stopped
 being mirror images after about 3 minutes, even in 2-player. dale-fair
@@ -968,8 +982,9 @@ down.
 campaign_1_winnable is now a scripted plain plan against the mission's
 easy AI on 5 seeds. All five win in 15-17 minutes. It replaces a hard
 AI in our seat, which won 4 seeds in 40 (seed 7 was one).
-check_no_float is green. Normal AI is unchanged: the two-AI
-determinism test still ends at hash a3477cae2c731791. The
+check_no_float is green. Normal AI is unchanged; on the fair engine
+the two-AI determinism test ends at hash e32895540d78856a (before the
+merge, a3477cae2c731791). The
 12 saved replays in rts-game/matches verify as before: 6 match, and
 the 6 older ones mismatched before this run too (the 12-08 build gives
 the same split). (12-11, Peggy: for a while this was 4 and 8, because
