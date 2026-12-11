@@ -116,11 +116,23 @@
   // The same text again within a few seconds refreshes the old message
   // instead of stacking a copy.
   var toastList = [];
+  // Toasts sit above a mission's story lines (Dale's #story-log, at the
+  // bottom middle too): M10's raid line and its "Raiders at your camp"
+  // toast came at once, and the toast (J to jump) was hidden behind it.
+  var toastLift = -1;
+  function placeToasts() {
+    var box = $('toasts'), sl = $('story-log');
+    if (!box) return;
+    var h = sl && !sl.hidden && sl.offsetParent ? sl.offsetHeight : 0;
+    var b = h > 0 ? 14 + h + 8 : 16;
+    if (b !== toastLift) { toastLift = b; box.style.bottom = b + 'px'; }
+  }
   // A toast; the same text again while it is up adds to its count
   // ("(x3)") instead of stacking (round 3, Peggy N3). n: how many at once.
   function toast(text, kind, n, onClick) {
     var box = $('toasts'), now = Date.now();
     n = n || 1;
+    placeToasts();
     var old = toastList.filter(function (t) { return t.text === text; })[0];
     if (old) {
       old.count += n;
@@ -766,11 +778,11 @@
   }
   // The rescue mission (M7): its end card counts the folk brought over.
   // M10 also has a civil side, but nobody is rescued there (Bill r5).
-  // Dale's RTS_LOCAL.missionKind when it is there, else the mission id.
+  // Live: Dale's RTS_LOCAL.missionKind; a replay: the mission file.
   function isRescueMission() {
     var L = window.RTS_LOCAL;
-    if (live && L && L.mission && typeof L.missionKind === 'string') return L.missionKind === 'rescue';
-    return (live && L && L.mission ? String(L.mission) : missionFile()) === 'campaign_7';
+    if (live) return !!(L && L.mission && L.missionKind === 'rescue');
+    return missionFile() === 'campaign_7';  // a replay has no kind
   }
   function replayWho() {
     var m = rep.meta, np = m.players || 2;
@@ -1846,6 +1858,111 @@
     if (sp.textContent !== why) { sp.textContent = why; sp.hidden = !why; }
     fordChip.hidden = !head;
   }
+  // --------------------------------------------------------------- zones
+  // A held ground (M9's Market Stones; Dale's hook, map line "zone
+  // stones 36 21 44 29 The Market Stones"): live RTS_LOCAL.zones = [{ id,
+  // name, x0, y0, x1, y1, holder }], tiles inclusive. holder: 1 us, 2 or
+  // 3 that side alone, 0 nobody, -1 contested (World::holderOf); when
+  // a zone has none it is worked out here by the same rule (a soldier
+  // of one side there and nobody else's unit). Drawn like a ford: a
+  // dashed outline in the holder's colour (sand when nobody, a
+  // red-orange flicker when contested), and a chip "Market Stones: ours
+  // / contested / Iron Ferry" while the watches run: until the
+  // objective with the zone's id is settled (M9's "stones"). Optional
+  // extras a later map may give: short (the chip's name), nextTick and
+  // nextName (a countdown), active: false.
+  function zonesNow() {
+    var L = window.RTS_LOCAL;
+    if (!live || !L || !Array.isArray(L.zones) || !L.zones.length) return null;
+    var objs = Array.isArray(L.objectives) ? L.objectives : [];
+    var on = L.zones.filter(function (z) {
+      if (z.active === false) return false;
+      return !objs.some(function (o) { return o && o.id === z.id && o.state !== 0; });
+    });
+    return on.length ? on : null;
+  }
+  function zoneHolder(z, fr) {
+    if (typeof z.holder === 'number') return z.holder;
+    if (!fr) return 0;
+    var x0 = Math.min(z.x0, z.x1), x1 = Math.max(z.x0, z.x1), y0 = Math.min(z.y0, z.y1), y1 = Math.max(z.y0, z.y1);
+    var sides = {}, soldier = {}, n = 0;
+    fr.ents.forEach(function (e) {
+      var k = rep.kinds[e.kind];
+      if (!k || k.cat !== 'u' || !(e.owner > 0)) return;
+      var tx = Math.floor(e.x / sub()), ty = Math.floor(e.y / sub());
+      if (tx < x0 || tx > x1 || ty < y0 || ty > y1) return;
+      if (!sides[e.owner]) { sides[e.owner] = true; n++; }
+      if (!(k.carry > 0)) soldier[e.owner] = true;
+    });
+    if (n > 1) return -1;
+    var only = +Object.keys(sides)[0] || 0;
+    return only && soldier[only] ? only : 0;
+  }
+  function zoneWord(h) {
+    if (h === -1) return 'contested';
+    if (!h) return 'nobody holds them';
+    return live && h === 1 ? 'ours' : pShort(h);
+  }
+  function drawZones() {
+    var zs = zonesNow();
+    if (!zs) return;
+    var fr = rep.frames[frameIndex()];
+    zs.forEach(function (z) {
+      var h = zoneHolder(z, fr);
+      var x0 = Math.min(z.x0, z.x1), y0 = Math.min(z.y0, z.y1), w = Math.abs(z.x1 - z.x0) + 1, hh = Math.abs(z.y1 - z.y0) + 1;
+      var col = h > 0 ? COLORS.p[h] : h === -1 ? '#e8743c' : '#e8d3a8';
+      var pulse = h === -1 ? 0.5 + 0.5 * Math.sin(animT * 7) : 0.5 + 0.5 * Math.sin(animT * 1.6);
+      ctx.save();
+      ctx.globalAlpha = h === 0 ? 0.06 : 0.1 + 0.06 * pulse;
+      ctx.fillStyle = col;
+      ctx.fillRect(x0, y0, w, hh);
+      ctx.globalAlpha = h === 0 ? 0.55 : 0.7 + 0.25 * pulse;
+      ctx.strokeStyle = col;
+      ctx.lineWidth = Math.max(0.05, 2 * view.dpr / view.tile);
+      ctx.setLineDash([0.45, 0.25]);
+      ctx.lineDashOffset = -animT * 0.4;
+      ctx.strokeRect(x0 + 0.05, y0 + 0.05, w - 0.1, hh - 0.1);
+      // Corner stones: four small squares so the ground reads as a place.
+      ctx.setLineDash([]);
+      ctx.globalAlpha = 0.85;
+      ctx.fillStyle = '#d8c8a8';
+      [[x0, y0], [x0 + w, y0], [x0, y0 + hh], [x0 + w, y0 + hh]].forEach(function (c) {
+        ctx.fillRect(c[0] - 0.18, c[1] - 0.18, 0.36, 0.36);
+      });
+      ctx.restore();
+    });
+  }
+  var zoneChip = null;
+  function updateZoneChip() {
+    var zs = zonesNow(), head = '', why = '', h = 0;
+    var t = Math.floor(headTick), tps = rep.meta.tps || 20;
+    var z = zs && !(rep.end && t >= rep.end.tick) ? zs[0] : null;
+    if (z) {
+      h = zoneHolder(z, rep.frames[frameIndex()]);
+      var nm = z.short ? String(z.short) : String(z.name || 'The ground').replace(/^the /i, '');
+      head = nm + ': ' + zoneWord(h);
+      if (z.nextTick > t) {
+        var left = Math.ceil((z.nextTick - t) / tps);
+        why = (z.nextName ? String(z.nextName) : 'Next watch') + ' in ' + Math.floor(left / 60) + ':' + ('0' + left % 60).slice(-2);
+      }
+    }
+    if (!zoneChip) {
+      if (!head) return;
+      zoneChip = el('div', { id: 'zone-chip', role: 'status' }, '<b></b><span></span>');
+      document.getElementById('stage').appendChild(zoneChip);
+    }
+    zoneChip.className = h > 0 ? (live && h === 1 ? 'ours' : 'theirs') : h === -1 ? 'contested' : '';
+    if (h > 0) zoneChip.style.setProperty('--zc', COLORS.p[h]); else zoneChip.style.removeProperty('--zc');
+    var b = zoneChip.firstChild, sp = zoneChip.lastChild;
+    if (b.textContent !== head) b.textContent = head;
+    if (sp.textContent !== why) { sp.textContent = why; sp.hidden = !why; }
+    zoneChip.hidden = !head;
+  }
+  function zonesState() {
+    var zs = zonesNow(), fr = rep && rep.frames.length ? rep.frames[frameIndex()] : null;
+    return { zones: zs ? zs.map(function (z) { return { id: z.id, holder: zoneHolder(z, fr) }; }) : null,
+             chip: zoneChip && !zoneChip.hidden ? zoneChip.textContent : '' };
+  }
   function fordsState() {
     return { fords: fordsNow(), key: ford.key, anim: !!ford.anim,
              chip: fordChip && !fordChip.hidden ? fordChip.textContent : '' };
@@ -1992,6 +2109,7 @@
       things.push(d);
     });
     if (fogView) drawFog(frame);
+    drawZones();  // a known place: above the fog
     lap('memory+fog');
     if (!photo) drawRings(byId, frame);
     lap('rings');
@@ -5874,6 +5992,8 @@
     cue.tick = t;
     // Fords: the tide turning, and the 20 s warning starting.
     updateFordChip();
+    updateZoneChip();
+    placeToasts();
     var fds = fordsNow(), fl = {}, fw = {};
     (fds || []).forEach(function (f) {
       fl[f.id] = !!f.flooded;
@@ -7129,6 +7249,7 @@
     civil: function (p) { return civil(p); },
     rescue: function () { var R = rep ? rescueTally() : newRescue(); return { joined: R.joined.size, taken: R.taken.size }; },
     fords: function () { return fordsState(); },
+    zones: function () { return zonesState(); },
     coach: function () { return { selected: coach.selected, commanded: coach.commanded }; },
     bark: function () { return bark ? { id: bark.id, text: bark.text } : null; },
     // Medals for side p (test hook); { all: true } shows every medal on
