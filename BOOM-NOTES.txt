@@ -852,6 +852,12 @@ PASS 16b: mission 6 fords (Hank's priority, Dale's hook shape)
 - Map key: each side's swatch and name are one unbreakable piece, so
   three named sides (M5) sit on one line instead of wrapping
   "Player 1 (you)" over three columns.
+- Rank-up callouts: a unit of yours reaching 2, 5 or 9 kills (the
+  chevron ranks) gets gold words rising off it ("Breaker: Veteran!")
+  and a short brass call (rankUp, a cue). Live only; kills caught up
+  after a jump or a reset (more than 6 at once) are not called out.
+  Not yet seen firing in a scripted test (the M4 plan's units had 1
+  kill each in the first minute); the logic reads kills.log.
 
 PASS 16c: mission 6 on Dale's engine (e43eb81 merged), arc end
 - M6 live (fast clock, seed 1): RTS_LOCAL.fords has the North and
@@ -868,3 +874,37 @@ PASS 16c: mission 6 on Dale's engine (e43eb81 merged), arc end
   nextMission, campaign_6); a later arc's end says "This story is
   complete.". The campaign-complete panel lists the Long Well's five
   missions only (longWellList).
+
+PASS 17 (fresh session, 2026-12-11; rank-ups, mission 7, fords)
+Merged next 61028e4, then Dale's mission 7 (9ba56bd); native and wasm
+rebuilt.
+- Rank-up callouts checked in a real run: Dale's M4 plan (h1, seed 1)
+  at normal speed, the camera on the unit when RtsViewer.rankUp()
+  first answers. "Outrider: Blooded!" rose at 1:20 (unit 14, 2 kills).
+  Fixes from the check: the words rose from the fallen unit, now from
+  the killer (the kill log keeps kx, ky); they last 2.6 s and rise
+  slower; and the old "more than 6 new kills at once" guard let a
+  fast-clock burst through and dropped real ones, so now a kill more
+  than 4 s of game time behind the play head is not called out (a
+  hidden tab catching up). Scratch: boom/rk.js, rk.sh (FAST=0).
+- Mission 7 civilians (Hank's ask): a side whose name has the word
+  folk, families or villagers (M7's "Field folk"), or one in
+  RTS_LOCAL.civilSides ({ 3: 1 }, a hook for later), is civil: an
+  undyed cream (#e4dcc8) in both colour sets, units, minimap, map key
+  and side panel; the hover ring is cream, not red; a right-click on
+  one walks there (cream order marker, a move bark) instead of an
+  attack. Applied when the names arrive (namesCheck now calls
+  applyTeamColours). Hook: RtsViewer.civil(p).
+- Changing sides (Dale's "do convert"): each unit that changes owner
+  in sight gets a soft ring and dust; per group (6 tiles) one line
+  rises from under the group, "Field folk join us!" (pale green) or
+  "Taken by Iron Ferry" (coral), with a chime (join, a rising
+  three-note triangle) or a falling pair (taken); live, one of them
+  says a thank-you bark ("Take us home!"). Replays too (sound at
+  speed 8 or less). Hook: RtsViewer.joins(). Checked live in M7 seed
+  1: riders sent to the Reed Field knoll, 4 folk joined at 0:23.
+- Dry ford at play zoom (1.47): the sand bar read grey, close to rock
+  and fog. Warmer now: less darkening and blue film, tan ripple
+  ridges, the blue puddles kept. Clearly sand against the river.
+- Note for Dale (engine): soldiers may auto-attack field folk in range
+  if the engine treats every other side as an enemy; worth a check.
