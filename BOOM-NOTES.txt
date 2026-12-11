@@ -323,3 +323,94 @@ MEASUREMENTS (pass 8)
   below" the rest. A profile shows about two thirds of the time is
   software rasterising, not script. Cheap fix taken anyway: the storm
   brown-out is one full-screen fill instead of two.
+
+PASS 9 (intro cards, free-for-all, view options)
+------------------------------------------------
+- Mission intro cards: before a lesson or campaign mission, a briefing
+  card over a small dusk scene: "Tutorial, lesson 2 of 4" (or
+  Campaign, mission n of m, and "won before"), the name, the story
+  line, the opening messages (they would scroll by behind the card)
+  and the objectives. The match waits paused until Begin or Enter;
+  Back to title is there too. Headless browsers skip it; ?intro=1
+  forces it and ?nointro skips it.
+- Free-for-all (Dale's 3-4 players): --p3 / --p4 and their panels;
+  with more than two players the stock lines are icons and numbers so
+  four panels fit; the Fog menu lists every player. Wording: "Every
+  other side is gone". End card: columns in finishing order with a
+  Place row (1st to 4th and when each side was knocked out).
+  Defeated in a free-for-all: the AIs fight on; a banner says so, the
+  fog lifts (my call: nothing left to hide, and it is more fun to
+  watch), Concede hides, Leave (title) and New match are offered, and
+  the end card comes when one side remains.
+- Title: Random map has a Players picker (1 rival, 3-way, 4-way). On
+  windows under 820 px the heading is one line and the pickers wider,
+  so all six choices fit (checked at 1400 x 717 and 1366 x 625).
+- View menu:
+  - Reduce effects: no water shimmer, a plainer dust storm (no sand
+    bands or dark edges, a third of the grit), no night lamps, at most
+    250 particles. Default "auto": after 5 s under 24 fps it turns on
+    by itself, once, with a toast. The menu forces it on or off.
+  - Colour-blind team colours: orange, sky blue, bluish green and
+    reddish purple (a widely used colour-blind-safe set). Panels, map
+    key, art and minimap follow; the goal box names your colour.
+  - Large text: panels, bars, toasts and cards scale up 18%.
+- Water shimmer is batched (one stroke per strength step instead of
+  one per water tile).
+
+MEASUREMENTS (pass 9, four players)
+- A 14-minute 4-player AI replay (random:basin:42:ffa4, 88 x 72) plus
+  200 extra units, every effect on, tilt, 1400 x 860, no GPU, box at
+  load 5 to 10 from other browsers:
+    full effects:     13.7 fps (draw 20.7 ms), 6.8 fps at load 9
+    reduced effects:  18.1 fps (draw 18.0 ms), 8.9 fps at load 9
+  Reduced is about 30% faster either way. Most of the time is still
+  software rasterising; a GPU browser should not need it.
+
+JUDGEMENT CALLS (pass 9)
+- Auto-reduce never turns effects back up by itself (no flapping);
+  the View menu does.
+- Headless test browsers never auto-reduce, so screenshots and smoke
+  tests see the full look.
+- Large text uses CSS zoom on the panels and cards; the canvas labels
+  stay their size.
+
+PASS 10 (speed: draw() under 8 ms with four players)
+----------------------------------------------------
+- Per-section timings first (RtsViewer.camera({ prof: true }), then
+  RtsViewer.laps()). With 4 players, 200 extra units and every effect
+  in tilt: units and buildings 10-14 ms, resource nodes 7 ms,
+  standing rocks 3-4 ms, minimap 1 ms; everything else under 1 ms.
+- Sprite cache: units (top-down), standing figures (tilt), the foot
+  shadow and team ring, and resource nodes are painted once per look
+  into a small offscreen canvas at the current zoom and then stamped
+  with drawImage. Looks are quantised so the cache stays small: 16
+  facings, 8 walk steps, 4 swing steps, 8 idle-motion steps (tied to
+  the stride while walking, so a cloak flaps with the steps); nodes
+  have 12 size steps, and springs and salt pans 8 steps of their 2 s
+  ripple and glint cycle (scrap heaps and gardens hold still). The
+  cache empties on a zoom change and drops its oldest fifth past 3000
+  sprites. Close-ups with and without it look the same.
+- Standing rocks in tilt are one cached layer, redrawn only when the
+  camera moves.
+- The minimap redraws at most 15 times a second; its unit dots are one
+  path per team colour.
+- RtsViewer.camera({ sprites: false }) draws everything directly, for
+  A/B checks.
+
+MEASUREMENTS (pass 10)
+- The 4-player replay + 200 extra units + every effect, 1400 x 860, no
+  GPU, A/B in the same run (box at load 5 to 8, never quiet tonight):
+                      draw() median       fps
+    tilt, before:     24.9 ms             8.5
+    tilt, after:       5.8 ms            35.0
+    top, before:      15.4 ms            17.7
+    top, after:        3.9 ms            50.8
+  Sprite cache: about 7 misses a frame while warming up, then nearly
+  all hits.
+
+JUDGEMENT CALLS (pass 10)
+- Quantised animation: at game speed the 8-step stride and idle
+  motions read as smooth; the slinger's whirl is a blur either way.
+- Units drawn top-down while tilted and zoomed far out (the "lod"
+  discs) go through the same cache; the ground transform stretches
+  the stamp exactly as it did the paths.
