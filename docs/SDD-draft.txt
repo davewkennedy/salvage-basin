@@ -552,7 +552,7 @@ ai=N" in the replay meta line and verify reads it back; rts_headless
 tools/ai_levels.sh plays every pair over seeds, maps and swapped sides.
 
 
-12. SCENARIOS AND TRIGGERS  (SRS-TRG-001..010, TUT, CMP-001)
+12. SCENARIOS AND TRIGGERS  (SRS-TRG-001..010, TUT, CMP-001..004)
 ------------------------------------------------------------------------------
 A scenario lives in the map file after the entities (the full line
 list is at the top of include/rts/scenario.h): "title", "victory
@@ -605,8 +605,34 @@ little water for a worker, for 30 s), so it never runs on stuck.
 Objective texts may carry "{until <s>}"; the web build shows the time
 left to match second <s> (mission 2's hold).
 
+Mission 4 added (2026-12-11):
+- "night": sightOf() gives 3/5 of the sight all match (a storm still
+  2/5; never under 2 tiles). A map rule, so not hashed.
+- "do send <p> <x> <y> [<what>]": the units of <what> (default army).
+  A unit already walking to that tile is left alone, so a trigger that
+  repeats its send ("every 2") does not restart the walk.
+- "do stop <p> [<what>]": they stop, as the Stop command does.
+- "when fired !<id>" without seconds: never fired. (It was always
+  true before; mission 1 only uses the timed form.)
+- "leash" for an "ai none" player: World::holdLeashes, every 8 ticks
+  in the trigger pass, walks back a soldier that idles outside the
+  rectangle (2 tiles of slack) or chases a target out of it. Moves
+  given by "do send" are left alone. A computer player's leash is
+  still BasicAi's.
+The caravan is a set of triggers per stop: "halt" (every 2 s: raiders
+in the stop's zone, so do stop worker), "go" (every 2 s: zone clear,
+so do send worker to the stop), "stall" (hold 20: a message), "push"
+(hold 75: press on regardless) and "arr" (a bearer at the stop). The
+next leg starts 3 s after "arr". So the caravan can be held up but
+never stuck: after 75 s it walks on, and dawn ends the mission.
+
+Mission 5 added (2026-12-11): "do lose 1" in a match of three or more
+players ends it with no winner (winner 0), so a lost finale does not
+run on between the computer players. The map is the generated
+random:canyon:11:ffa3 with seats, a head start and the story.
+
 Missions: maps/tutorial_1..4.txt (tests/test_tutorial.cpp scripts a
-player through each one) and maps/campaign_1..3.txt.
+player through each one) and maps/campaign_1..5.txt.
 
 
 13. WEATHER AND WATER  (SRS-WTH-001..006; src/weather.cpp)
@@ -665,6 +691,7 @@ checker. Each test names the SRS IDs it covers. Key tests:
     line, each condition and action, determinism over a snapshot;
   - missions (test_tutorial): a scripted player wins each tutorial;
     campaign 1's story, storm and raids, and a hard AI wins it;
+    missions 4 and 5: a scripted win and a rash plan that ends;
   - weather (test_weather): off by default, seeded and warned storms,
     sight and speed cut, springs refill, scenario storms;
   - AI levels: easy < normal < hard worker counts after 8 minutes.

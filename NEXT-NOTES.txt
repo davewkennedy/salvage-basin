@@ -111,6 +111,29 @@ WHAT'S NEW
 15. Mission 1's tip was wrong. It said a Salvage Yard takes water, but
    a yard takes only scrap, salt and crops. Water goes home to the HQ,
    and the tip now says so.
+16. Campaign mission 4: "The Night Caravan" (maps/campaign_4.txt).
+   Escort six water bearers by night from the springs, round the
+   Bend, to Lantern Rock. The bearers walk the road on their own and
+   halt while raiders are near their next stop. After 20 s held up
+   they say so; after 75 s they press on anyway. There are five
+   ambushes by the Ash Wind (a new clan from the dunes), two scenario
+   storms and optional lookouts on a ledge. If the lookouts live, a
+   horn calls a bigger ambush at the Dry Wash. Bring 3 of the 6
+   bearers in before dawn (12:00). Won mission 3: two Slingers join.
+   New scenario lines for it: "night" (sight 3/5), "do stop", "do send
+   ... worker", "when fired !id" meaning never fired, and "leash" for
+   an "ai none" player (the sim holds it). See the SDD, section 12.
+17. Campaign mission 5: "The Long Well" (maps/campaign_5.txt), the
+   finale. A free-for-all on the generated map random:canyon:11:ffa3:
+   the Ash Wind (normal AI, far corner) and the Rust Gate (easy AI,
+   next door; its young chiefs broke the peace) march for the
+   springs and fight each other too. Raze both halls. The last line
+   closes the arc that mission 1 opened: the Long Well runs again.
+   Every earlier win pays out: veterans (1), scrap (2), water (3) and
+   Lantern Rock riders (4). Losing (hall down, or "stranded") ends
+   the match with no winner instead of running on between the AIs.
+   Mission 3's endings no longer say "The end."
+   The play order is M1 to M5, so nextMission chains 3 to 4 to 5.
 
 HOW TO TRY IT
 ------------------------------------------------------------------------------
@@ -127,7 +150,9 @@ HOW TO TRY IT
 
 TESTS
 ------------------------------------------------------------------------------
-95 unit tests, plus CTest 8/8 (mapgen_check is new; live verify now
+106 unit tests (missions 4 and 5 added 7: a scripted win and a rash plan
+for each, the ai-none leash, the new scenario lines, night), plus
+CTest 8/8 (mapgen_check is new; live verify now
 covers a 4-player match). Wasm parity passes. Web smoke and modes
 smoke pass; modes smoke covers the Map menu, tutorial 1 to its first
 objective (flags, glide, spawned ids), a hard AI on a random map, a
@@ -149,6 +174,22 @@ the same split).
 
 JUDGEMENT CALLS (David: change any of these)
 ------------------------------------------------------------------------------
+- Mission 4 is short and sharp: the escort plan in the tests wins in
+  5-6 minutes, with all six bearers, on 5 seeds, with and without
+  killing the lookouts. A rash escort that runs ahead loses at 3:45.
+  The test bot sees through the night, and a person does not, so it
+  should play harder than that. Dawn is at 12:00, which leaves time
+  for halts. The bearers are Salvagers ({worker}): no new unit kind,
+  so nothing new to draw.
+- Mission 4 night: sight is 3/5 all match. The canvas shows it only
+  through the fog (a darker tint would be Boomhauer's call).
+- Mission 5 levels: Ash Wind normal, Rust Gate easy. With both normal,
+  a hard AI in our seat won 1 of 5 fresh. With these levels it wins 4
+  of 5 fresh, and 5 of 5 with all four carry-overs. Player 1 also
+  gets a head start (400 water, 300 scrap, 5 workers, 3 soldiers): by
+  the story, we're the strongest camp by now.
+- Mission 5 loss: "do lose 1" among 3+ players ends the match with no
+  winner (the end card says loss). It used to leave the AIs to fight on.
 - Mission 1 forgives a lost army (Hank's call, after Bill lost it). A
   sensible plan wins it in about 16 minutes: guard the Hollow, attack at
   18, fight the nearest enemy first. The obvious mistake is marching the
@@ -230,20 +271,11 @@ KNOWN GAPS / NEXT
 - Won missions are remembered per browser only (localStorage).
 - Only hard uses storms (it attacks under their cover). No level has
   a real mop-up phase.
-- Campaign missions 4+ (the SRS asks for ten in the end).
-  Hank asked for missions 4 and 5 on 12-11. Dale stopped before them
-  because his session context was full, so a fresh session should
-  pick them up. The plan, and what is ready for it:
-  - M4, a night escort of a water caravan through storm country.
-    Spawn the caravan as player-1 units, and use "when area" for its
-    arrival. Scenario storms ("do storm") hide the raiders; "leash"
-    keeps the ambushers by the road; "hold" can mean "caravan stopped
-    under attack for N s".
-  - M5, the finale against two clans in FFA seats (random:*:ffa3
-    shows how the seats work). The story should close the arc of the
-    intro cards; Boomhauer writes the card text, through Hank.
-  - Each mission needs a scripted-win test (see playMission1 in
-    tests/test_tutorial.cpp) and a rash-plan test that never gets
-    stuck (see campaign_1_forgives_a_lost_army: end in a win or in a
-    clean "stranded" loss). Carry-over M3 -> M4 -> M5 uses won_*
-    flags (see campaign_2's veterans). Merge into dale-fair after.
+- Missions 6-10 (the SRS asks for ten in the end). Missions 1-5 make a
+  complete arc (the Long Well runs dry, then runs again), so a second
+  arc could start fresh.
+- Intro and outro cards for missions 4 and 5: Hank holds the story
+  beats for Boomhauer.
+- Nobody has played missions 4 and 5 by hand yet, only the test bots.
+  A playtest (Bill) should check the night is not too dark, and that
+  halted bearers read clearly on the canvas.
