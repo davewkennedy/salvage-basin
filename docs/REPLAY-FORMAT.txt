@@ -7,8 +7,8 @@ Reader:    viewer/replay-parse.js (tests: tests/viewer/test_parse.js).
 
 A replay is plain text, one record per line, fields split by single
 spaces. It stores what the viewer needs to draw a match, not the inputs
-needed to re-simulate it (a later, smaller "commands only" replay can
-re-run the sim; SRS-CMD-006). Positions are sim sub-units (256 per
+needed to re-simulate it. A much smaller commands-only file (RTSC,
+below; SRS-CMD-006) can re-run the sim. Positions are sim sub-units (256 per
 tile); ticks are sim ticks (20 per second). Readers skip lines whose tag
 they do not know, and lines starting with '#'.
 
@@ -70,6 +70,21 @@ OTHER RECORDS
                                            3; no other fields)
   end tick=<t> winner=<p> hash=<16 hex>    last line; winner -1 = none,
                                            0 = draw
+
+COMMANDS-ONLY REPLAY ("RTSC", version 1; added 2026-12-10)
+  RTSC 1
+  meta ...                                 the same meta line
+  C ...                                    every command, as above
+  F <tick> <hash>                          checkpoints: every 200 ticks
+                                           (10 s) and the last frame
+  end tick=<t> winner=<p> hash=<16 hex>
+  Live matches only: the computer players and the scenario re-run from
+  the meta line (seed, map, mode with ai= and flags=). Made by
+  rts_live --compact F OUT; rts_live --verify reads either kind;
+  rts_live --expand F OUT re-runs it and writes the full RTSR, byte for
+  byte the original for a replay that verifies. A 16-minute match with
+  164 commands: 11.5 MB as RTSR, 9.7 KB as RTSC. The viewer does not
+  read RTSC; expand it first.
 
 SIZE
   About 1.5-1.8 MB for a 13-16 minute match at one frame per second

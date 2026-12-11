@@ -325,6 +325,10 @@ SRS-CMD-006  The game shall be able to record the command list of a
              match and replay it to the identical final state hash.
   Rationale: Replays, bug reports, regression tests.
   Source: assumption.   Priority: P2   Verify: T
+  Status 2026-12-10: live replays verify from their commands; a
+          commands-only file (RTSC 1, rts_live --compact) is about
+          1/1000 the size and expands back to the full replay
+          (tools/test_live_verify.sh).
 
 3.6 Economy  (area ECO)
 

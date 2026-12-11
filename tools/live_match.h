@@ -50,8 +50,17 @@ bool makeLiveWorld(const LiveSetup& s, World& w, std::string& err);
 // every frame hash and the end hash. `label` names it in warnings, which
 // go to `warnings` (one per line); `result` gets the one-line verdict
 // ending in MATCH or MISMATCH. Returns true on MATCH.
+// With `expand` set, also writes the full replay (RTSR, frames every
+// <every> ticks as in the meta line) of the rerun there: that turns a
+// commands-only file back into one the viewer can play.
 bool verifyLiveReplay(const std::string& text, const std::string& label, LiveSetup s,
-                      std::string& result, std::string& warnings);
+                      std::string& result, std::string& warnings, std::FILE* expand = nullptr);
+
+// A commands-only replay ("RTSC 1", docs/REPLAY-FORMAT.txt) from a full
+// live replay or another RTSC: the meta line, every command, a hash
+// checkpoint every `checkEvery` ticks (and the last), the end line.
+// Kilobytes instead of megabytes; rts_live --verify and --expand read it.
+std::string compactLiveReplay(const std::string& text, uint32_t checkEvery = 200);
 
 class LiveMatch {
 public:
