@@ -1269,6 +1269,7 @@
     ctx.fillStyle = '#1c1611';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     if (!rep) return;
+    if (!proj.isTop()) drawSky();
     var cur = currentEntities(), frame = cur.frame;
     var byId = new Map();
     cur.list.forEach(function (d) { byId.set(d.e.id, d); });
@@ -1745,6 +1746,52 @@
   // the clock of the match (Fx.dayTint); at night, lamps glow at the
   // finished buildings. Toggle: the Day button (opts.day).
   var lastTint = null;
+  // Tilt view: behind the board, a sky that follows the time of day
+  // (dusty by day, copper late, plum at dusk, deep blue with stars at
+  // night) fading to the dark below. One gradient fill and, at night,
+  // a few hundred tiny star rects.
+  var SKY = [[0, 127, 100, 72], [0.25, 140, 116, 84], [0.45, 154, 90, 52], [0.55, 92, 47, 69],
+             [0.68, 13, 19, 40], [0.82, 13, 19, 40], [0.92, 106, 60, 60], [1, 127, 100, 72]];
+  var stars = null;
+  function drawSky() {
+    if (!opts.day) return;
+    var tick = phaseTest !== null ? Math.round(phaseTest * 9600) : Math.floor(headTick);
+    var ph = Fx.dayTint(tick).phase, c = SKY[0];
+    for (var i = 0; i < SKY.length - 1; i++) {
+      var a = SKY[i], b = SKY[i + 1];
+      if (ph >= a[0] && ph <= b[0]) {
+        var f = (ph - a[0]) / (b[0] - a[0]);
+        c = [0, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f, a[3] + (b[3] - a[3]) * f];
+        break;
+      }
+    }
+    var W = canvas.width, H = canvas.height;
+    var g = ctx.createLinearGradient(0, 0, 0, H * 0.75);
+    g.addColorStop(0, 'rgb(' + Math.round(c[1]) + ',' + Math.round(c[2]) + ',' + Math.round(c[3]) + ')');
+    g.addColorStop(1, '#1c1611');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+    var night = Math.max(0, 1 - Math.abs(ph - 0.75) / 0.12);
+    if (night <= 0.02 || lowFx()) return;
+    if (!stars) {
+      stars = [];
+      var R = 12345;
+      for (var k = 0; k < 220; k++) {
+        R = (R * 1103515245 + 12345) & 0x7fffffff; var x = R / 0x7fffffff;
+        R = (R * 1103515245 + 12345) & 0x7fffffff; var y = R / 0x7fffffff;
+        R = (R * 1103515245 + 12345) & 0x7fffffff; var m = R / 0x7fffffff;
+        stars.push([x, y * y * 0.6, 0.4 + m * 1.2, m * 6.28]);
+      }
+    }
+    var d = view.dpr;
+    ctx.fillStyle = '#f4f0ff';
+    stars.forEach(function (st) {
+      ctx.globalAlpha = night * (1 - st[1] / 0.6) * (0.55 + 0.45 * Math.sin(animT * 1.7 + st[3]));
+      var r = st[2] * d;
+      ctx.fillRect(st[0] * W, st[1] * H, r, r);
+    });
+    ctx.globalAlpha = 1;
+  }
   // Weather: each match's seed picks clear sky, scattered clouds or a
   // broken sky, and cloud shadows drift across the ground with the
   // wind, over buildings and units alike. Their place is a function of
