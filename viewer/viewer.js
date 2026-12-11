@@ -1070,6 +1070,36 @@
   }
   // The last alert's place; J or a click on its toast goes there.
   var lastAlert = null;
+  // A story line about raiders at your camp (M5's "Ash Wind raiders at
+  // our Cistern Hall!", Bill 4): find the raiders you can see nearest
+  // your buildings (else your hall), make that the last alert, ping the
+  // minimap and give a toast that J or a click follows.
+  function raidAlert() {
+    var fr = rep.frames[rep.frames.length - 1], S = sub(), mine = [], best = null;
+    fr.ents.forEach(function (e) {
+      if (e.owner === 1 && rep.kinds[e.kind].cat === 'b') mine.push(e);
+    });
+    if (!mine.length) return;
+    var hall = mine.filter(function (e) { return rep.kinds[e.kind].key === 'hq'; })[0] || mine[0];
+    fr.ents.forEach(function (e) {
+      var k = rep.kinds[e.kind];
+      if (!e.owner || e.owner === 1 || civil(e.owner) || k.cat !== 'u' || !k.attack || !canSee(fr, 1, e)) return;
+      mine.forEach(function (b) {
+        var d = Math.hypot(e.x - b.x, e.y - b.y) / S;
+        if (d < 14 && (!best || d < best.d)) best = { d: d, b: b };
+      });
+    });
+    var near = best ? best.b : hall, sx = 0, sy = 0, n = 0;
+    fr.ents.forEach(function (e) {
+      var k = rep.kinds[e.kind];
+      if (!e.owner || e.owner === 1 || civil(e.owner) || k.cat !== 'u' || !k.attack || !canSee(fr, 1, e)) return;
+      if (Math.hypot(e.x - near.x, e.y - near.y) / S < 14) { sx += e.x; sy += e.y; n++; }
+    });
+    var x = n ? sx / n / S : near.x / S, y = n ? sy / n / S : near.y / S;
+    lastAlert = { x: x, y: y, raid: true, n: n };
+    pings.push({ x: x, y: y, t: Date.now(), col: '#ff5a4a' });
+    toast(n ? 'Raiders at your camp: ' + n + ' in sight' : 'Raiders at your ' + kindName(near.kind), 'alert', 1, jumpToAlert);
+  }
   function jumpToAlert() {
     if (!lastAlert) { toast('No recent alerts', 'info'); return; }
     glideTo(lastAlert.x, lastAlert.y);
@@ -3235,9 +3265,14 @@
       });
       if (wk + army + bld > 0) sideSeen[p] = true;
       if (quietSides && p !== 1 && !sideSeen[p]) continue;
+      // A side seen once that has nothing left is out (Bill 4: a clan
+      // wiped out in M5 still said "hidden by fog"), even if the sim
+      // has not flagged it.
+      var out = P.defeated || (p !== 1 && sideSeen[p] && wk + army + bld === 0);
       html += '<div class="pl' + (fogView && p !== fogView ? ' slim' : '') + ' p' + p + '"><div class="name">' + esc(pName(p)) +
-        (live && p === 1 ? ' (you)' : '') + (P.defeated ? ' <span class="defeated">defeated</span>' : '') + '</div>';
+        (live && p === 1 ? ' (you)' : '') + (out ? ' <span class="defeated">defeated</span>' : '') + '</div>';
       if (fogView && p !== fogView) {
+        if (out) { html += '</div>'; continue; }
         // Under one player's fog the others' economy is hidden, live and
         // in replays (switch Fog to All to see everything).
         html = html.replace(/<\/div>$/, ' <span class="kv">(hidden by fog)</span></div>') + '</div>';
@@ -3252,9 +3287,13 @@
       // a no-build escort): just the head count, no red "full" hint.
       var noRoom = !hall && P.cap === 0 && (!live || !!missionInfo());
       var full = live && p === 1 && !P.defeated && P.pop >= P.cap && !noRoom;
+      // More units than room (buildings lost, Bill 4): a quiet note,
+      // not the red "full" nag.
+      var over = full && P.pop > P.cap;
       html += '<div class="stats"><span class="st"><span class="kv" title="Units you have / room for units. ' + esc(name('shelter')) +
         's and the ' + esc(name('hq')) + ' add room.">Pop</span> ' + P.pop + (noRoom ? '' : ' of ' + P.cap + ' room') + '</span>' +
-        (full ? ' <span class="popfull">(' + esc(popFullHint(fr)) + ')</span>' : '') +
+        (over ? ' <span class="poplost" data-tip="Buildings that gave room were lost. Your units stay; build more room to train again.">(room lost)</span>'
+          : full ? ' <span class="popfull">(' + esc(popFullHint(fr)) + ')</span>' : '') +
         ' <span class="st"><span class="kv" data-tip="' + esc(name('worker')) + 's gather resources and build. Idle ones wear a ... bubble; the Idle button or . picks the next.">' + esc(name('worker')) + 's</span> ' + wk + '</span>' +
         ' <span class="st"><span class="kv" data-tip="Fighters: every unit that does not gather.">Army</span> ' + army + '</span>' +
         ' <span class="st"><span class="kv" data-tip="Buildings standing, finished or not.">Bldg</span> ' + bld + '</span></div></div>';
@@ -5052,6 +5091,7 @@
                        birds: !paused && !(rep && rep.end) && (!opts.day || !lastTint || lastTint.night < 0.15) ? 1 : 0 });
       }
       storyCues();
+      soundHint();
       updateGroupsLabel();
       updateIdle();
       updateTip();
@@ -5200,6 +5240,7 @@
       // runner's "they will sound the horn", nor "No horn sounds".
       if (/\bA horn\b|\bwar horns?\b/.test(fresh)) cuePlay('hornCall', 1);
       else cuePlay('storyMsg', 0.7);
+      if (/\braiders? (at|on|near) our\b/i.test(fresh)) raidAlert();
     }
     cue.log = log.length;
     var objs = Array.isArray(L.objectives) ? L.objectives : [], now = {};
@@ -5209,6 +5250,24 @@
       if (cue.objs && cue.objs[o.id] === 0 && o.state === 2) cuePlay('objFail');
     });
     cue.objs = now;
+  }
+  // Sound starts off (no autoplay), so a first-time player may never
+  // know there is any (Bill 4): once, 4 s into the first live match,
+  // while the choice has never been made, a toast says how to turn it
+  // on. Remembered in localStorage rts.soundHint.
+  var soundHinted = false;
+  function soundHint() {
+    if (soundHinted || !live || titleOpen || introOpen || livePaused || !rep || rep.end) return;
+    if (headTick - rep.frames[0].tick < 4 * (rep.meta.tps || 20)) return;
+    soundHinted = true;
+    try {
+      if (localStorage.getItem('rts.sound') !== null || localStorage.getItem('rts.soundHint')) return;
+      localStorage.setItem('rts.soundHint', '1');
+    } catch (e) { return; }
+    if (Sfx.isOn()) return;
+    toast('This game has sound: press M, or the speaker button at the top, to turn it on.', 'info');
+    var t = toastList[toastList.length - 1];
+    if (t) t.until = Date.now() + 9000;
   }
   function playFxSounds() {
     var ev = fx.events;
@@ -6346,6 +6405,8 @@
     // The last rank-up called out live: { id, rank, t, x, y } (tests).
     rankUp: function () { return rankSeen.last || null; },
     joins: function () { return joins.slice(); },
+    // The last alert's place ({ x, y, raid, n } or null; tests).
+    alert: function () { return lastAlert; },
     civil: function (p) { return civil(p); },
     fords: function () { return fordsState(); },
     coach: function () { return { selected: coach.selected, commanded: coach.commanded }; },

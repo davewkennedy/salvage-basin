@@ -908,3 +908,23 @@ rebuilt.
   ridges, the blue puddles kept. Clearly sand against the river.
 - Note for Dale (engine): soldiers may auto-attack field folk in range
   if the engine treats every other side as an enemy; worth a check.
+
+PASS 17b, Bill's round 4 first batch (viewer items)
+- Raid warning (LOW-MED): a new story line with "raider(s) at/on/near
+  our" (M5's "Ash Wind raiders at our Cistern Hall!") calls
+  raidAlert(): the fighters you can see within 14 tiles of one of
+  your buildings (nearest building first), else your hall, become the
+  last alert; the minimap pings there and an alert toast ("Raiders at
+  your camp: 3 in sight", or "Raiders at your Cistern Hall") follows
+  on a click or J, like "under attack". No new hook needed. Space
+  stays pause (the paused plate and How to play say so); J is the
+  jump key. Hook: RtsViewer.alert(). Checked on M5 with an injected
+  story line: toast, ping, the click glides to the hall.
+- Side panel: a side seen once that has no units or buildings left
+  says "defeated" (and drops "hidden by fog"), even if the sim has not
+  flagged it. More units than room (room buildings lost) shows a
+  quiet italic "(room lost)" with a tip, not the red "full" nag.
+- Sound hint: once, 4 s into the first live match, while sound has
+  never been chosen (no rts.sound), a 9 s toast: "This game has
+  sound: press M, or the speaker button at the top, to turn it on."
+  Remembered in rts.soundHint.
