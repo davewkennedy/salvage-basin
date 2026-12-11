@@ -1376,6 +1376,31 @@ void World::resolveTerrain() {
     }
 }
 
+// Spawn on the open ring tile nearest the map centre (ties: first
+// clockwise from the top-left). Facing the centre keeps mirrored starts
+// equal; a fixed corner favoured one side. The random map generator
+// checks with this that both HQs spawn on mirror-image tiles.
+bool trainSpawnTile(const Grid& g, int tx, int ty, int s, int& ox, int& oy) {
+    int x0 = tx - 1, y0 = ty - 1, x1 = tx + s, y1 = ty + s;
+    std::vector<std::pair<int, int>> ring;
+    for (int x = x0; x <= x1; ++x) ring.push_back({x, y0});
+    for (int y = y0 + 1; y <= y1; ++y) ring.push_back({x1, y});
+    for (int x = x1 - 1; x >= x0; --x) ring.push_back({x, y1});
+    for (int y = y1 - 1; y > y0; --y) ring.push_back({x0, y});
+    const Vec2 centre{g.w * TILE_SUB / 2, g.h * TILE_SUB / 2};
+    int64_t bestD = INT64_MAX;
+    for (auto& [x, y] : ring) {
+        if (!g.passable(x, y)) continue;
+        int64_t d = dist2(tileCenterVec(x, y), centre);
+        if (d < bestD) {
+            bestD = d;
+            ox = x;
+            oy = y;
+        }
+    }
+    return bestD != INT64_MAX;
+}
+
 void World::updateBuildings() {
     const GameData& D = *data_;
     for (size_t p = 1; p < players_.size(); ++p) {
@@ -1404,29 +1429,8 @@ void World::updateBuildings() {
         TrainItem& head = b.trainQ.front();
         if (head.ticksLeft > 0) --head.ticksLeft;
         if (head.ticksLeft > 0) continue;
-        // Spawn on the open ring tile nearest the map centre (ties: first
-        // clockwise from the top-left). Facing the centre keeps mirrored
-        // starts equal; a fixed corner favoured one side.
-        int s = K(D, b).size;
-        int x0 = b.tx - 1, y0 = b.ty - 1, x1 = b.tx + s, y1 = b.ty + s;
-        std::vector<std::pair<int, int>> ring;
-        for (int x = x0; x <= x1; ++x) ring.push_back({x, y0});
-        for (int y = y0 + 1; y <= y1; ++y) ring.push_back({x1, y});
-        for (int x = x1 - 1; x >= x0; --x) ring.push_back({x, y1});
-        for (int y = y1 - 1; y > y0; --y) ring.push_back({x0, y});
-        const Vec2 centre{grid_.w * TILE_SUB / 2, grid_.h * TILE_SUB / 2};
-        int64_t bestD = INT64_MAX;
         int bx = 0, by = 0;
-        for (auto& [x, y] : ring) {
-            if (!grid_.passable(x, y)) continue;
-            int64_t d = dist2(tileCenterVec(x, y), centre);
-            if (d < bestD) {
-                bestD = d;
-                bx = x;
-                by = y;
-            }
-        }
-        if (bestD != INT64_MAX) {
+        if (trainSpawnTile(grid_, b.tx, b.ty, K(D, b).size, bx, by)) {
             spawns.push_back({head.kind, b.owner, bx, by, b.id});
             ++P.pop;
             b.trainQ.erase(b.trainQ.begin());

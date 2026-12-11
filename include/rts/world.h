@@ -145,6 +145,10 @@ struct WorldStats {
     uint64_t deliveries = 0;
 };
 
+// Where a building of size s at tx,ty puts a newly trained unit: the
+// open ring tile nearest the map centre. False if the ring is closed.
+bool trainSpawnTile(const Grid& g, int tx, int ty, int s, int& ox, int& oy);
+
 class World {
 public:
     static constexpr int PATH_BUDGET = 24;  // A* searches per tick

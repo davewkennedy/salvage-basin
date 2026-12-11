@@ -17,6 +17,7 @@ add_library(rts_sim STATIC
   src/path.cpp
   src/world.cpp
   src/ai.cpp
+  src/mapgen.cpp
 )
 target_include_directories(rts_sim PUBLIC include)
 
@@ -43,6 +44,7 @@ add_executable(rts_tests
   tests/test_sim.cpp
   tests/test_determinism.cpp
   tests/test_perf.cpp
+  tests/test_mapgen.cpp
 )
 target_link_libraries(rts_tests PRIVATE rts_sim)
 target_compile_definitions(rts_tests PRIVATE
@@ -75,3 +77,8 @@ add_test(NAME live_replay_verify
   COMMAND bash ${CMAKE_SOURCE_DIR}/tools/test_live_verify.sh ${CMAKE_SOURCE_DIR} ${CMAKE_BINARY_DIR})
 add_test(NAME viewer_smoke
   COMMAND bash ${CMAKE_SOURCE_DIR}/tools/test_viewer_smoke.sh ${CMAKE_SOURCE_DIR} ${CMAKE_BINARY_DIR})
+
+# Random maps (rts/mapgen.h): print one, or check many for fairness.
+add_executable(rts_mapgen tools/rts_mapgen.cpp)
+target_link_libraries(rts_mapgen PRIVATE rts_sim)
+add_test(NAME mapgen_check COMMAND rts_mapgen --check 60 --data ${CMAKE_SOURCE_DIR}/data/kinds.txt)

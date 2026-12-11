@@ -1,4 +1,5 @@
 #include "rts/map.h"
+#include "rts/mapgen.h"
 
 #include <cstdlib>
 #include <sstream>
@@ -120,6 +121,9 @@ bool MapDef::parse(const std::string& text, const std::string& file, MapDef& out
 }
 
 bool MapDef::loadFile(const std::string& path, MapDef& out, std::string& err) {
+    // "random:<style>:<seed>[:<sym>]" (also under maps/): generated.
+    MapGenParams gp;
+    if (parseMapSpec(path, gp)) return generateMap(gp, out, err);
     std::string text;
     if (!readTextFile(path, text)) {
         err = path + ": cannot open";
