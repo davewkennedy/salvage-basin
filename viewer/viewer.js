@@ -65,7 +65,7 @@
   var toastList = [];
   // A toast; the same text again while it is up adds to its count
   // ("(x3)") instead of stacking (round 3, Peggy N3). n: how many at once.
-  function toast(text, kind, n) {
+  function toast(text, kind, n, onClick) {
     var box = $('toasts'), now = Date.now();
     n = n || 1;
     var old = toastList.filter(function (t) { return t.text === text; })[0];
@@ -81,6 +81,12 @@
     var el = document.createElement('div');
     el.className = 'toast' + (kind ? ' ' + kind : '');
     el.textContent = n > 1 ? text + ' (x' + n + ')' : text;
+    if (onClick) {
+      el.classList.add('go');
+      el.title = 'Click or press J to look';
+      el.appendChild(Object.assign(document.createElement('kbd'), { textContent: 'J' }));
+      el.onclick = onClick;
+    }
     box.appendChild(el);
     toastList.push({ text: text, el: el, until: now + 4000, count: n });
     while (toastList.length > 4) toastList.shift().el.remove();
@@ -485,7 +491,8 @@
     if (attackPrev && fr !== attackPrev && !rep.end) {
       var text = underAttack(attackPrev, fr);
       if (text) {
-        toast(text, 'alert');
+        if (attackWhere) lastAlert = { x: attackWhere.x, y: attackWhere.y };
+        toast(text, 'alert', 1, attackWhere ? jumpToAlert : null);
         if (attackWhere) pings.push({ x: attackWhere.x, y: attackWhere.y, t: Date.now(), col: '#ff5a4a' });
       }
     }
@@ -590,11 +597,36 @@
     applyCam();
   }
   function lookAt(tx, ty) {
+    glide = null;
     cam.cx = tx;
     cam.cy = ty;
     applyCam();
   }
+  // A smooth camera move (alerts): eases over about half a second; any
+  // other camera move cancels it.
+  var glide = null;
+  function glideTo(tx, ty) {
+    glide = { x0: cam.cx, y0: cam.cy, x1: tx, y1: ty, t: 0, dur: 0.55 };
+  }
+  function updateGlide(dt) {
+    if (!glide) return;
+    glide.t = Math.min(glide.dur, glide.t + dt);
+    var u = glide.t / glide.dur, e = u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
+    var g = glide;
+    cam.cx = g.x0 + (g.x1 - g.x0) * e;
+    cam.cy = g.y0 + (g.y1 - g.y0) * e;
+    applyCam();
+    if (glide === g && g.t >= g.dur) glide = null;
+  }
+  // The last alert's place; J or a click on its toast goes there.
+  var lastAlert = null;
+  function jumpToAlert() {
+    if (!lastAlert) { toast('No recent alerts', 'info'); return; }
+    glideTo(lastAlert.x, lastAlert.y);
+    pings.push({ x: lastAlert.x, y: lastAlert.y, t: Date.now(), col: '#ff5a4a' });
+  }
   function panBy(dxPx, dyPx) {
+    glide = null;
     var d = proj.screenDelta(dxPx, dyPx);
     cam.cx += d.x;
     cam.cy += d.y;
@@ -668,18 +700,75 @@
       mctx.drawImage(fogCanvas, 1, 1, rep.w, rep.h, ox, oy, s * rep.w, s * rep.h);
       mctx.imageSmoothingEnabled = true;
     }
+    // A light vignette so the edges of the map read as edges.
+    var mv = mctx.createRadialGradient(ox + s * rep.w / 2, oy + s * rep.h / 2, Math.min(s * rep.w, s * rep.h) * 0.3,
+                                       ox + s * rep.w / 2, oy + s * rep.h / 2, Math.hypot(s * rep.w, s * rep.h) * 0.55);
+    mv.addColorStop(0, 'rgba(30,18,8,0)');
+    mv.addColorStop(1, 'rgba(30,18,8,.45)');
+    mctx.fillStyle = mv;
+    mctx.fillRect(ox, oy, s * rep.w, s * rep.h);
+    // Resources as small diamonds, buildings as outlined blocks, units
+    // as outlined dots (drawn last, on top).
+    var md = view.dpr, units = [];
+    mctx.lineWidth = Math.max(1, md * 0.8);
+    mctx.strokeStyle = 'rgba(20,12,6,.85)';
     list.forEach(function (d) {
       if (!canSee(frame, fogView, d.e)) return;
       var k = rep.kinds[d.e.kind], x = ox + d.x / sub() * s, y = oy + d.y / sub() * s;
       if (k.cat === 'n') {
+        var rr = Math.max(1.6 * md, s * 0.45);
         mctx.fillStyle = COLORS.res[k.resource] || '#ccc';
-        mctx.fillRect(x - s * 0.4, y - s * 0.4, s * 0.8, s * 0.8);
-      } else {
+        mctx.beginPath();
+        mctx.moveTo(x, y - rr); mctx.lineTo(x + rr, y); mctx.lineTo(x, y + rr); mctx.lineTo(x - rr, y);
+        mctx.closePath();
+        mctx.fill();
+      } else if (k.cat === 'b') {
+        var z = Math.max(3 * md, k.size * s * 0.9);
         mctx.fillStyle = COLORS.p[d.e.owner] || '#888';
-        var z = k.cat === 'b' ? k.size * s : Math.max(2 * view.dpr, s * 0.9);
+        mctx.globalAlpha = d.e.built ? 1 : 0.55;
         mctx.fillRect(x - z / 2, y - z / 2, z, z);
+        mctx.globalAlpha = 1;
+        mctx.strokeRect(x - z / 2, y - z / 2, z, z);
+      } else {
+        units.push([x, y, COLORS.p[d.e.owner] || '#888']);
       }
     });
+    var ur = Math.max(1.6 * md, s * 0.5);
+    units.forEach(function (u) {
+      mctx.fillStyle = u[2];
+      mctx.beginPath();
+      mctx.arc(u[0], u[1], ur, 0, Math.PI * 2);
+      mctx.fill();
+      mctx.stroke();
+    });
+    // Dust storm: the minimap browns out too, with bands drifting
+    // across; a warning makes the frame pulse.
+    var sl = typeof storm !== 'undefined' ? storm.lvl : 0;
+    if (sl > 0.02) {
+      mctx.save();
+      mctx.beginPath();
+      mctx.rect(ox, oy, s * rep.w, s * rep.h);
+      mctx.clip();
+      mctx.fillStyle = 'rgba(150,100,52,' + (0.5 * Math.min(1, sl * 1.4)).toFixed(3) + ')';
+      mctx.fillRect(ox, oy, s * rep.w, s * rep.h);
+      for (var sb = 0; sb < 3; sb++) {
+        var bx = ox + ((storm.t * 18 * md + sb * W / 3) % (W + 60 * md)) - 30 * md;
+        mctx.fillStyle = 'rgba(205,160,100,' + (0.3 * sl).toFixed(3) + ')';
+        mctx.beginPath();
+        mctx.moveTo(bx, oy); mctx.lineTo(bx + 14 * md, oy);
+        mctx.lineTo(bx - 10 * md, oy + H); mctx.lineTo(bx - 24 * md, oy + H);
+        mctx.closePath();
+        mctx.fill();
+      }
+      mctx.restore();
+    }
+    var warn = window.RTS_STORM_TEST || (window.RTS_LOCAL && window.RTS_LOCAL.storm);
+    if (warn === 'warn') {
+      var pulse = 0.5 + 0.5 * Math.sin(Date.now() / 250);
+      mctx.strokeStyle = 'rgba(224,164,88,' + (0.4 + 0.5 * pulse).toFixed(3) + ')';
+      mctx.lineWidth = 2 * md;
+      mctx.strokeRect(ox + md, oy + md, s * rep.w - 2 * md, s * rep.h - 2 * md);
+    }
     // Pings: where something happened (under attack), fading rings.
     var nowMs = Date.now();
     pings = pings.filter(function (p) { return nowMs - p.t < 3000; });
@@ -699,14 +788,29 @@
     mctx.beginPath();
     mctx.rect(ox, oy, s * rep.w, s * rep.h);
     mctx.clip();
-    mctx.strokeStyle = '#ffe9a8';
-    mctx.lineWidth = Math.max(1, view.dpr);
+    // Outside the view is dimmed a little; the view itself has a brass
+    // edge with a dark line under it.
+    var quad = proj.viewQuad();
     mctx.beginPath();
-    proj.viewQuad().forEach(function (q, i) {
+    mctx.rect(ox, oy, s * rep.w, s * rep.h);
+    quad.forEach(function (q, i) {
       var qx = ox + q.x * s, qy = oy + q.y * s;
       if (i) mctx.lineTo(qx, qy); else mctx.moveTo(qx, qy);
     });
     mctx.closePath();
+    mctx.fillStyle = 'rgba(15,9,4,.28)';
+    mctx.fill('evenodd');
+    mctx.beginPath();
+    quad.forEach(function (q, i) {
+      var qx = ox + q.x * s, qy = oy + q.y * s;
+      if (i) mctx.lineTo(qx, qy); else mctx.moveTo(qx, qy);
+    });
+    mctx.closePath();
+    mctx.strokeStyle = 'rgba(20,12,6,.8)';
+    mctx.lineWidth = Math.max(2, 2.5 * view.dpr);
+    mctx.stroke();
+    mctx.strokeStyle = '#f0c878';
+    mctx.lineWidth = Math.max(1, 1.2 * view.dpr);
     mctx.stroke();
     mctx.restore();
     mini.dataset.s = String(s);
@@ -853,6 +957,7 @@
     drawStorm();
     things.forEach(function (d) { drawBar(d, rep.kinds[d.e.kind]); });
     drawOrders(byId);
+    if (live) drawIdleMarks(byId);
     drawRallies(byId, frame);
     if (placing >= 0 && mouse.in) drawGhost();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -1279,6 +1384,43 @@
   }
 
   // Rally points of the selected buildings: a dashed line and a flag.
+  // Your idle salvagers wear a small "..." bubble that bobs, so they
+  // stand out without opening the Idle button.
+  function drawIdleMarks(byId) {
+    if (!rep || rep.end) return;
+    var d = view.dpr;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    idleWorkers().forEach(function (id) {
+      var u = byId.get(id);
+      if (!u) return;
+      var k = rep.kinds[u.e.kind], p = scr(u.x, u.y);
+      var up = proj.isTop() || unitDrawR(k) < 6 * d ? unitDrawR(k) * 1.1 : figureH(k) * view.tile + 2 * d;
+      var bob = Math.sin(animT * 3 + id) * 2 * d;
+      var x = p.x, y = p.y - up - 9 * d + bob, w = 18 * d, h = 11 * d;
+      if (x < -20 || y < -20 || x > canvas.width + 20 || y > canvas.height + 20) return;
+      ctx.globalAlpha = 0.75 + 0.25 * Math.sin(animT * 4 + id);
+      ctx.fillStyle = 'rgba(40,28,16,.85)';
+      ctx.strokeStyle = '#e0a458';
+      ctx.lineWidth = Math.max(1, d);
+      Art.roundRect(ctx, x - w / 2, y - h / 2, w, h, 4 * d);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(x - 2.5 * d, y + h / 2 - 0.5 * d);
+      ctx.lineTo(x, y + h / 2 + 3.5 * d);
+      ctx.lineTo(x + 2.5 * d, y + h / 2 - 0.5 * d);
+      ctx.fill();
+      ctx.fillStyle = '#ffd08a';
+      for (var i = -1; i <= 1; i++) {
+        var a = Math.max(0, Math.sin(animT * 5 - i * 0.9 + id));
+        ctx.beginPath();
+        ctx.arc(x + i * 4.5 * d, y - a * 1.2 * d, 1.4 * d, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    });
+  }
+
   function drawRallies(byId, frame) {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     selected.forEach(function (id) {
@@ -1298,20 +1440,53 @@
       ctx.stroke();
       ctx.setLineDash([]);
       ctx.globalAlpha = 1;
-      var h = Math.max(10, t * 1.1), wv = Math.sin(animT * 5) * h * 0.06;
-      ctx.lineWidth = Math.max(1.5, t / 8);
+      var h = Math.max(16 * view.dpr, t * 1.2), col = COLORS.p[d.e.owner] || '#ffe14d';
+      // Ground ring, pulsing outward.
+      var pr = (animT * 0.8) % 1;
+      proj.at(ctx, ra.x + 0.5, ra.y + 0.5, 0);
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 0.05;
+      ctx.globalAlpha = 0.8 * (1 - pr);
+      ctx.beginPath(); ctx.arc(0, 0, 0.2 + pr * 0.45, 0, Math.PI * 2); ctx.stroke();
+      ctx.globalAlpha = 0.35;
+      ctx.fillStyle = 'rgba(30,20,10,1)';
+      ctx.beginPath(); ctx.ellipse(0.06, 0.06, 0.16, 0.1, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.globalAlpha = 1;
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      // Pole and knob.
+      ctx.lineCap = 'round';
+      ctx.lineWidth = Math.max(1.5, h / 14);
       ctx.strokeStyle = '#3b2c1e';
+      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x1, y1 - h); ctx.stroke();
+      ctx.fillStyle = '#d8b46a';
+      ctx.beginPath(); ctx.arc(x1, y1 - h, Math.max(1.5, h / 12), 0, Math.PI * 2); ctx.fill();
+      // Cloth: top and bottom edges ripple as a travelling wave.
+      var fw = h * 0.75, fh = h * 0.42, top = y1 - h * 0.95, N = 8, i, u, wy;
+      var wave = function (u) { return Math.sin(u * 5.5 - animT * 7) * fh * 0.13 * u; };
       ctx.beginPath();
-      ctx.moveTo(x1, y1);
-      ctx.lineTo(x1, y1 - h);
-      ctx.stroke();
-      ctx.fillStyle = COLORS.p[d.e.owner] || '#ffe14d';
-      ctx.beginPath();
-      ctx.moveTo(x1, y1 - h);
-      ctx.quadraticCurveTo(x1 + h * 0.35, y1 - h * 0.85 + wv, x1 + h * 0.7, y1 - h * 0.78 + wv);
-      ctx.quadraticCurveTo(x1 + h * 0.35, y1 - h * 0.62 - wv, x1, y1 - h * 0.55);
+      ctx.moveTo(x1, top);
+      for (i = 1; i <= N; i++) { u = i / N; ctx.lineTo(x1 + u * fw, top + wave(u) + u * fh * 0.08); }
+      for (i = N; i >= 0; i--) {
+        u = i / N; wy = top + fh + wave(u) - u * fh * 0.08;
+        // A swallowtail notch at the free end.
+        ctx.lineTo(x1 + u * fw - (i === N ? fw * 0.12 : 0), wy - (i === N ? fh * 0.5 : 0));
+        if (i === N) ctx.lineTo(x1 + u * fw, wy);
+      }
       ctx.closePath();
+      var cg = ctx.createLinearGradient(x1, 0, x1 + fw, 0);
+      cg.addColorStop(0, col);
+      cg.addColorStop(1, Art.shade(col, 0.75));
+      ctx.fillStyle = cg;
       ctx.fill();
+      ctx.strokeStyle = 'rgba(20,12,6,.6)';
+      ctx.lineWidth = Math.max(1, view.dpr * 0.8);
+      ctx.stroke();
+      // A light stripe across the cloth.
+      ctx.strokeStyle = 'rgba(255,240,210,.55)';
+      ctx.lineWidth = Math.max(1, fh * 0.12);
+      ctx.beginPath();
+      for (i = 0; i <= N - 1; i++) { u = i / N; ctx[i ? 'lineTo' : 'moveTo'](x1 + u * fw, top + fh * 0.5 + wave(u)); }
+      ctx.stroke();
     });
   }
 
@@ -1814,6 +1989,7 @@
     if (ev.key === '+' || ev.key === '=') zoomAt(1.25, canvas.width / 2, canvas.height / 2);
     if (ev.key === '-' || ev.key === '_') zoomAt(0.8, canvas.width / 2, canvas.height / 2);
     if (live && (ev.key === 'h' || ev.key === 'H')) lookHome();
+    if (live && (ev.key === 'j' || ev.key === 'J')) jumpToAlert();
     if (live && (ev.key === 's' || ev.key === 'S')) {
       var ids = ownSelected().map(function (e) { return e.id; });
       if (ids.length) send({ type: 'stop', units: ids });
@@ -2070,6 +2246,7 @@
       ageGoal();
       updatePan(dt);
       updateTurn(dt);
+      updateGlide(dt);
       updateGroupsLabel();
       updateIdle();
       updateTip();
