@@ -789,3 +789,12 @@ owner); native and wasm rebuilt.
   workers or bearers; "No army to select" otherwise). Newly selected
   units flash a small spreading ring (up to 16; not with Reduce
   effects). How to play lists both.
+- Colour-blind check of the standard team colours (Machado 2009
+  simulation, CIELAB delta E between each pair of sides): red P1 and
+  green P3 were 6 apart under deuteranopia (M5: you against the Rust
+  Gate) and blue P2 and purple P4 only 3. P3 is now a lighter olive
+  (#a7c04a, was #7d9a3b) and P4 a deep purple (#5e2a7e, was #9b59b6):
+  the worst pair under deuteranopia, protanopia, tritanopia or normal
+  vision is now 20 (P2-P4, deuteranopia), and both still stand out
+  on sand (41 and 86). The colour-blind set (View menu) was already
+  16 or more. Scratch: boom/cvd.js.

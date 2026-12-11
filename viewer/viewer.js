@@ -45,7 +45,7 @@
   } catch (e) { /* no storage */ }
 
   var COLORS = {
-    p: [null, '#c8553d', '#3f7cac', '#7d9a3b', '#9b59b6', '#d4a017', '#1abc9c', '#e67e22', '#7f8c8d'],
+    p: [null, '#c8553d', '#3f7cac', '#a7c04a', '#5e2a7e', '#d4a017', '#1abc9c', '#e67e22', '#7f8c8d'],
     res: ['#4aa3d8', '#a8714a', '#f4f1ea', '#7aa33c'],
     resDark: ['#1f5f86', '#4a2c18', '#a89f8f', '#3e5c18'],
     unexplored: '#140f0b',
