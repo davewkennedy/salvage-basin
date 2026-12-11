@@ -1,0 +1,104 @@
+// Scenarios: data-driven triggers in a map file (SRS-TRG-001..010, SDD
+// section 12). A trigger has conditions (all must hold) and actions; it
+// fires once, or again every N seconds while its conditions hold. The
+// sim runs them each tick, deterministically, like everything else.
+//
+// Map file lines (after the rows; '#' and '//' rules as for maps):
+//   title <text>                     mission title (shown at the start)
+//   victory standard|none            none: only triggers win or lose
+//   trigger <id> [every <seconds>]   starts a trigger; then its lines:
+//   when time >= <seconds>
+//   when units <player> <what> <cmp> <n>      alive units
+//   when buildings <player> <what> <cmp> <n>  finished buildings
+//   when area <player> <what> <x0> <y0> <x1> <y1> [<cmp> <n>]
+//                                    units (or building centres) in the
+//                                    tiles; default ">= 1"
+//   when stock <player> <res> <cmp> <n>       res: name or 0..3
+//   when fired <trigger id> [<seconds>]       fired (that long ago)
+//   when lost <player> <what> <cmp> <n>       units/buildings it lost
+//   do message <text>                 a line for player 1 to read
+//   do objective <id> <text>          a new objective
+//   do complete <id>  |  do fail <id>
+//   do spawn <kind> <owner> <x> <y> [count]
+//   do reveal <player> <x0> <y0> <x1> <y1> [seconds]
+//   do give <player> <res> <n>       (negative takes)
+//   do send <player> <x> <y>          its army (not workers) moves there
+//   do mark <id> <x> <y> <text>   |   do unmark <id>   (map marker)
+//   do win <player>  |  do lose <player>
+// <what>: a kind name, or any (units and buildings), army (units that
+// cannot gather), worker (units that can), building. <cmp>: >= <= == > <
+// !=. Coordinates are tiles. Text runs to the end of the line.
+#pragma once
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace rts {
+
+enum class CondType : uint8_t { Time, Units, Buildings, Area, Stock, Fired, Lost };
+enum class ActType : uint8_t {
+    Message, Objective, Complete, Fail, Spawn, Reveal, Give, Send, Mark, Unmark, Win, Lose
+};
+enum class Cmp : uint8_t { Ge, Le, Eq, Gt, Lt, Ne };
+
+// Special <what> values (else a kind index).
+constexpr int WHAT_ANY = -1, WHAT_ARMY = -2, WHAT_WORKER = -3, WHAT_BUILDING = -4;
+
+struct TrigCond {
+    CondType type = CondType::Time;
+    int player = 0;
+    std::string what;     // as written; resolved by World::create
+    int whatKind = WHAT_ANY;
+    Cmp cmp = Cmp::Ge;
+    int32_t n = 0;        // count, amount, or ticks (time, fired)
+    int x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+    int res = 0;
+    std::string ref;      // trigger id (fired)
+    int refIndex = -1;
+};
+
+struct TrigAct {
+    ActType type = ActType::Message;
+    std::string text;     // message / objective / marker text
+    std::string id;       // objective or marker id
+    std::string kind;     // spawn
+    int kindIndex = -1;
+    int player = 0;
+    int x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+    int32_t n = 0;        // count, amount, or ticks (reveal)
+    int res = 0;
+};
+
+struct TriggerDef {
+    std::string id;
+    int32_t everyTicks = 0;  // 0 = fires once
+    std::vector<TrigCond> when;
+    std::vector<TrigAct> acts;
+    int line = 0;
+};
+
+struct ScenarioDef {
+    bool present = false;          // any scenario line in the map
+    std::string title;
+    bool standardVictory = true;
+    std::vector<TriggerDef> triggers;
+};
+
+// Parses one scenario line: w = its words, raw = the line (texts are
+// taken from it as written). Returns false and sets err if the line is
+// malformed; `known` is false when the first word is not a scenario
+// keyword at all. Kind names are checked later, by World::create.
+bool parseScenarioLine(const std::vector<std::string>& w, const std::string& raw, int line,
+                       ScenarioDef& sc, std::string& err, bool& known);
+
+// What the player is told (World::story(), output only, never hashed).
+enum class StoryType : uint8_t { Message, Objective, Mark, Unmark, Title };
+struct StoryLine {
+    StoryType type = StoryType::Message;
+    std::string id;
+    std::string text;
+    int state = 0;  // objective: 0 active, 1 done, 2 failed
+    int x = 0, y = 0;
+};
+
+}  // namespace rts

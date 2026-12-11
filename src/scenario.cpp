@@ -1,0 +1,512 @@
+// Scenario triggers (rts/scenario.h, SDD section 12): the map-file
+// parser for scenario lines and World's trigger runner. Integer maths
+// only; triggers run in file order each tick, after the units and
+// buildings and before fog and the victory check.
+#include <algorithm>
+#include <cstdlib>
+
+#include "rts/scenario.h"
+#include "rts/world.h"
+
+namespace rts {
+
+namespace {
+
+constexpr uint32_t NEVER = 0xffffffffu;
+
+bool toInt(const std::string& s, int32_t& v) {
+    if (s.empty() || s.size() > 11) return false;
+    char* end = nullptr;
+    long long r = std::strtoll(s.c_str(), &end, 10);
+    if (!end || *end != '\0' || r < -10000000 || r > 10000000) return false;
+    v = int32_t(r);
+    return true;
+}
+
+bool toCmp(const std::string& s, Cmp& c) {
+    if (s == ">=") c = Cmp::Ge;
+    else if (s == "<=") c = Cmp::Le;
+    else if (s == "==" || s == "=") c = Cmp::Eq;
+    else if (s == ">") c = Cmp::Gt;
+    else if (s == "<") c = Cmp::Lt;
+    else if (s == "!=") c = Cmp::Ne;
+    else return false;
+    return true;
+}
+
+bool cmpHolds(int32_t a, Cmp c, int32_t b) {
+    switch (c) {
+        case Cmp::Ge: return a >= b;
+        case Cmp::Le: return a <= b;
+        case Cmp::Eq: return a == b;
+        case Cmp::Gt: return a > b;
+        case Cmp::Lt: return a < b;
+        case Cmp::Ne: return a != b;
+    }
+    return false;
+}
+
+// Resource: a name from [resources] (res_a..) or 0..3. Names are checked
+// against the data later; here only the index form and res_x.
+bool toRes(const std::string& s, int& r) {
+    if (s.size() == 1 && s[0] >= '0' && s[0] < char('0' + NUM_RES)) {
+        r = s[0] - '0';
+        return true;
+    }
+    if (s.size() == 5 && s.rfind("res_", 0) == 0 && s[4] >= 'a' && s[4] < char('a' + NUM_RES)) {
+        r = s[4] - 'a';
+        return true;
+    }
+    return false;
+}
+
+// The text of a line after its first n words, as written.
+std::string restAfter(const std::string& raw, int n) {
+    size_t i = 0;
+    for (int k = 0; k < n; ++k) {
+        while (i < raw.size() && (raw[i] == ' ' || raw[i] == '\t')) ++i;
+        while (i < raw.size() && raw[i] != ' ' && raw[i] != '\t') ++i;
+    }
+    while (i < raw.size() && (raw[i] == ' ' || raw[i] == '\t')) ++i;
+    std::string s = raw.substr(i);
+    while (!s.empty() && (s.back() == ' ' || s.back() == '\t' || s.back() == '\r')) s.pop_back();
+    return s;
+}
+
+int32_t secs(int32_t s) { return s * TICKS_PER_SEC; }
+
+}  // namespace
+
+bool parseScenarioLine(const std::vector<std::string>& w, const std::string& raw, int line,
+                       ScenarioDef& sc, std::string& err, bool& known) {
+    known = true;
+    const std::string& k = w[0];
+    auto bad = [&](const std::string& m) {
+        err = m;
+        return false;
+    };
+    if (k == "title") {
+        sc.present = true;
+        sc.title = restAfter(raw, 1);
+        if (sc.title.empty()) return bad("title needs a text");
+        return true;
+    }
+    if (k == "victory") {
+        sc.present = true;
+        if (w.size() != 2 || (w[1] != "standard" && w[1] != "none"))
+            return bad("expected 'victory standard' or 'victory none'");
+        sc.standardVictory = w[1] == "standard";
+        return true;
+    }
+    if (k == "trigger") {
+        sc.present = true;
+        TriggerDef t;
+        t.line = line;
+        if (w.size() != 2 && !(w.size() == 4 && w[2] == "every"))
+            return bad("expected 'trigger <id> [every <seconds>]'");
+        t.id = w[1];
+        for (auto& o : sc.triggers)
+            if (o.id == t.id) return bad("duplicate trigger id '" + t.id + "'");
+        if (w.size() == 4) {
+            int32_t s;
+            if (!toInt(w[3], s) || s < 1 || s > 36000) return bad("every: 1..36000 seconds");
+            t.everyTicks = secs(s);
+        }
+        sc.triggers.push_back(t);
+        return true;
+    }
+    if (k == "when") {
+        if (sc.triggers.empty()) return bad("'when' before any 'trigger'");
+        TrigCond c;
+        if (w.size() < 2) return bad("'when' needs a condition");
+        const std::string& t = w[1];
+        int32_t v;
+        if (t == "time") {
+            c.type = CondType::Time;
+            if (w.size() != 4 || !toCmp(w[2], c.cmp) || !toInt(w[3], v) || v < 0)
+                return bad("expected 'when time <cmp> <seconds>'");
+            c.n = secs(v);
+        } else if (t == "units" || t == "buildings" || t == "lost") {
+            c.type = t == "units" ? CondType::Units : t == "buildings" ? CondType::Buildings
+                                                                       : CondType::Lost;
+            if (w.size() != 6 || !toInt(w[2], v) || !toCmp(w[4], c.cmp) || !toInt(w[5], c.n))
+                return bad("expected 'when " + t + " <player> <what> <cmp> <n>'");
+            c.player = v;
+            c.what = w[3];
+        } else if (t == "area") {
+            c.type = CondType::Area;
+            int32_t a[5];
+            c.n = 1;
+            if ((w.size() != 8 && w.size() != 10) || !toInt(w[2], a[0]) || !toInt(w[4], a[1]) ||
+                !toInt(w[5], a[2]) || !toInt(w[6], a[3]) || !toInt(w[7], a[4]) ||
+                (w.size() == 10 && (!toCmp(w[8], c.cmp) || !toInt(w[9], c.n))))
+                return bad("expected 'when area <player> <what> <x0> <y0> <x1> <y1> [<cmp> <n>]'");
+            c.player = a[0];
+            c.what = w[3];
+            c.x0 = std::min(a[1], a[3]);
+            c.x1 = std::max(a[1], a[3]);
+            c.y0 = std::min(a[2], a[4]);
+            c.y1 = std::max(a[2], a[4]);
+        } else if (t == "stock") {
+            c.type = CondType::Stock;
+            if (w.size() != 6 || !toInt(w[2], v) || !toRes(w[3], c.res) || !toCmp(w[4], c.cmp) ||
+                !toInt(w[5], c.n))
+                return bad("expected 'when stock <player> <res_a..res_d|0..3> <cmp> <n>'");
+            c.player = v;
+        } else if (t == "fired") {
+            c.type = CondType::Fired;
+            if (w.size() != 3 && w.size() != 4) return bad("expected 'when fired <id> [<seconds>]'");
+            c.ref = w[2];
+            c.n = 0;
+            if (w.size() == 4) {
+                if (!toInt(w[3], v) || v < 0) return bad("fired: seconds must be >= 0");
+                c.n = secs(v);
+            }
+        } else {
+            return bad("unknown condition '" + t + "'");
+        }
+        sc.triggers.back().when.push_back(c);
+        return true;
+    }
+    if (k == "do") {
+        if (sc.triggers.empty()) return bad("'do' before any 'trigger'");
+        if (w.size() < 2) return bad("'do' needs an action");
+        TrigAct a;
+        const std::string& t = w[1];
+        int32_t v[6];
+        auto ints = [&](size_t from, size_t n) {
+            if (w.size() < from + n) return false;
+            for (size_t i = 0; i < n; ++i)
+                if (!toInt(w[from + i], v[i])) return false;
+            return true;
+        };
+        if (t == "message") {
+            a.type = ActType::Message;
+            a.text = restAfter(raw, 2);
+            if (a.text.empty()) return bad("message needs a text");
+        } else if (t == "objective") {
+            a.type = ActType::Objective;
+            if (w.size() < 4) return bad("expected 'do objective <id> <text>'");
+            a.id = w[2];
+            a.text = restAfter(raw, 3);
+        } else if (t == "complete" || t == "fail" || t == "unmark") {
+            a.type = t == "complete" ? ActType::Complete : t == "fail" ? ActType::Fail
+                                                                       : ActType::Unmark;
+            if (w.size() != 3) return bad("expected 'do " + t + " <id>'");
+            a.id = w[2];
+        } else if (t == "spawn") {
+            a.type = ActType::Spawn;
+            if (!(w.size() == 6 || w.size() == 7) || !ints(3, w.size() - 3))
+                return bad("expected 'do spawn <kind> <owner> <x> <y> [count]'");
+            a.kind = w[2];
+            a.player = v[0];
+            a.x0 = v[1];
+            a.y0 = v[2];
+            a.n = w.size() == 7 ? v[3] : 1;
+            if (a.n < 1 || a.n > 50) return bad("spawn count: 1..50");
+        } else if (t == "reveal") {
+            a.type = ActType::Reveal;
+            if (!(w.size() == 7 || w.size() == 8) || !ints(2, w.size() - 2))
+                return bad("expected 'do reveal <player> <x0> <y0> <x1> <y1> [seconds]'");
+            a.player = v[0];
+            a.x0 = std::min(v[1], v[3]);
+            a.x1 = std::max(v[1], v[3]);
+            a.y0 = std::min(v[2], v[4]);
+            a.y1 = std::max(v[2], v[4]);
+            a.n = secs(w.size() == 8 ? v[5] : 10);
+        } else if (t == "give") {
+            a.type = ActType::Give;
+            if (w.size() != 5 || !toInt(w[2], v[0]) || !toRes(w[3], a.res) || !toInt(w[4], a.n))
+                return bad("expected 'do give <player> <res> <n>'");
+            a.player = v[0];
+        } else if (t == "send") {
+            a.type = ActType::Send;
+            if (w.size() != 5 || !ints(2, 3)) return bad("expected 'do send <player> <x> <y>'");
+            a.player = v[0];
+            a.x0 = v[1];
+            a.y0 = v[2];
+        } else if (t == "mark") {
+            a.type = ActType::Mark;
+            if (w.size() < 5 || !toInt(w[3], v[0]) || !toInt(w[4], v[1]))
+                return bad("expected 'do mark <id> <x> <y> <text>'");
+            a.id = w[2];
+            a.x0 = v[0];
+            a.y0 = v[1];
+            a.text = restAfter(raw, 5);
+        } else if (t == "win" || t == "lose") {
+            a.type = t == "win" ? ActType::Win : ActType::Lose;
+            if (w.size() != 3 || !toInt(w[2], v[0])) return bad("expected 'do " + t + " <player>'");
+            a.player = v[0];
+        } else {
+            return bad("unknown action '" + t + "'");
+        }
+        sc.triggers.back().acts.push_back(a);
+        return true;
+    }
+    known = false;
+    return bad("not a scenario line");
+}
+
+// ------------------------------------------------------------ World side
+
+bool World::resolveScenario(std::string& err) {
+    firedAt_.assign(scen_.triggers.size(), NEVER);
+    if (!scen_.present) return true;
+    const GameData& D = *data_;
+    const int np = numPlayers();
+    auto fail = [&](const TriggerDef& t, const std::string& m) {
+        err = "trigger '" + t.id + "' (line " + std::to_string(t.line) + "): " + m;
+        return false;
+    };
+    auto what = [&](const std::string& s, int& out) {
+        if (s == "any") out = WHAT_ANY;
+        else if (s == "army") out = WHAT_ARMY;
+        else if (s == "worker") out = WHAT_WORKER;
+        else if (s == "building") out = WHAT_BUILDING;
+        else {
+            out = D.find(s);
+            if (out < 0) return false;
+        }
+        return true;
+    };
+    for (auto& t : scen_.triggers) {
+        for (auto& c : t.when) {
+            if (c.type != CondType::Time && c.type != CondType::Fired &&
+                (c.player < 1 || c.player > np))
+                return fail(t, "no player " + std::to_string(c.player));
+            if (!c.what.empty() && !what(c.what, c.whatKind))
+                return fail(t, "unknown kind '" + c.what + "'");
+            if (c.type == CondType::Fired) {
+                for (size_t i = 0; i < scen_.triggers.size(); ++i)
+                    if (scen_.triggers[i].id == c.ref) c.refIndex = int(i);
+                if (c.refIndex < 0) return fail(t, "no trigger '" + c.ref + "'");
+            }
+        }
+        for (auto& a : t.acts) {
+            bool needsPlayer = a.type == ActType::Spawn || a.type == ActType::Reveal ||
+                               a.type == ActType::Give || a.type == ActType::Send ||
+                               a.type == ActType::Win || a.type == ActType::Lose;
+            if (needsPlayer && (a.player < 1 || a.player > np))
+                return fail(t, "no player " + std::to_string(a.player));
+            if (a.type == ActType::Spawn) {
+                a.kindIndex = D.find(a.kind);
+                if (a.kindIndex < 0) return fail(t, "unknown kind '" + a.kind + "'");
+                if (D.kinds[size_t(a.kindIndex)].isNode())
+                    return fail(t, "cannot spawn a resource node");
+            }
+        }
+    }
+    return true;
+}
+
+int32_t World::lost(int p, int kind) const {
+    if (p < 1 || p >= int(lost_.size()) || kind < 0 || kind >= int(lost_[size_t(p)].size()))
+        return 0;
+    return lost_[size_t(p)][size_t(kind)];
+}
+
+bool World::whatMatches(int what, const Entity& e) const {
+    const KindDef& kd = data_->kinds[e.kind];
+    switch (what) {
+        case WHAT_ANY: return !kd.isNode();
+        case WHAT_ARMY: return kd.isUnit() && kd.carry == 0;
+        case WHAT_WORKER: return kd.isUnit() && kd.carry > 0;
+        case WHAT_BUILDING: return kd.isBuilding();
+        default: return int(e.kind) == what;
+    }
+}
+
+bool World::condHolds(const TrigCond& c) const {
+    switch (c.type) {
+        case CondType::Time: return cmpHolds(int32_t(tick_), c.cmp, c.n);
+        case CondType::Units:
+        case CondType::Buildings: {
+            int32_t n = 0;
+            for (auto& e : ents_) {
+                if (!e.alive || e.owner != c.player || !whatMatches(c.whatKind, e)) continue;
+                const KindDef& kd = data_->kinds[e.kind];
+                if (c.type == CondType::Units ? kd.isUnit() : (kd.isBuilding() && e.built)) ++n;
+            }
+            return cmpHolds(n, c.cmp, c.n);
+        }
+        case CondType::Area: {
+            // Units by the tile they stand on, buildings by their centre
+            // tile (foundations count: "build it here").
+            int32_t n = 0;
+            for (auto& e : ents_) {
+                if (!e.alive || e.owner != c.player || !whatMatches(c.whatKind, e)) continue;
+                int x = tileOf(e.pos.x), y = tileOf(e.pos.y);
+                if (x >= c.x0 && x <= c.x1 && y >= c.y0 && y <= c.y1) ++n;
+            }
+            return cmpHolds(n, c.cmp, c.n);
+        }
+        case CondType::Stock:
+            return cmpHolds(players_[size_t(c.player)].stock[c.res], c.cmp, c.n);
+        case CondType::Fired: {
+            uint32_t at = firedAt_[size_t(c.refIndex)];
+            return at != NEVER && tick_ >= at + uint32_t(c.n);
+        }
+        case CondType::Lost: {
+            int32_t n = 0;
+            for (size_t k = 0; k < data_->kinds.size(); ++k) {
+                Entity probe;
+                probe.kind = uint16_t(k);
+                if (whatMatches(c.whatKind, probe)) n += lost(c.player, int(k));
+            }
+            return cmpHolds(n, c.cmp, c.n);
+        }
+    }
+    return false;
+}
+
+void World::doAction(const TrigAct& a) {
+    const GameData& D = *data_;
+    auto setObjective = [&](const std::string& id, int state, const std::string* text) {
+        for (auto& o : objectives_)
+            if (o.id == id) {
+                o.state = state;
+                if (text) o.text = *text;
+                story_.push_back(o);
+                return;
+            }
+        if (!text) return;  // completing an objective never given: ignored
+        StoryLine o;
+        o.type = StoryType::Objective;
+        o.id = id;
+        o.text = *text;
+        o.state = state;
+        objectives_.push_back(o);
+        story_.push_back(o);
+    };
+    switch (a.type) {
+        case ActType::Message: {
+            StoryLine s;
+            s.type = StoryType::Message;
+            s.text = a.text;
+            story_.push_back(s);
+            break;
+        }
+        case ActType::Objective: setObjective(a.id, 0, &a.text); break;
+        case ActType::Complete: setObjective(a.id, 1, nullptr); break;
+        case ActType::Fail: setObjective(a.id, 2, nullptr); break;
+        case ActType::Spawn: {
+            const KindDef& kd = D.kinds[size_t(a.kindIndex)];
+            int placed = 0;
+            // Nearest free spots to (x0,y0), ring by ring, row-major in a
+            // ring: deterministic.
+            for (int r = 0; r <= 12 && placed < a.n; ++r)
+                for (int y = a.y0 - r; y <= a.y0 + r && placed < a.n; ++y)
+                    for (int x = a.x0 - r; x <= a.x0 + r && placed < a.n; ++x) {
+                        if (std::max(std::abs(x - a.x0), std::abs(y - a.y0)) != r) continue;
+                        bool ok = true;
+                        int s = kd.isUnit() ? 1 : kd.size;
+                        for (int yy = y; yy < y + s && ok; ++yy)
+                            for (int xx = x; xx < x + s && ok; ++xx) ok = grid_.passable(xx, yy);
+                        if (ok && kd.isUnit()) {
+                            // One unit per tile, so a squad does not stack.
+                            for (auto& e : ents_)
+                                if (e.alive && D.kinds[e.kind].isUnit() && tileOf(e.pos.x) == x &&
+                                    tileOf(e.pos.y) == y)
+                                    ok = false;
+                        }
+                        if (!ok) continue;
+                        spawn(uint16_t(a.kindIndex), a.player, x, y, true);
+                        ++placed;
+                    }
+            break;
+        }
+        case ActType::Reveal:
+            reveals_.push_back({a.player, a.x0, a.y0, a.x1, a.y1, tick_ + uint32_t(a.n)});
+            break;
+        case ActType::Give: {
+            int32_t& s = players_[size_t(a.player)].stock[a.res];
+            s = std::max<int32_t>(0, s + a.n);
+            break;
+        }
+        case ActType::Send: {
+            Order o;
+            o.type = OrderType::Move;
+            o.x = std::clamp(a.x0, 0, grid_.w - 1);
+            o.y = std::clamp(a.y0, 0, grid_.h - 1);
+            for (auto& e : ents_)
+                if (e.alive && e.owner == a.player && whatMatches(WHAT_ARMY, e)) assignOrder(e, o, false);
+            break;
+        }
+        case ActType::Mark: {
+            StoryLine m;
+            m.type = StoryType::Mark;
+            m.id = a.id;
+            m.text = a.text;
+            m.x = a.x0;
+            m.y = a.y0;
+            marks_.erase(std::remove_if(marks_.begin(), marks_.end(),
+                                        [&](const StoryLine& o) { return o.id == a.id; }),
+                         marks_.end());
+            marks_.push_back(m);
+            story_.push_back(m);
+            break;
+        }
+        case ActType::Unmark: {
+            marks_.erase(std::remove_if(marks_.begin(), marks_.end(),
+                                        [&](const StoryLine& o) { return o.id == a.id; }),
+                         marks_.end());
+            StoryLine m;
+            m.type = StoryType::Unmark;
+            m.id = a.id;
+            story_.push_back(m);
+            break;
+        }
+        case ActType::Win:
+            if (winner_ < 0) winner_ = a.player;
+            break;
+        case ActType::Lose:
+            players_[size_t(a.player)].defeated = true;
+            if (winner_ < 0 && numPlayers() == 1) winner_ = 0;
+            break;
+    }
+}
+
+void World::runTriggers() {
+    if (winner_ >= 0) return;
+    reveals_.erase(std::remove_if(reveals_.begin(), reveals_.end(),
+                                  [&](const Reveal& r) { return r.until <= tick_; }),
+                   reveals_.end());
+    if (tick_ == 0 && !scen_.title.empty()) {
+        StoryLine s;
+        s.type = StoryType::Title;
+        s.text = scen_.title;
+        story_.push_back(s);
+    }
+    for (size_t i = 0; i < scen_.triggers.size(); ++i) {
+        const TriggerDef& t = scen_.triggers[i];
+        uint32_t at = firedAt_[i];
+        if (at != NEVER && (t.everyTicks == 0 || tick_ < at + uint32_t(t.everyTicks))) continue;
+        bool ok = true;
+        for (auto& c : t.when)
+            if (!condHolds(c)) {
+                ok = false;
+                break;
+            }
+        if (!ok) continue;
+        firedAt_[i] = tick_;
+        for (auto& a : t.acts) doAction(a);
+        if (winner_ >= 0) break;
+    }
+}
+
+void World::hashScenario(Hasher& h) const {
+    for (uint32_t f : firedAt_) h.u32(f);
+    h.u32(uint32_t(reveals_.size()));
+    for (auto& r : reveals_) {
+        h.i32(r.player);
+        h.i32(r.x0);
+        h.i32(r.y0);
+        h.i32(r.x1);
+        h.i32(r.y1);
+        h.u32(r.until);
+    }
+    for (auto& per : lost_)
+        for (int32_t v : per) h.i32(v);
+}
+
+}  // namespace rts

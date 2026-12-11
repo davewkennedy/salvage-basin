@@ -1,0 +1,101 @@
+map 1
+// Tutorial 2: gather, train workers, rally points.
+size 40 32
+rows
+########################################
+........................................
+........................................
+........................................
+.......................###..............
+......................#####.............
+......................#####.............
+......................#####.............
+.......................###..............
+........................................
+........................................
+........................................
+........................................
+........................................
+........................................
+........................................
+........................................
+........................................
+........................................
+.............................~~~........
+............................~~~~~.......
+...........................~~~~~~~......
+...........................~~~~~~~......
+...........................~~~~~~~......
+............................~~~~~.......
+...................###.......~~~........
+...................###..................
+...................###..................
+........................................
+........................................
+........................................
+########################################
+end
+player 1 stock 50 0 0 0
+player 2 stock 0 0 0 0 ai none
+entity hq 1 3 12
+entity worker 1 8 12
+entity worker 1 8 14
+entity node_a 0 10 7
+entity node_a 0 11 7
+entity node_a 0 10 8
+entity node_a 0 11 8
+entity node_b 0 10 19
+entity node_b 0 11 19
+entity node_b 0 12 19
+entity node_b 0 10 20
+entity node_b 0 11 20
+entity node_b 0 12 20
+entity node_b 0 10 21
+entity node_b 0 11 21
+entity node_b 0 12 21
+entity node_d 0 15 12
+entity node_d 0 15 13
+entity node_c 0 3 4
+entity node_c 0 4 4
+
+title Tutorial 2: Water and scrap
+victory none
+
+trigger intro
+do message Your people live on four goods: {res_a}, {res_b}, {res_c} and {res_d}. The side panel shows how much you have.
+do message {res_a} comes from a {node_a}. Select a {worker}, then right-click the {node_a} to gather.
+do objective water Store 150 {res_a} (you have 50)
+do mark spring 11 8 {node_a}
+
+trigger hint
+when fired intro 25
+when stock 1 res_a < 60
+do message Tip: a {worker} carries a small load home to the {hq} by itself, then goes back for more. Put both {worker}s on the job.
+
+trigger watered
+when stock 1 res_a >= 150
+do complete water
+do unmark spring
+do message Well done. Now train more {worker}s: select the {hq} and press Q, or click Train. Each costs 50 {res_a}.
+do objective train Have 4 {worker}s
+
+trigger trained
+when fired watered
+when units 1 worker >= 4
+do complete train
+do message Buildings cost {res_b}. {node_b}s lie south of your {hq}: put two {worker}s on them.
+do message Tip: with the {hq} selected, right-click a {node_b} to set a rally point. New {worker}s go straight to work there.
+do objective scrap Store 100 {res_b}
+do mark wreck 11 20 {node_b}
+
+trigger scrapped
+when fired trained
+when stock 1 res_b >= 100
+do complete scrap
+do unmark wreck
+do message Your {hq} houses 5 people; that is your population limit for now. More housing comes in the next tutorial.
+
+trigger done
+when fired scrapped 5
+do message Tutorial 2 complete! Tip: press "." or the Idle button to find a {worker} with nothing to do.
+do win 1

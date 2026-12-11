@@ -28,6 +28,11 @@
 //                per line: <type> <cmd> <reason> <unit> <target> <a> <b>
 //                <c> <d>  (EventType, CmdType/OrderType, RejectReason)
 //   @P <0|1>     the clock is running (0) or paused (1)
+//   @T <tick>    scenario lines (rts/scenario.h), one per line:
+//                title <text> | msg <text> | obj <id> <0|1|2> <text>
+//                (active, done, failed) | mark <id> <x> <y> <text> |
+//                unmark <id> | reset (the lines after it are the whole
+//                state: sent with the first keyframe and every "full")
 // Commands are stamped for the next tick to be simulated and applied by
 // World like any other command, so the saved replay re-simulates.
 // The per-tick work is LiveMatch (tools/live_match.h), shared with the

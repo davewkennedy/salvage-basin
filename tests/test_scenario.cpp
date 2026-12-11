@@ -1,0 +1,307 @@
+// Scenario triggers (SRS-TRG-001..010, rts/scenario.h).
+#include "rts/scenario.h"
+#include "test.h"
+
+using namespace rts;
+
+namespace {
+
+bool has(const std::string& s, const std::string& sub) { return s.find(sub) != std::string::npos; }
+
+// A 32 x 32 open map with player 1 (HQ at 2,2, a worker at 6,2) and
+// player 2 (HQ at 27,27), plus the given scenario lines.
+std::string mapText(const std::string& scenario, const std::string& extra = "") {
+    std::string s = "map 1\nsize 32 32\nrows\n";
+    for (int y = 0; y < 32; ++y) s += std::string(32, '.') + "\n";
+    s += "end\nplayer 1 stock 100 100 0 0\nplayer 2 stock 100 100 0 0 ai none\n";
+    s += "entity hq 1 2 2\nentity worker 1 6 2\nentity hq 2 27 27\n" + extra;
+    return s + scenario;
+}
+
+World load(const std::string& scenario, const std::string& extra = "") {
+    MapDef m;
+    std::string err;
+    if (!MapDef::parse(mapText(scenario, extra), "t.txt", m, err)) {
+        std::printf("parse: %s\n", err.c_str());
+        std::exit(2);
+    }
+    World w;
+    if (!World::create(t::data(), m, 1, w, err)) {
+        std::printf("create: %s\n", err.c_str());
+        std::exit(2);
+    }
+    return w;
+}
+
+// Steps until a story line of the type appears; returns its tick or -1.
+int stepUntil(World& w, StoryType type, const std::string& text, int maxTicks,
+              StoryLine* got = nullptr) {
+    for (int i = 0; i < maxTicks; ++i) {
+        uint32_t t = w.tick();
+        w.step();
+        for (auto& l : w.story())
+            if (l.type == type && (text.empty() || l.text == text)) {
+                if (got) *got = l;
+                return int(t);
+            }
+    }
+    return -1;
+}
+
+const Entity* firstOf(const World& w, int owner, const char* kind) {
+    for (auto& e : w.entities())
+        if (e.alive && e.owner == owner && e.kind == t::kind(kind)) return &e;
+    return nullptr;
+}
+
+void move(World& w, EntityId id, int x, int y) {
+    Command c;
+    c.tick = w.tick();
+    c.player = 1;
+    c.type = CmdType::Move;
+    c.units = {id};
+    c.x = x;
+    c.y = y;
+    w.submit(c);
+}
+
+}  // namespace
+
+TEST(scenario_parses_every_line) {  // SRS-TRG-001
+    std::string sc =
+        "title First steps\n"
+        "victory none\n"
+        "trigger a every 5\n"
+        "when time >= 3\n"
+        "when units 1 worker >= 1\n"
+        "when buildings 1 hq == 1\n"
+        "when area 1 any 0 0 10 10\n"
+        "when stock 1 res_a >= 50\n"
+        "when lost 2 army < 3\n"
+        "trigger b\n"
+        "when fired a 2\n"
+        "do message Hello, #1 salvager: well done!\n"
+        "do objective gather Bring back 100 water\n"
+        "do complete gather\n"
+        "do fail gather\n"
+        "do spawn melee_a 2 20 20 3\n"
+        "do reveal 1 10 10 20 20 5\n"
+        "do give 1 2 50\n"
+        "do send 2 5 5\n"
+        "do mark flag 12 12 Walk here\n"
+        "do unmark flag\n"
+        "do win 1\n"
+        "do lose 2\n";
+    MapDef m;
+    std::string err;
+    REQUIRE(MapDef::parse(mapText(sc), "t.txt", m, err));
+    CHECK(m.scenario.present && m.scenario.title == "First steps" && !m.scenario.standardVictory);
+    REQUIRE(m.scenario.triggers.size() == 2);
+    CHECK(m.scenario.triggers[0].everyTicks == 5 * TICKS_PER_SEC);
+    CHECK(m.scenario.triggers[0].when.size() == 6);
+    CHECK(m.scenario.triggers[1].acts.size() == 12);
+    CHECK(m.scenario.triggers[1].acts[0].text == "Hello, #1 salvager: well done!");
+    CHECK(m.scenario.triggers[1].acts[1].id == "gather" &&
+          m.scenario.triggers[1].acts[1].text == "Bring back 100 water");
+    CHECK(m.players[1].ai == 0 && m.players[0].ai == 2);
+    World w;
+    CHECK_MSG(World::create(t::data(), m, 1, w, err), err);
+}
+
+TEST(scenario_bad_lines_name_the_line) {  // SRS-TRG-002
+    struct Bad {
+        const char* text;
+        const char* want;
+    } bad[] = {
+        {"when time >= 3\n", "'when' before any 'trigger'"},
+        {"trigger a\nwhen time about 3\n", "when time"},
+        {"trigger a\nwhen weather 3\n", "unknown condition 'weather'"},
+        {"trigger a\ndo dance\n", "unknown action 'dance'"},
+        {"trigger a\ntrigger a\n", "duplicate trigger id"},
+        {"trigger a\ndo spawn melee_a 2 20\n", "do spawn"},
+        {"victory sometimes\n", "victory"},
+    };
+    for (auto& b : bad) {
+        MapDef m;
+        std::string err;
+        CHECK_MSG(!MapDef::parse(mapText(b.text), "t.txt", m, err), b.text);
+        CHECK_MSG(has(err, "t.txt:") && has(err, b.want), err);
+    }
+    // Kinds and players are checked when the world is made.
+    for (const char* text : {"trigger a\nwhen units 1 dragon >= 1\n", "trigger a\ndo win 5\n",
+                             "trigger a\nwhen fired nope\n", "trigger a\ndo spawn node_a 1 5 5\n"}) {
+        MapDef m;
+        std::string err;
+        REQUIRE(MapDef::parse(mapText(text), "t.txt", m, err));
+        World w;
+        CHECK_MSG(!World::create(t::data(), m, 1, w, err) && has(err, "trigger 'a'"), err);
+    }
+}
+
+TEST(scenario_time_message_and_title) {  // SRS-TRG-003
+    World w = load("title Lesson\ntrigger hi\nwhen time >= 2\ndo message Two seconds in\n");
+    StoryLine l;
+    CHECK(stepUntil(w, StoryType::Title, "", 1, &l) == 0 && l.text == "Lesson");
+    int at = stepUntil(w, StoryType::Message, "Two seconds in", 100);
+    CHECK_MSG(at == 2 * TICKS_PER_SEC, std::to_string(at));
+    // Fires once.
+    CHECK(stepUntil(w, StoryType::Message, "", 200) < 0);
+}
+
+TEST(scenario_area_objective_and_markers) {  // SRS-TRG-004
+    World w = load(
+        "trigger start\n"
+        "do objective walk Walk to the flag\n"
+        "do mark flag 14 3 Walk here\n"
+        "trigger there\n"
+        "when area 1 worker 13 2 15 4\n"
+        "do complete walk\n"
+        "do unmark flag\n");
+    w.step();
+    REQUIRE(w.objectives().size() == 1 && w.objectives()[0].state == 0);
+    REQUIRE(w.marks().size() == 1 && w.marks()[0].x == 14);
+    const Entity* wk = firstOf(w, 1, "worker");
+    REQUIRE(wk);
+    move(w, wk->id, 14, 3);
+    StoryLine l;
+    int at = stepUntil(w, StoryType::Objective, "", 400, &l);
+    CHECK(at > 0 && l.id == "walk" && l.state == 1);
+    CHECK(w.objectives()[0].state == 1 && w.marks().empty());
+}
+
+TEST(scenario_units_buildings_stock_give) {  // SRS-TRG-005
+    World w = load(
+        "trigger rich\n"
+        "when stock 1 res_a >= 150\n"
+        "when units 1 worker >= 1\n"
+        "when buildings 1 hq == 1\n"
+        "do message rich\n"
+        "trigger gift\n"
+        "when time >= 1\n"
+        "do give 1 res_a 60\n");
+    // Triggers run in file order: "rich" sees the gift one tick later.
+    CHECK(stepUntil(w, StoryType::Message, "rich", 100) == TICKS_PER_SEC + 1);
+    CHECK(w.player(1).stock[0] == 160);
+    // A foundation is not a finished building.
+    World f = load("trigger dep\nwhen buildings 1 depot >= 1\ndo message depot\n");
+    Command c;
+    c.tick = f.tick();
+    c.player = 1;
+    c.type = CmdType::Build;
+    c.units = {firstOf(f, 1, "worker")->id};
+    c.x = 8;
+    c.y = 6;
+    c.kind = t::kind("depot");
+    f.submit(c);
+    for (int i = 0; i < 40; ++i) f.step();
+    bool foundation = false;
+    for (auto& e : f.entities()) foundation |= e.kind == t::kind("depot") && !e.built;
+    CHECK(foundation);
+    int at = stepUntil(f, StoryType::Message, "depot", 2000);
+    CHECK(at > 40);
+}
+
+TEST(scenario_spawn_send_and_lost) {  // SRS-TRG-006
+    World w = load(
+        "trigger wave\n"
+        "when time >= 1\n"
+        "do spawn melee_a 2 20 20 4\n"
+        "do send 2 4 4\n"
+        "trigger dead\n"
+        "when lost 1 any >= 1\n"
+        "do message ouch\n");
+    for (int i = 0; i < TICKS_PER_SEC + 1; ++i) w.step();
+    int n = 0;
+    std::vector<std::pair<int, int>> tiles;
+    for (auto& e : w.entities())
+        if (e.owner == 2 && e.kind == t::kind("melee_a")) {
+            ++n;
+            CHECK(e.order.type == OrderType::Move);
+            tiles.push_back({e.tx, e.ty});
+        }
+    CHECK(n == 4);
+    for (size_t i = 0; i < tiles.size(); ++i)
+        for (size_t j = i + 1; j < tiles.size(); ++j) CHECK(tiles[i] != tiles[j]);
+    // The raiders reach the base and kill the worker.
+    CHECK(stepUntil(w, StoryType::Message, "ouch", 120 * TICKS_PER_SEC) > 0);
+    CHECK(w.lost(1, t::kind("worker")) >= 1);
+}
+
+TEST(scenario_reveal_lasts_its_time) {  // SRS-TRG-007
+    World w = load("trigger r\nwhen time >= 1\ndo reveal 1 20 20 24 24 2\n");
+    CHECK(!w.explored(1, 22, 22));
+    for (int i = 0; i < TICKS_PER_SEC + 1; ++i) w.step();
+    CHECK(w.visible(1, 22, 22) && w.visible(1, 24, 24) && !w.visible(1, 25, 25));
+    for (int i = 0; i < 2 * TICKS_PER_SEC; ++i) w.step();
+    CHECK(!w.visible(1, 22, 22) && w.explored(1, 22, 22));
+}
+
+TEST(scenario_win_lose_and_victory_none) {  // SRS-TRG-008
+    World w = load("trigger w\nwhen time >= 1\ndo win 1\n");
+    for (int i = 0; i < TICKS_PER_SEC + 2 && w.winner() < 0; ++i) w.step();
+    CHECK(w.winner() == 1);
+    World l = load("trigger l\nwhen time >= 1\ndo lose 1\n");
+    for (int i = 0; i < TICKS_PER_SEC + 2 && l.winner() < 0; ++i) l.step();
+    CHECK(l.winner() == 2);
+    // victory none: player 2 with nothing left is not beaten by that.
+    World n = load("victory none\n", "");
+    std::string text = mapText("victory none\n");
+    text.replace(text.find("entity hq 2 27 27\n"), 18, "");
+    MapDef m;
+    std::string err;
+    REQUIRE(MapDef::parse(text, "t.txt", m, err));
+    World e;
+    REQUIRE(World::create(t::data(), m, 1, e, err));
+    for (int i = 0; i < 40; ++i) e.step();
+    CHECK(e.winner() < 0 && !e.player(2).defeated);
+    // ...while a standard map ends.
+    text = mapText("");
+    text.replace(text.find("entity hq 2 27 27\n"), 18, "");
+    REQUIRE(MapDef::parse(text, "t.txt", m, err));
+    REQUIRE(World::create(t::data(), m, 1, e, err));
+    e.step();
+    CHECK(e.winner() == 1);
+}
+
+TEST(scenario_fired_delay_and_repeat) {  // SRS-TRG-009
+    World w = load(
+        "trigger a\nwhen time >= 1\n"
+        "trigger b\nwhen fired a 3\ndo message b\n"
+        "trigger tick every 2\nwhen fired a\ndo message tock\n");
+    CHECK(stepUntil(w, StoryType::Message, "b", 200) == 4 * TICKS_PER_SEC);
+    // "tock" fired at 1 s, then every 2 s: 3 s, 5 s ...
+    World r = load(
+        "trigger a\nwhen time >= 1\n"
+        "trigger tick every 2\nwhen fired a\ndo message tock\n");
+    std::vector<int> at;
+    for (int i = 0; i < 6 * TICKS_PER_SEC; ++i) {
+        r.step();
+        for (auto& l : r.story())
+            if (l.text == "tock") at.push_back(int(r.tick()) - 1);
+    }
+    CHECK(at.size() == 3 && at[0] == TICKS_PER_SEC && at[1] == 3 * TICKS_PER_SEC &&
+          at[2] == 5 * TICKS_PER_SEC);
+}
+
+TEST(scenario_deterministic_and_snapshot) {  // SRS-TRG-010
+    std::string sc =
+        "trigger wave every 6\nwhen time >= 2\ndo spawn melee_a 2 25 25 2\ndo send 2 4 4\n"
+        "trigger peek\nwhen lost 2 army >= 1\ndo reveal 1 0 0 31 31 3\n";
+    World a = load(sc), b = load(sc);
+    for (int i = 0; i < 300; ++i) {
+        a.step();
+        b.step();
+    }
+    CHECK(a.hash() == b.hash());
+    World c = a;  // snapshot
+    for (int i = 0; i < 900; ++i) {
+        a.step();
+        c.step();
+    }
+    CHECK(a.hash() == c.hash());
+    // Trigger state is in the hash: the same world without the wave
+    // differs.
+    World d = load("trigger peek\nwhen lost 2 army >= 1\ndo reveal 1 0 0 31 31 3\n");
+    for (int i = 0; i < 300; ++i) d.step();
+    CHECK(d.hash() != b.hash());
+}

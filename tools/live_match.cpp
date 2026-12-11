@@ -39,6 +39,40 @@ bool parseLiveCmd(const std::string& line, Command& c) {
     return true;
 }
 
+std::vector<BasicAi> makeLiveAis(const World& w, uint64_t seed) {
+    std::vector<BasicAi> ais;
+    for (int p = 2; p <= w.numPlayers(); ++p)
+        if (w.aiLevel(p) > 0) ais.emplace_back(p, seed);
+    return ais;
+}
+
+std::string storyText(const World& w, bool all) {
+    std::string s;
+    auto line = [&](const StoryLine& l) {
+        switch (l.type) {
+            case StoryType::Title: s += "title " + l.text + "\n"; break;
+            case StoryType::Message: s += "msg " + l.text + "\n"; break;
+            case StoryType::Objective:
+                s += "obj " + l.id + " " + std::to_string(l.state) + " " + l.text + "\n";
+                break;
+            case StoryType::Mark:
+                s += "mark " + l.id + " " + std::to_string(l.x) + " " + std::to_string(l.y) + " " +
+                     l.text + "\n";
+                break;
+            case StoryType::Unmark: s += "unmark " + l.id + "\n"; break;
+        }
+    };
+    if (all) {
+        s += "reset\n";
+        if (!w.title().empty()) s += "title " + w.title() + "\n";
+        for (auto& o : w.objectives()) line(o);
+        for (auto& m : w.marks()) line(m);
+    } else {
+        for (auto& l : w.story()) line(l);
+    }
+    return s;
+}
+
 bool makeLiveWorld(const LiveSetup& s, World& w, std::string& err) {
     auto data = std::make_shared<GameData>();
     MapDef map;
@@ -121,8 +155,7 @@ bool verifyLiveReplay(const std::string& text, const std::string& label, LiveSet
         result = "error: " + err;
         return false;
     }
-    std::vector<BasicAi> ais;
-    for (int p = 2; p <= w.numPlayers(); ++p) ais.emplace_back(p, s.seed);
+    std::vector<BasicAi> ais = makeLiveAis(w, s.seed);
     // Without an end line (match killed), check up to the last frame.
     uint32_t last = endTick;
     if (wantHash.empty() && !frameHash.empty()) last = frameHash.rbegin()->first;
@@ -179,8 +212,8 @@ bool LiveMatch::start(const LiveSetup& s, std::FILE* replay, Sink sink, std::str
     file_.begin(rf_, w_, mapName_, s_.seed, s_.every, &names_, "live");
     block("@H", ReplayWriter::headerText(w_, mapName_, s_.seed, s_.every, &names_, "live"));
     block("@K " + std::to_string(w_.tick()), stream_.frameText(w_, false));
-    ais_.clear();
-    for (int p = 2; p <= w_.numPlayers(); ++p) ais_.emplace_back(p, s_.seed);
+    if (w_.hasScenario()) block("@T " + std::to_string(w_.tick()), storyText(w_, true));
+    ais_ = makeLiveAis(w_, s_.seed);
     return true;
 }
 
@@ -211,6 +244,7 @@ void LiveMatch::tick() {
         if (wantKey_) {
             ReplayWriter fresh;
             block("@K " + std::to_string(w_.tick()), fresh.frameText(w_, true));
+            if (w_.hasScenario()) block("@T " + std::to_string(w_.tick()), storyText(w_, true));
             wantKey_ = false;
         }
         return;
@@ -229,6 +263,7 @@ void LiveMatch::tick() {
             ev += buf;
         }
         if (!ev.empty()) block("@V " + std::to_string(w_.tick() - 1), ev);
+        if (!w_.story().empty()) block("@T " + std::to_string(w_.tick() - 1), storyText(w_, false));
     }
     if (w_.tick() % TICKS_PER_SEC == 0 && rf_) std::fflush(rf_);  // a killed match keeps its replay
     if (w_.tick() % uint32_t(s_.every) == 0 || w_.winner() >= 0) {
@@ -236,6 +271,7 @@ void LiveMatch::tick() {
         if (wantKey_) {
             ReplayWriter fresh;
             block("@K " + tk, fresh.frameText(w_, true));
+            if (w_.hasScenario()) block("@T " + tk, storyText(w_, true));
             wantKey_ = false;
         }
         block("@D " + tk, stream_.frameText(w_, false));
