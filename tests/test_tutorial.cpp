@@ -19,6 +19,7 @@ struct Bot {
     World w;
     uint32_t seq = 0;
     std::vector<std::string> said;  // every message, in order
+    std::vector<uint32_t> saidAt;    // the tick of each (run() only)
     // Computer players run each tick before the step, as a live match
     // runs them (tools/live_match.cpp makeLiveAis).
     std::vector<BasicAi> rivals;
@@ -99,7 +100,10 @@ struct Bot {
                 for (auto& c : r.think(w)) w.submit(c);
             w.step();
             for (auto& l : w.story())
-                if (l.type == StoryType::Message) said.push_back(l.text);
+                if (l.type == StoryType::Message) {
+                    said.push_back(l.text);
+                    saidAt.push_back(w.tick());
+                }
         }
         return w.winner();
     }
@@ -1281,6 +1285,56 @@ TEST(campaign_6_winnable) {
     std::printf("    plain plan in mission 6 (b = burns the landing):%s\n", out.c_str());
 }
 
+TEST(campaign_6_tide_lines_and_weir_count) {
+    // Bill round 5: "the river falls" came 10 s before high water (a map
+    // trigger on "every 140" drifted off the 225 s tide). The tide now
+    // says both turns itself, on the tick. Raft landings come once per
+    // high water, at its start. The weir objective counts the scrap.
+    Bot b("campaign_6.txt", {}, 3);
+    int when = 0;
+    REQUIRE(playMission6(b, false, false, 21 * 60, &when) == 1);
+    REQUIRE(b.said.size() == b.saidAt.size());
+    const int first = 240, high = 75, cycle = 225;
+    int falls = 0, rises = 0, rafts = 0, lastRaftCycle = -1;
+    for (size_t i = 0; i < b.said.size(); ++i) {
+        const std::string& s = b.said[i];
+        // Said in the step from tick t (saidAt is the tick after it).
+        const int t = int(b.saidAt[i]) - 1, at = t - first * TICKS_PER_SEC;
+        const int into = at >= 0 ? at % (cycle * TICKS_PER_SEC) : -1;
+        if (s.rfind("The river falls: ", 0) == 0) {
+            ++falls;
+            CHECK_MSG(into == high * TICKS_PER_SEC, "falls at tick " + std::to_string(t) + ": " + s);
+            CHECK_MSG(s.find("open for 2:30. High water again at ") != std::string::npos, s);
+        }
+        if (s.rfind("High water: ", 0) == 0) {
+            ++rises;
+            CHECK_MSG(into == 0, "rises at tick " + std::to_string(t) + ": " + s);
+        }
+        if (s.find("Rafts at the market steps") != std::string::npos ||
+            s.find("Big rafts at the market steps") != std::string::npos) {
+            ++rafts;
+            CHECK_MSG(into >= 0 && into < high * TICKS_PER_SEC, "raft at tick " + std::to_string(t));
+            const int c = at / (cycle * TICKS_PER_SEC);
+            CHECK_MSG(c != lastRaftCycle, "two raft landings in one high water, tick " + std::to_string(t));
+            lastRaftCycle = c;
+        }
+        CHECK_MSG(s.find("The fords are open again") == std::string::npos, "old line: " + s);
+    }
+    CHECK_MSG(rises >= 2 && falls >= 1 && rafts >= 1,
+              "rises " + std::to_string(rises) + " falls " + std::to_string(falls) + " rafts " +
+                  std::to_string(rafts));
+    // The first fall says when the next high water comes: 5:15 + 2:30.
+    bool sawFirst = false;
+    for (auto& s : b.said) sawFirst |= s == "The river falls: the fords are open for 2:30. High water again at 7:45.";
+    CHECK(sawFirst);
+    std::string weir;
+    for (auto& o : b.w.objectives())
+        if (o.id == "weir") weir = o.text;
+    CHECK_MSG(weir.find("{gathered") == std::string::npos &&
+                  weir.find(": " + std::to_string(b.w.player(1).gathered[1]) + "/800") != std::string::npos,
+              weir);
+}
+
 TEST(campaign_6_rash_ends_cleanly) {
     // Every worker runs for the market at once, no soldiers go: it must
     // end in a win or a loss that says why, by the season's end.
@@ -1374,6 +1428,13 @@ TEST(campaign_7_winnable) {
                 for (auto& m : b.said) std::printf("      | %s\n", m.c_str());
             int saved = 0;
             for (const char* o : {"reed", "acre", "willow", "meadow", "mill"}) saved += b.objective(o) == 1;
+            // Bill round 5: the win waits while a group is still out, so
+            // the plan (which goes for all five) saves all five, and the
+            // "Fourteen are home" line came first.
+            bool enough = false;
+            for (auto& m : b.said) enough |= m.rfind("Fourteen are home", 0) == 0;
+            CHECK_MSG(win != 1 || (saved == 5 && enough),
+                      "saved " + std::to_string(saved) + (enough ? "" : ", no 'Fourteen are home' line"));
             out += std::string(carry ? " c" : " ") + (win == 1 ? "won " : "lost ") + mmss(when) + "/" +
                    std::to_string(saved);
         }

@@ -26,7 +26,8 @@
 // stdin, one per line:
 //   cmd <type> <units|-> <x> <y> <target> <kind> <queue>
 //       (type: 0 Move, 1 Stop, 2 Gather, 3 Attack, 4 Build, 5 Train,
-//        6 Rally: units = buildings, target = node or 0)
+//        6 Rally: units = buildings, target = node or 0, 7 Concede,
+//        8 AttackMove: to x, y, fighting what it sees on the way)
 //   full      also send the next frame as a keyframe (new viewer)
 //   go        run (the match starts paused, waiting for a viewer)
 //   pause     stop the clock (the sim does not step while paused)

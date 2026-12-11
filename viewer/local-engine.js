@@ -779,17 +779,23 @@
   // gone once the objective is done or failed (Bill CHECK 13: mission
   // 2's eight-minute hold showed no clock).
   var untilTimer = 0;
+  // "{in <s>}" reads "in 4:00" while live, else "at 6:30" (the match
+  // time it comes), for text such as "floods {in 510}" (Bill round 5).
   function untilText(text, live) {
+    var mmss = function (t) { return Math.floor(t / 60) + ':' + ('0' + t % 60).slice(-2); };
     return String(text).replace(/\s*\{until (\d+)\}/g, function (_, s) {
       if (!live) return '';
       var left = Math.max(0, Math.ceil((+s * 20 - simTick) / 20));
-      return ' (' + Math.floor(left / 60) + ':' + ('0' + left % 60).slice(-2) + ' left)';
+      return ' (' + mmss(left) + ' left)';
+    }).replace(/\{in (\d+)\}/g, function (_, s) {
+      if (!live) return 'at ' + mmss(+s);
+      return 'in ' + mmss(Math.max(0, Math.ceil((+s * 20 - simTick) / 20)));
     });
   }
   function drawObjectives() {
     var r = storyRoot();
     if (!r) return;
-    var clock = objs.some(function (o) { return o.state === 0 && /\{until \d+\}/.test(o.text); });
+    var clock = objs.some(function (o) { return o.state === 0 && /\{(until|in) \d+\}/.test(o.text); });
     if (clock && !untilTimer) untilTimer = setInterval(drawObjectives, 1000);
     if (!clock && untilTimer) { clearInterval(untilTimer); untilTimer = 0; }
     r.obj.textContent = '';

@@ -13,8 +13,10 @@ using EntityId = uint32_t;
 // the building clears the rally point.
 // Concede (round 3): the issuing player gives up the match (marked
 // defeated; no other fields used).
-enum class CmdType : uint8_t { Move, Stop, Gather, Attack, Build, Train, Rally, Concede };
-constexpr int NUM_CMD_TYPES = int(CmdType::Concede) + 1;
+// AttackMove (8, Bill round 5): walk to x, y, but fight what comes in
+// sight on the way (units first, then buildings), then walk on.
+enum class CmdType : uint8_t { Move, Stop, Gather, Attack, Build, Train, Rally, Concede, AttackMove };
+constexpr int NUM_CMD_TYPES = int(CmdType::AttackMove) + 1;
 
 struct Command {
     uint32_t tick = 0;     // tick at which it is applied

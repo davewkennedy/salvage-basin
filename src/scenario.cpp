@@ -3,6 +3,7 @@
 // only; triggers run in file order each tick, after the units and
 // buildings and before fog and the victory check.
 #include <algorithm>
+#include <cstdio>
 #include <cstdlib>
 
 #include "rts/scenario.h"
@@ -587,10 +588,20 @@ bool World::condHolds(const TrigCond& c) const {
 void World::doAction(const TrigAct& a) {
     const GameData& D = *data_;
     auto setObjective = [&](const std::string& id, int state, const std::string* text) {
+        if (text && text->find("{gathered ") != std::string::npos) {
+            bool have = false;
+            for (auto& r : objRaw_)
+                if (r.first == id) r.second = *text, have = true;
+            if (!have) objRaw_.push_back({id, *text});
+        }
+        std::string shown;
+        if (text) shown = expandObjective(*text);
+        for (auto& r : objRaw_)
+            if (r.first == id) shown = expandObjective(r.second);
         for (auto& o : objectives_)
             if (o.id == id) {
                 o.state = state;
-                if (text) o.text = *text;
+                if (!shown.empty()) o.text = shown;
                 story_.push_back(o);
                 return;
             }
@@ -598,7 +609,7 @@ void World::doAction(const TrigAct& a) {
         StoryLine o;
         o.type = StoryType::Objective;
         o.id = id;
-        o.text = *text;
+        o.text = shown;
         o.state = state;
         objectives_.push_back(o);
         story_.push_back(o);
@@ -918,6 +929,7 @@ void World::runTriggers() {
         for (auto& a : t.acts) doAction(a);
         if (winner_ >= 0) break;
     }
+    refreshObjectives();
 }
 
 void World::hashScenario(Hasher& h) const {
@@ -952,6 +964,46 @@ void World::hashScenario(Hasher& h) const {
             for (int r = 0; r < NUM_RES; ++r) h.i32(players_[p].gathered[r]);
 }
 
+// "{gathered <p> <res>}" in an objective's text is how much of that
+// resource player p has brought home so far (mission 6's weir count,
+// Bill round 5). An unknown resource name is left as written.
+std::string World::expandObjective(const std::string& raw) const {
+    std::string s = raw;
+    size_t at = 0;
+    while ((at = s.find("{gathered ", at)) != std::string::npos) {
+        const size_t end = s.find('}', at);
+        if (end == std::string::npos) break;
+        char res[64] = {};
+        int p = 0;
+        int r = -1;
+        if (std::sscanf(s.c_str() + at, "{gathered %d %63[^}]}", &p, res) == 2)
+            for (int i = 0; i < NUM_RES; ++i)
+                if (data_->resNames[size_t(i)] == res) r = i;
+        if (r < 0 || p < 1 || p >= int(players_.size())) {
+            at = end + 1;
+            continue;
+        }
+        const std::string n = std::to_string(players_[size_t(p)].gathered[r]);
+        s.replace(at, end + 1 - at, n);
+        at += n.size();
+    }
+    return s;
+}
+
+// Once a second: an open objective with a live count says its new text
+// when the count has moved (the view replaces it by id).
+void World::refreshObjectives() {
+    if (objRaw_.empty() || tick_ % TICKS_PER_SEC != 0) return;
+    for (auto& r : objRaw_)
+        for (auto& o : objectives_) {
+            if (o.id != r.first || o.state != 0) continue;
+            std::string t = expandObjective(r.second);
+            if (t == o.text) continue;
+            o.text = t;
+            story_.push_back(o);
+        }
+}
+
 // Fords and the tide (mission 6). At tick 0 every ford is said; 20 s
 // before high water a warning; at high water every ford floods: its open
 // tiles turn to water and units standing on them are swept away (player
@@ -977,6 +1029,20 @@ void World::runTide() {
     }
     if (tick_ != tideNext_) return;
     tideNext_ += uint32_t(up ? scen_.tideLow : scen_.tideHigh);
+    // Said on the turn itself (Bill round 5: a map trigger on "every N"
+    // drifted off the tide and said "the river falls" 10 s before high
+    // water), with the times a player can plan by.
+    auto clock = [](uint32_t ticks) {
+        const uint32_t s = ticks / TICKS_PER_SEC;
+        return std::to_string(s / 60) + ":" + (s % 60 < 10 ? "0" : "") + std::to_string(s % 60);
+    };
+    StoryLine m;
+    m.type = StoryType::Message;
+    m.text = up ? "The river falls: the fords are open for " + clock(uint32_t(scen_.tideLow)) +
+                      ". High water again at " + clock(tideNext_) + "."
+                : "High water: the fords are under for " + clock(uint32_t(scen_.tideHigh)) +
+                      ". Low water at " + clock(tideNext_) + ".";
+    story_.push_back(m);
     for (size_t i = 0; i < scen_.fords.size(); ++i) setFord(i, !up);
     for (size_t i = 0; i < scen_.fords.size(); ++i) say(i);
 }
