@@ -747,3 +747,45 @@ PASS 15, Bill's PLAYTEST-3 viewer items (numbers as in his file)
   the date in one piece.
 - 3-12 ("Try again from the Map menu") is Dale's line in
   local-engine.js; passed on.
+
+PASS 16 (fresh session, 2026-12-11 morning; go-wild round)
+Merged next at 40573de, then 79d97cc (Dale's clan names and flag
+owner); native and wasm rebuilt.
+- Every Drop verified in a real won mission 4: Dale's
+  campaign_4_winnable plan (seeds 1 and 5, dumped by a temporary,
+  uncommitted RTS_M4_DUMP patch in test_tutorial.cpp, then reverted)
+  played in the page with RTS_LOCAL.testScript. Seed 1: 6 of 6
+  bearers, medals Swift + Every Drop. Seed 5: 3 of 6, Swift only. No
+  building or army medals either way. RTS_LOCAL.convoy.ids shrinks as
+  bearers die, so the medal test is sound. The plans only replay
+  with no rts.done (carry-overs change the world). Scratch:
+  boom/m4win.js.
+- Escort end card: rows Bearers through (n of m; 0 on a loss),
+  Raiders felled (kills by your side) and Escort lost (units lost
+  less the bearers), instead of gathered/trained/raised zeros. No
+  "army at its largest" highlight in an escort (it was 0:00).
+- Story cues (sfx.js + viewer.js storyCues): the raiders' war horn
+  (two blasts and a far answer; on "A horn ..." or "war horns" in a
+  new story line, not the runner's "sound the horn"), the caravan
+  halting (two drum thumps, a falling whistle) and pressing on (a
+  rising whistle), first light (a soft chord and birds, when the day
+  phase passes 0.93: the day cycle's dawn or a night map's ramp), a
+  quiet knock for each new story line, and objective done/failed
+  chimes. Live and replays for halt/dawn (a replay jump, pause or
+  speed over 8 resyncs silently); horn, lines and objectives live
+  only. Hook: RtsViewer.cues() lists what was cued.
+- Barks: an order (move, gather, build, attack) makes one unit of the
+  selection say a short line in a paper speech bubble (pops in,
+  rises, fades over 1.8 s) with a three-syllable mumble at its
+  voice's pitch (Breakers low, Salvagers middle, Slingers and
+  Outriders high). At most one every 2 s, never the same line twice
+  running. Live only; Reduce effects drops the bubble. Hook:
+  RtsViewer.bark().
+- Clan flags: a mission mark whose owner (Dale's getter, nearest
+  building within 3 tiles) is a side fly that side's colour (pennant,
+  edge arrow, minimap pip); others stay brass. Seen on M5's two halls.
+- Selection: a double-click on one of your units selects every unit of
+  that kind on screen; "," selects your whole army (fighters, not
+  workers or bearers; "No army to select" otherwise). Newly selected
+  units flash a small spreading ring (up to 16; not with Reduce
+  effects). How to play lists both.

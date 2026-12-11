@@ -1572,6 +1572,7 @@
       drawOrders(byId);
       if (live) drawIdleMarks(byId);
       drawConvoyMarks(byId);
+      if (live) drawBark(byId);
       drawRallies(byId, frame);
       drawMarks();
     }
@@ -2623,6 +2624,13 @@
     if (out.length || L.marks.length === 0) L.canvasMarks = true;  // we draw them
     return out;
   }
+  // A clan's flag (Dale's m.owner: the owner of the nearest building
+  // within 3 tiles, 0 if none) flies that side's colour; others brass.
+  function markColour(m) {
+    var o = 0;
+    try { o = +m.owner || 0; } catch (e) { o = 0; }
+    return o > 1 && COLORS.p[o] ? COLORS.p[o] : '#e0a458';
+  }
   function markLabel(m) {
     var t = String(m.text || '');
     return t.length > 28 ? t.slice(0, 27) + '…' : t;
@@ -2660,7 +2668,7 @@
         ctx.lineWidth = 1.8 * d;
         ctx.stroke();
         var fw = 26 * d, fh = 16 * d, wv = Math.sin(animT * 5) * 2 * d;
-        ctx.fillStyle = '#e0a458';
+        ctx.fillStyle = markColour(m);
         ctx.strokeStyle = '#2a1d12';
         ctx.lineWidth = 1.2 * d;
         ctx.beginPath();
@@ -2697,7 +2705,7 @@
       ctx.strokeStyle = '#d9b26a';
       ctx.lineWidth = 1.5 * d;
       ctx.stroke();
-      ctx.fillStyle = '#e0a458';
+      ctx.fillStyle = markColour(m);
       ctx.beginPath();
       ctx.moveTo(14 * d, 0); ctx.lineTo(-2 * d, -9 * d); ctx.lineTo(2 * d, 0); ctx.lineTo(-2 * d, 9 * d);
       ctx.closePath();
@@ -2748,7 +2756,8 @@
       mctx.strokeStyle = 'rgba(240,200,120,' + (0.9 * (1 - pulse)).toFixed(3) + ')';
       mctx.lineWidth = 1.5 * md;
       mctx.beginPath(); mctx.arc(x, y, (3 + pulse * 7) * md, 0, Math.PI * 2); mctx.stroke();
-      mctx.fillStyle = '#f0c878';
+      var mc = markColour(m);
+      mctx.fillStyle = mc === '#e0a458' ? '#f0c878' : mc;
       mctx.strokeStyle = '#2a1d12';
       mctx.lineWidth = md;
       mctx.beginPath();
@@ -3418,6 +3427,9 @@
       if (ev.shiftKey && e) {
         var i = selected.indexOf(e.id);
         if (i >= 0) selected.splice(i, 1); else selected.push(e.id);
+      } else if (ev.detail >= 2 && e && live && e.owner === 1 && rep.kinds[e.kind].cat === 'u') {
+        // A double-click on your unit: every one of that kind on screen.
+        selected = sameKindOnScreen(e);
       } else {
         selected = e ? [e.id] : [];
       }
@@ -3434,9 +3446,49 @@
       });
       selected = ev.shiftKey ? selected.concat(picked.filter(function (id) { return selected.indexOf(id) < 0; })) : picked;
     }
-    if (selected.length && selected.join() !== before) Sfx.play('select');
+    if (selected.length && selected.join() !== before) { Sfx.play('select'); selectPop(before); }
     updateBuildPanel();
   });
+  // Your units of e's kind that are on screen (double-click).
+  function sameKindOnScreen(e) {
+    var out = [], W = canvas.width, H = canvas.height;
+    currentEntities().list.forEach(function (dd) {
+      if (dd.e.owner !== 1 || dd.e.kind !== e.kind) return;
+      var p = scr(dd.x, dd.y);
+      if (p.x >= 0 && p.y >= 0 && p.x <= W && p.y <= H) out.push(dd.e.id);
+    });
+    return out.length ? out : [e.id];
+  }
+  // Every fighting unit of yours, anywhere (the , key).
+  function selectArmy() {
+    if (!live || !rep) return;
+    var before = selected.join(), fr = rep.frames[rep.frames.length - 1], bear = bearerSet(), out = [];
+    fr.ents.forEach(function (e) {
+      var k = rep.kinds[e.kind];
+      if (e.owner === 1 && k.cat === 'u' && !(k.carry > 0) && !bear[e.id]) out.push(e.id);
+    });
+    if (!out.length) { toast('No army to select', 'info'); return; }
+    selected = out;
+    if (selected.join() !== before) { Sfx.play('select'); selectPop(before); }
+    updateBuildPanel();
+  }
+  // Newly selected units flash a small ring that spreads and fades
+  // (up to 16 of them), so a selection is felt as well as seen.
+  function selectPop(before) {
+    if (lowFx()) return;
+    var was = {}, n = 0;
+    String(before || '').split(',').forEach(function (id) { was[id] = true; });
+    var cur = currentEntities(), by = new Map();
+    cur.list.forEach(function (dd) { by.set(dd.e.id, dd); });
+    selected.forEach(function (id) {
+      if (was[id] || n >= 16) return;
+      var dd = by.get(id);
+      if (!dd) return;
+      var k = rep.kinds[dd.e.kind];
+      fx.ring(dd.x / sub(), dd.y / sub(), k.cat === 'b' ? k.size * 0.7 : 0.55, '255,225,77', 0.3);
+      n++;
+    });
+  }
 
   function ownSelected() {
     var fr = rep.frames[frameIndex()];
@@ -3450,6 +3502,74 @@
       .filter(function (e) { return e && e.owner === 1 && rep.kinds[e.kind].cat === 'b'; });
   }
 
+  // Barks (pass 16): a unit answers an order with a short line in a
+  // speech bubble over its head and a chirp in its own voice (workers
+  // middle, Breakers low, Slingers and Outriders high). One unit of the
+  // selection answers, at most one bark every 2 s, and the same line
+  // is not said twice running. Live play only; Reduce effects keeps
+  // the chirp but not the bubble.
+  var BARKS = {
+    worker: { move: ['On my way.', 'Heading out.', 'Right you are.', 'Going.'],
+              gather: ["I'll haul it.", 'Scrap is scrap.', 'Digging in.', 'Filling the sacks.'],
+              build: ["Hammer's ready.", "I'll raise it.", 'Nails and rope.'],
+              attack: ['With a wrench?', 'If I must!', 'Hold my sack.'] },
+    melee:  { move: ['Marching.', 'Boots moving.', 'Aye.'],
+              attack: ['Break them!', 'For the Basin!', 'Charge!', 'Into the dust!'] },
+    ranged: { move: ['Keeping my range.', 'Moving up.', 'Stones ready.'],
+              attack: ['Loosing!', 'In my sights.', 'Let them fly!'] },
+    fast:   { move: ['Riding!', 'Swift as dust.', 'On the wind.'],
+              attack: ['Run them down!', 'Hooves and fury!', 'After them!'] },
+    other:  { move: ['Moving.'], attack: ['Attacking.'] }
+  };
+  var bark = null, barkLast = '', barkAt = 0;
+  function barkFor(units, order) {
+    if (!live || !units.length) return;
+    var now = Date.now();
+    if (now - barkAt < 2000) return;
+    var u = units[Math.floor(Math.random() * units.length)], k = rep.kinds[u.kind] || {};
+    var key = String(k.key || '').replace(/_.*$/, ''), set = BARKS[key] || BARKS.other;
+    var lines = set[order] || set.move;
+    var line = lines[Math.floor(Math.random() * lines.length)];
+    if (line === barkLast && lines.length > 1) line = lines[(lines.indexOf(line) + 1) % lines.length];
+    barkLast = line; barkAt = now;
+    bark = { id: u.id, text: line, t0: now };
+    Sfx.play(key === 'melee' ? 'barkLow' : key === 'worker' ? 'barkMid' : 'barkHigh', 0.8);
+  }
+  function drawBark(byId) {
+    if (!bark) return;
+    var age = (Date.now() - bark.t0) / 1000, u = byId.get(bark.id);
+    if (age > 1.8 || !u || lowFx()) { if (age > 1.8 || !u) bark = null; return; }
+    var d = view.dpr, k = rep.kinds[u.e.kind], p = scr(u.x, u.y);
+    var up = proj.isTop() || unitDrawR(k) < 6 * d ? unitDrawR(k) * 1.1 : figureH(k) * view.tile + 2 * d;
+    var pop = Math.min(1, age / 0.12), fade = age > 1.5 ? 1 - (age - 1.5) / 0.3 : 1;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.font = 'italic 600 ' + Math.round(12 * d) + 'px Bahnschrift, "Segoe UI", sans-serif';
+    var tw = ctx.measureText(bark.text).width + 14 * d, th = 20 * d;
+    var x = p.x, y = p.y - up - 8 * d - age * 6 * d;
+    ctx.save();
+    ctx.globalAlpha = fade;
+    ctx.translate(x, y);
+    ctx.scale(0.6 + 0.4 * pop, 0.6 + 0.4 * pop);
+    // A paper bubble with a tail down to the speaker.
+    ctx.fillStyle = 'rgba(250,240,220,.95)';
+    ctx.strokeStyle = '#2a1d12';
+    ctx.lineWidth = 1.3 * d;
+    var bx = -tw / 2, by = -th - 6 * d, r = 6 * d;
+    ctx.beginPath();
+    ctx.moveTo(bx + r, by);
+    ctx.lineTo(bx + tw - r, by); ctx.quadraticCurveTo(bx + tw, by, bx + tw, by + r);
+    ctx.lineTo(bx + tw, by + th - r); ctx.quadraticCurveTo(bx + tw, by + th, bx + tw - r, by + th);
+    ctx.lineTo(4 * d, by + th); ctx.lineTo(-2 * d, 0); ctx.lineTo(-4 * d, by + th);
+    ctx.lineTo(bx + r, by + th); ctx.quadraticCurveTo(bx, by + th, bx, by + th - r);
+    ctx.lineTo(bx, by + r); ctx.quadraticCurveTo(bx, by, bx + r, by);
+    ctx.closePath();
+    ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#2a1d12';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(bark.text, 0, by + th / 2 + 0.5 * d);
+    ctx.restore();
+  }
   // Where a right-click order goes: a shrinking marker and a click.
   function cmdMark(col, x, y) {
     fx.marker(x, y, col);
@@ -3483,11 +3603,13 @@
         if (gatherers.length) send({ type: 'gather', units: gatherers.map(function (e) { return e.id; }), target: t.id, queue: queue });
         var others = units.filter(function (e) { return rep.kinds[e.kind].carry <= 0; });
         if (others.length) send({ type: 'move', units: others.map(function (e) { return e.id; }), x: tx, y: ty, queue: queue });
+        barkFor(gatherers.length ? gatherers : others, gatherers.length ? 'gather' : 'move');
         cmdMark('190,230,255', t.x / sub(), t.y / sub());
         return;
       }
       if (t.owner && t.owner !== 1) {
         send({ type: 'attack', units: ids, target: t.id, queue: queue });
+        barkFor(units, 'attack');
         cmdMark('255,90,74', t.x / sub(), t.y / sub());
         return;
       }
@@ -3495,6 +3617,7 @@
         var bs = units.filter(function (e) { return rep.kinds[e.kind].canBuild; });
         if (bs.length) {
           send({ type: 'build', units: bs.map(function (e) { return e.id; }), target: t.id, queue: queue });
+          barkFor(bs, 'build');
           cmdMark('255,200,90', t.x / sub(), t.y / sub());
           return;
         }
@@ -3505,6 +3628,7 @@
     if (rep.terrain[ty * rep.w + tx] !== 0 && fr.exp[1][ty * rep.w + tx])
       toast('Cannot stand there; moving as close as possible', 'info');
     send({ type: 'move', units: ids, x: tx, y: ty, queue: queue });
+    barkFor(units, 'move');
     cmdMark('160,240,140', s.x / sub(), s.y / sub());
   }
 
@@ -3513,6 +3637,7 @@
     if (ev.key === ' ') { togglePlay(); ev.preventDefault(); }
     if (ev.key === 'Escape') { placing = -1; selected = []; updateBuildPanel(); }
     if (live && ev.key === '.') nextIdle();
+    if (live && ev.key === ',') selectArmy();
     // Train / Build hotkeys: a selected building's Train buttons first,
     // else the Build buttons of a selected worker.
     if (live && !ev.ctrlKey && !ev.altKey && !ev.metaKey && /^[a-zA-Z]$/.test(ev.key)) {
@@ -3864,6 +3989,16 @@
   function isEscort() {
     var L = window.RTS_LOCAL;
     return !!rep.lastConvoy || (live ? !!(L && L.convoy) : !!(rep.convoy && rep.convoy.length));
+  }
+  // The escort's own numbers for the end card: { through ("4 of 6"),
+  // felled, lost }.
+  function escortStats(p) {
+    var b0 = 0, c = convoyNow() || rep.lastConvoy, S0 = matchStats()[p] || {}, felled = 0;
+    rep.frames[0].ents.forEach(function (e) { if (e.owner === p && rep.kinds[e.kind].carry > 0) b0++; });
+    allKills().log.forEach(function (l) { if (l.owner === p) felled++; });
+    var left = c && c.ids ? Math.min(b0, c.ids.length) : 0;
+    return { through: rep.end && rep.end.winner === p ? left + ' of ' + b0 : '0 of ' + b0,
+             felled: felled, lost: Math.max(0, (S0.lost || 0) - (b0 - left)) };
   }
   function earnMedals(p) {
     if (!rep || !rep.end || !rep.frames.length) return [];
@@ -4269,7 +4404,8 @@
       var s = sideAt(fr[q], me, false);
       if (!peak || s.n > peak.n) peak = { n: s.n, t: fr[q].tick, x: s.x, y: s.y };
     }
-    if (peak && peak.n >= 5 && !(battle && Math.abs(peak.t - battle.t) < 20 * tps))
+    // An escort starts at its largest (0:00): not a moment.
+    if (peak && peak.n >= 5 && !isEscort() && !(battle && Math.abs(peak.t - battle.t) < 20 * tps))
       out.push({ t: peak.t, x: peak.x, y: peak.y, label: live ? 'Your army at its largest' : 'Largest army', note: peak.n + ' strong' });
     // The last stand: the last building to fall near the end.
     var lb = null;
@@ -4444,6 +4580,13 @@
     card.setAttribute('aria-label', r.title);
     var rows = [['Resources gathered', 'gathered'], ['Units trained', 'trained'], ['Buildings raised', 'built'],
                 ['Units lost', 'lost', 1], ['Buildings lost', 'bLost', 1]];  // 1: more is not better
+    // An escort (mission 4) gathers, trains and builds nothing: say what
+    // it did instead. The bearers who came through, raiders felled, and
+    // the escort lost.
+    var escort = isEscort() && cols.length === 1 ? escortStats(cols[0]) : null;
+    if (escort) {
+      rows = [['Bearers through', 'through'], ['Raiders felled', 'felled'], ['Escort lost', 'lost', 1]];
+    }
     var head = '<tr><th></th>';
     cols.forEach(function (p) {
       head += '<th><span class="sw" style="background:' + COLORS.p[p] + '"></span>' +
@@ -4451,10 +4594,11 @@
     });
     var body = rows.map(function (row) {
       var best = 0;
-      cols.forEach(function (p2) { best = Math.max(best, S[p2][row[1]]); });
+      var V = function (q) { return (escort || S[q])[row[1]]; };
+      cols.forEach(function (p2) { best = Math.max(best, V(p2)); });
       var tr = '<tr><td>' + row[0] + '</td>';
       cols.forEach(function (p3) {
-        tr += '<td' + (cols.length > 1 && S[p3][row[1]] === best && best > 0 && !row[2] ? ' class="top"' : '') + '>' + S[p3][row[1]] + '</td>';
+        tr += '<td' + (cols.length > 1 && V(p3) === best && best > 0 && !row[2] ? ' class="top"' : '') + '>' + V(p3) + '</td>';
       });
       return tr + '</tr>';
     }).join('');
@@ -4611,6 +4755,7 @@
         Sfx.ambience({ wind: stormNow === 0.25 ? 1 : 0.3, storm: stormNow === 1 ? 1 : 0,
                        night: opts.day && lastTint && !paused ? lastTint.night : 0 });
       }
+      storyCues();
       updateGroupsLabel();
       updateIdle();
       updateTip();
@@ -4678,6 +4823,49 @@
       shaking = true;
     } else if (shaking) { canvas.style.transform = ''; shaking = false; }
   }
+  // Story cues (pass 16): sounds for what the story does, not what
+  // fx saw. The caravan halting and pressing on (live and replays),
+  // first light (the day cycle passing dawn, or a night map's dawn
+  // ramp), and in live play the raiders' horn, a new story line and an
+  // objective done or failed (RTS_LOCAL.storyLog and .objectives). A
+  // jump in a replay, a pause or fast play resyncs without a sound.
+  // RtsViewer.cues() lists what was cued (tests; Sfx may be off).
+  var cue = { tick: -1, halted: null, ph: -1, log: -1, objs: null, heard: [] };
+  function cuePlay(name, gain) {
+    cue.heard.push(name);
+    if (cue.heard.length > 40) cue.heard.shift();
+    Sfx.play(name, gain === undefined ? 0.9 : gain);
+  }
+  function storyCues() {
+    if (!rep || !rep.frames.length) return;
+    var t = Math.floor(headTick), tps = rep.meta.tps || 20, L = window.RTS_LOCAL;
+    var go = cue.tick >= 0 && t >= cue.tick && (live ? !livePaused : playing && speed <= 8 && t - cue.tick < 3 * tps) &&
+      !(rep.end && t > rep.end.tick + tps);
+    cue.tick = t;
+    var c = convoyNow(), h = !!(c && c.halted);
+    if (go && cue.halted !== null && h !== cue.halted) cuePlay(h ? 'halt' : 'pressOn');
+    cue.halted = h;
+    var ph = (lightTick(t) % 9600) / 9600;
+    if (go && opts.day && cue.ph >= 0 && cue.ph < 0.93 && ph >= 0.93 && ph - cue.ph < 0.1) cuePlay('dawn', 0.8);
+    cue.ph = ph;
+    if (!live || !L) return;
+    var log = Array.isArray(L.storyLog) ? L.storyLog : [];
+    if (cue.log >= 0 && log.length > cue.log) {
+      var fresh = log.slice(cue.log).join(' ');
+      // "A horn from the ledge!", "sounding the war horns"; not the
+      // runner's "they will sound the horn", nor "No horn sounds".
+      if (/\bA horn\b|\bwar horns?\b/.test(fresh)) cuePlay('hornCall', 1);
+      else cuePlay('storyMsg', 0.7);
+    }
+    cue.log = log.length;
+    var objs = Array.isArray(L.objectives) ? L.objectives : [], now = {};
+    objs.forEach(function (o) {
+      now[o.id] = o.state;
+      if (cue.objs && cue.objs[o.id] === 0 && o.state === 1) cuePlay('objDone');
+      if (cue.objs && cue.objs[o.id] === 0 && o.state === 2) cuePlay('objFail');
+    });
+    cue.objs = now;
+  }
   function playFxSounds() {
     var ev = fx.events;
     if (!ev.length) return;
@@ -4712,7 +4900,7 @@
     try { localStorage.setItem('rts.helpOpen', helpBox.open ? '1' : '0'); } catch (e) { /* no storage */ }
   });
   $('help').innerHTML = window.RTS_LIVE
-    ? '<b>Goal:</b> destroy every enemy unit and building.<br>Hover over anything on the map for its name.<br><b>Play:</b> left-click or drag to select your units; right-click ground to move, a resource to gather, an enemy to attack, your unfinished building to help build. Shift queues. S stops. "." or the Idle button picks the next idle worker. Click again on a crowd for the next unit in it. Wheel or +/- zooms; arrow keys, the middle mouse button, the screen edges or the minimap move around; H goes home. Q W E R T: the Train or Build buttons (the letter is on each button). Ctrl+1-9 (or Alt+1-9) stores the selection as a group, Shift+number adds to it, the number selects it, twice looks at it. With a building selected, right-click sets its rally point. With a worker selected, pick a building on the right and click to place it. Select a building to train units. <b>View:</b> V tilts the board, [ and ] turn it; Alt+drag (or Shift+middle-drag) swings the camera around freely, Alt+wheel turns. P is photo mode.'
+    ? '<b>Goal:</b> destroy every enemy unit and building.<br>Hover over anything on the map for its name.<br><b>Play:</b> left-click or drag to select your units; right-click ground to move, a resource to gather, an enemy to attack, your unfinished building to help build. Shift queues. S stops. "." or the Idle button picks the next idle worker; "," selects your whole army. Double-click a unit for all of its kind on screen. Click again on a crowd for the next unit in it. Wheel or +/- zooms; arrow keys, the middle mouse button, the screen edges or the minimap move around; H goes home. Q W E R T: the Train or Build buttons (the letter is on each button). Ctrl+1-9 (or Alt+1-9) stores the selection as a group, Shift+number adds to it, the number selects it, twice looks at it. With a building selected, right-click sets its rally point. With a worker selected, pick a building on the right and click to place it. Select a building to train units. <b>View:</b> V tilts the board, [ and ] turn it; Alt+drag (or Shift+middle-drag) swings the camera around freely, Alt+wheel turns. P is photo mode.'
     : 'Hover over anything on the map for its name.<br><b>Keys:</b> space plays or pauses. Click to select; shift-click adds. Fog shows what one player could see. Wheel or +/- zooms; arrow keys, the middle mouse button or the minimap move around. <b>View:</b> V tilts the board, [ and ] turn it; Alt+drag (or Shift+middle-drag) swings the camera around freely, Alt+wheel turns. P is photo mode.';
 
   // ---------------------------------------------------------- view tools
@@ -5806,6 +5994,8 @@
       if (o.sheet) showSheet();
       return rollLoad().length;
     },
+    cues: function () { return cue.heard.slice(); },
+    bark: function () { return bark ? { id: bark.id, text: bark.text } : null; },
     // Medals for side p (test hook); { all: true } shows every medal on
     // an open end card (screenshots).
     medals: function (p, o) {
