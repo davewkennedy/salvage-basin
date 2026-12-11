@@ -13,6 +13,8 @@
     !matchMedia('(any-pointer: fine)').matches;
   var shortSide = Math.min(screen.width || 9999, screen.height || 9999);
   if (/Mobi|iPhone|iPod/i.test(ua) || (touchOnly && shortSide < 600)) {
-    location.replace('mobile.html');
+    // The page the phone asked for (a shared ?map= link, the replays
+    // page) rides along, so mobile.html can offer it for a computer.
+    location.replace('mobile.html#' + encodeURIComponent(location.href));
   }
 })();

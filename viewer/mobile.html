@@ -12,12 +12,47 @@
   h1 { color: #e8a24a; font-size: 1.5rem; margin: 0 0 .75rem; }
   p { margin: 0 0 1.25rem; }
   a { color: #e8a24a; }
+  #go { display: none; margin: 0 0 1.25rem; }
+  #link { display: block; word-break: break-all; font-size: 15px; padding: .6rem .75rem; margin: .5rem 0;
+    background: #2a211a; border: 1px solid #4a3a2c; border-radius: 6px; color: #f1e6d6; text-decoration: none; }
+  button { font: inherit; font-size: 15px; color: #1c1611; background: #e8a24a; border: 0; border-radius: 6px;
+    padding: .45rem 1.1rem; cursor: pointer; }
 </style>
 </head>
 <body>
 <main>
   <h1>Salvage Basin</h1>
   <p>Sorry, not available on mobile yet. Please use a computer or tablet.</p>
+  <div id="go">
+    <p style="margin:0">Open this link on a computer:</p>
+    <a id="link" href="./"></a>
+    <button id="copy" type="button">Copy link</button>
+  </div>
 </main>
+<script>
+// phone-check.js sends the page that was asked for after the "#", so
+// a shared map link is not lost: show it, with a Copy button. Only
+// links to this same site are shown.
+(function () {
+  var want = '';
+  try { want = decodeURIComponent(location.hash.slice(1)); } catch (e) { /* */ }
+  var here = location.href.replace(/[#?].*$/, '').replace(/[^\/]*$/, '');
+  if (want.indexOf(here) !== 0 || /mobile\.html/.test(want)) want = here;
+  var a = document.getElementById('link'), b = document.getElementById('copy');
+  a.href = want;
+  a.textContent = want;
+  document.getElementById('go').style.display = 'block';
+  b.onclick = function () {
+    var done = function () { b.textContent = 'Copied'; setTimeout(function () { b.textContent = 'Copy link'; }, 2000); };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(want).then(done, function () { pick(); });
+    else pick();
+    function pick() {
+      var r = document.createRange(); r.selectNodeContents(a);
+      var s = getSelection(); s.removeAllRanges(); s.addRange(r);
+      try { if (document.execCommand('copy')) done(); } catch (e) { /* */ }
+    }
+  };
+})();
+</script>
 </body>
 </html>
