@@ -468,7 +468,8 @@ TEST(campaign_2_winnable) {
 
 TEST(campaign_carry_over_flags) {  // SRS-CMP-003
     // Mission 2 sends veterans after mission 1; mission 3 pays out after
-    // mission 2 (and sends veterans after mission 1).
+    // mission 2 (and sends veterans after mission 1); mission 4 gets
+    // guards after mission 3.
     Bot plain("campaign_2.txt"), vet("campaign_2.txt", {"won_campaign_1"});
     plain.run(1, [] {});
     vet.run(1, [] {});
@@ -479,6 +480,11 @@ TEST(campaign_carry_over_flags) {  // SRS-CMP-003
     v3.run(1, [] {});
     CHECK(v3.w.player(1).stock[0] >= w0 + 200 && v3.w.player(1).stock[0] >= p3.w.player(1).stock[0] + 200);
     CHECK(v3.mine("melee_a").size() == p3.mine("melee_a").size() + 2);
+    // Mission 4: two Slingers from the Three Springs walk with the caravan.
+    Bot p4("campaign_4.txt"), v4("campaign_4.txt", {"won_campaign_3"});
+    p4.run(1, [] {});
+    v4.run(1, [] {});
+    CHECK(v4.mine("ranged_a").size() == p4.mine("ranged_a").size() + 2);
 }
 
 TEST(campaign_3_springs_hold) {
@@ -522,7 +528,7 @@ TEST(mission_marks_are_reachable) {
     // can walk to, or on a node or building that has such ground next to
     // it (Bill, CHECK 5: flags on the walled-in centre of a 3x3 heap).
     const char* files[] = {"tutorial_1.txt", "tutorial_2.txt", "tutorial_3.txt", "tutorial_4.txt",
-                           "campaign_1.txt", "campaign_2.txt", "campaign_3.txt"};
+                           "campaign_1.txt", "campaign_2.txt", "campaign_3.txt", "campaign_4.txt"};
     for (const char* f : files) {
         MapDef m;
         std::string err;
@@ -615,7 +621,7 @@ TEST(mission_endings_have_their_own_words) {
     // mission that can be lost (one with a rival) has a lose trigger.
     // (Hank: a quick loss showed the opening briefing.)
     const char* files[] = {"tutorial_1.txt", "tutorial_2.txt", "tutorial_3.txt", "tutorial_4.txt",
-                           "campaign_1.txt", "campaign_2.txt", "campaign_3.txt"};
+                           "campaign_1.txt", "campaign_2.txt", "campaign_3.txt", "campaign_4.txt"};
     for (const char* f : files) {
         MapDef m;
         std::string err;
@@ -648,4 +654,132 @@ TEST(mission_endings_have_their_own_words) {
     REQUIRE(b.w.winner() == 2);
     REQUIRE(!b.said.empty());
     CHECK_MSG(b.said.back().find("fallen") != std::string::npos, b.said.back());
+}
+
+namespace {
+
+// Mission 4 (the night caravan): the escort plan. Every second: if a
+// raider is within 9 tiles of the bearers or of the escort, the escort
+// attacks the one nearest the bearers; else, every 3 s, it walks to the
+// bearers' next stop on the road (it leads them). With `hunt`, once the
+// Narrows are clear, the escort first climbs to the ledge and kills the
+// lookouts (no horn at the Wash). With `rash`, it ignores the bearers
+// and marches straight to Lantern Rock: the mistake a new player makes.
+int playMission4(Bot& b, bool hunt, bool rash, int limitSec, int* when = nullptr) {
+    // The stops on the road, by their map flags (the next stop's flag is
+    // up while the bearers walk to it), then Lantern Rock.
+    const char* ids[5] = {"narrows", "wash", "bend", "steps", "mile"};
+    const int stops[6][2] = {{34, 33}, {68, 33}, {88, 20}, {56, 8}, {28, 8}, {8, 9}};
+    b.run(limitSec, [&] {
+        const int sec = int(b.w.tick() / TICKS_PER_SEC);
+        auto army = b.mine("army");
+        auto wk = b.mine("worker");
+        if (army.empty() || wk.empty()) return;
+        if (rash) {
+            if (sec == 0) b.cmd(CmdType::Move, army, 8, 9);
+            return;
+        }
+        auto mid = [&](const std::vector<EntityId>& ids) {
+            Vec2 m{0, 0};
+            for (auto id : ids) {
+                m.x += b.w.find(id)->pos.x / int32_t(ids.size());
+                m.y += b.w.find(id)->pos.y / int32_t(ids.size());
+            }
+            return m;
+        };
+        const Vec2 cv = mid(wk), ar = mid(army);
+        const int64_t lim = int64_t(9 * TILE_SUB) * (9 * TILE_SUB);
+        const Entity* near = nullptr;
+        int64_t bd = INT64_MAX;
+        for (auto& e : b.w.entities()) {
+            if (!e.alive || e.owner != 2 || !b.w.data().kinds[e.kind].isUnit()) continue;
+            int64_t dc = dist2(e.pos, cv), da = dist2(e.pos, ar);
+            if (std::min(dc, da) > lim) continue;
+            if (dc < bd) {
+                bd = dc;
+                near = &e;
+            }
+        }
+        if (near) {
+            b.cmd(CmdType::Attack, army, 0, 0, near->id);
+            return;
+        }
+        if (sec % 3 != 0) return;
+        const bool ledge = hunt && b.objective("lookouts") == 0;
+        if (ledge && tileOf(cv.x) >= 18) {
+            for (auto& e : b.w.entities())
+                if (e.alive && e.owner == 2 && e.kind == t::kind("ranged_a")) {
+                    b.cmd(CmdType::Attack, army, 0, 0, e.id);
+                    return;
+                }
+        }
+        int k = 0;
+        while (k < 5) {
+            bool up = false;
+            for (auto& m : b.w.marks()) up |= m.id == ids[k];
+            if (up) break;
+            ++k;
+        }
+        b.cmd(CmdType::Move, army, stops[k][0], stops[k][1]);
+    });
+    if (when) *when = int(b.w.tick() / TICKS_PER_SEC);
+    return b.w.winner();
+}
+
+}  // namespace
+
+TEST(campaign_4_winnable) {
+    // The escort plan wins on five seeds, with and without silencing
+    // the lookouts first, and at least 3 bearers reach Lantern Rock.
+    std::string times;
+    for (int hunt = 0; hunt <= 1; ++hunt)
+        for (uint64_t seed = 1; seed <= 5; ++seed) {
+            Bot b("campaign_4.txt", {}, seed);
+            int when = 0;
+            int win = playMission4(b, hunt, false, 16 * 60, &when);
+            std::string last = b.said.empty() ? "" : b.said.back();
+            CHECK_MSG(win == 1 && b.objective("escort") == 1,
+                      "hunt " + std::to_string(hunt) + " seed " + std::to_string(seed) +
+                          ": winner " + std::to_string(win) + " at " + std::to_string(when) +
+                          " s, bearers " + std::to_string(b.mine("worker").size()) + " army " +
+                          std::to_string(b.mine("army").size()) + ", last: " + last);
+            if (hunt) CHECK_MSG(b.objective("lookouts") == 1, "seed " + std::to_string(seed));
+            if (std::getenv("RTS_M4_DEBUG") && seed == 1 && !hunt)
+                for (auto& m : b.said) std::printf("      | %s\n", m.c_str());
+            times += " " + std::to_string(when / 60) + ":" + (when % 60 < 10 ? "0" : "") +
+                     std::to_string(when % 60) + "/" + std::to_string(b.mine("worker").size());
+        }
+    std::printf("    escort won mission 4 at (time/bearers left)%s\n", times.c_str());
+}
+
+TEST(campaign_4_rash_ends_cleanly) {
+    // The escort runs ahead and leaves the bearers alone. The mission
+    // must end (a win, or a loss that says why), never run on: dawn at
+    // 15:00 is the backstop.
+    std::string ends;
+    for (uint64_t seed = 1; seed <= 5; ++seed) {
+        Bot b("campaign_4.txt", {}, seed);
+        int when = 0;
+        int win = playMission4(b, false, true, 20 * 60, &when);
+        std::string last = b.said.empty() ? "" : b.said.back();
+        CHECK_MSG(win == 1 || (win == 2 && (last.find("Too few bearers") != std::string::npos ||
+                                            last.find("Dawn") != std::string::npos)),
+                  "seed " + std::to_string(seed) + ": winner " + std::to_string(win) + " at " +
+                      std::to_string(when) + " s, last: " + last);
+        ends += std::string(" ") + (win == 1 ? "won " : "lost ") + std::to_string(when / 60) + ":" +
+                (when % 60 < 10 ? "0" : "") + std::to_string(when % 60);
+    }
+    std::printf("    rash escort:%s\n", ends.c_str());
+}
+
+TEST(campaign_4_ambushers_stay_by_the_road) {
+    // "leash" for an "ai none" player (the sim holds it): a raider
+    // standing in Lantern Rock (west of the leash, x 15+) walks back.
+    Bot b("campaign_4.txt");
+    CHECK(b.w.night());
+    EntityId r = b.w.spawnForSetup(t::kind("melee_a"), 2, 11, 9);
+    b.run(30, [] {});
+    const Entity* e = b.w.find(r);
+    REQUIRE(e);
+    CHECK_MSG(tileOf(e->pos.x) >= 13, "raider at x " + std::to_string(tileOf(e->pos.x)));
 }
