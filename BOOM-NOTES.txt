@@ -852,6 +852,12 @@ PASS 16b: mission 6 fords (Hank's priority, Dale's hook shape)
 - Map key: each side's swatch and name are one unbreakable piece, so
   three named sides (M5) sit on one line instead of wrapping
   "Player 1 (you)" over three columns.
+- Rank-up callouts: a unit of yours reaching 2, 5 or 9 kills (the
+  chevron ranks) gets gold words rising off it ("Breaker: Veteran!")
+  and a short brass call (rankUp, a cue). Live only; kills caught up
+  after a jump or a reset (more than 6 at once) are not called out.
+  Not yet seen firing in a scripted test (the M4 plan's units had 1
+  kill each in the first minute); the logic reads kills.log.
 
 PASS 16c: mission 6 on Dale's engine (e43eb81 merged), arc end
 - M6 live (fast clock, seed 1): RTS_LOCAL.fords has the North and

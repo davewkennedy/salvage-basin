@@ -2155,6 +2155,21 @@
   }
   function rankOf(n) { return n >= 9 ? 3 : n >= 5 ? 2 : n >= 2 ? 1 : 0; }
   var RANK_NAMES = ['', 'Blooded', 'Veteran', 'Hero of the basin'];
+  // A unit of yours that goes up a rank (2, 5, 9 kills) says so in
+  // live play: gold words rising off it and a short brass call. Kills
+  // caught up after a jump or a reset are not called out.
+  var rankSeen = { k: null, n: 0 };
+  function rankCallouts() {
+    if (rankSeen.k !== kills) { rankSeen = { k: kills, n: kills.log.length }; return; }
+    var log = kills.log;
+    if (!live || log.length - rankSeen.n > 6) { rankSeen.n = log.length; return; }
+    for (; rankSeen.n < log.length; rankSeen.n++) {
+      var l = log[rankSeen.n];
+      if (l.owner !== 1 || rankOf(l.n) <= rankOf(l.n - 1)) continue;
+      fx.text(l.x, l.y - 0.4, kindName(l.kind) + ': ' + RANK_NAMES[rankOf(l.n)] + '!', '#ffd36a');
+      cuePlay('rankUp', 0.8);
+    }
+  }
   function drawRanks(things) {
     if (!kills.n.size) return;
     var d = view.dpr;
@@ -5022,6 +5037,7 @@
       observeFrames();
       logStorm();
       updateKills();
+      rankCallouts();
     }
     animT += dt;
     drawDt = dt;
