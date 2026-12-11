@@ -202,9 +202,15 @@ void ReplayWriter::afterStep(const World& w) {
     // out, so replays of other maps are as before.
     if (out_)
         for (auto& l : w.story()) {
-            if (l.type != StoryType::Night && l.type != StoryType::Convoy) continue;
+            // Flood: the fords of mission 6 ("T <tick> flood <id> <0|1> ...").
+            if (l.type != StoryType::Night && l.type != StoryType::Convoy &&
+                l.type != StoryType::Flood)
+                continue;
             std::fprintf(out_, "T %u %s %s\n", w.tick() - 1,
-                         l.type == StoryType::Night ? "night" : "convoy", l.text.c_str());
+                         l.type == StoryType::Night    ? "night"
+                         : l.type == StoryType::Convoy ? "convoy"
+                                                       : "flood",
+                         l.text.c_str());
         }
     if (w.tick() % uint32_t(every_) == 0) frame(w);
 }
