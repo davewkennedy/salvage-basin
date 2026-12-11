@@ -78,7 +78,8 @@
     { id: 'tutorial_4', title: 'Tutorial 4: Hold the line', blurb: 'Train soldiers, learn the counters, beat a raid and strike back.' },
     { id: 'campaign_1', title: 'Mission 1: The Dry Season', blurb: 'Race the Rust Gate clan to the springs of the Green Hollow. Dust storms.' },
     { id: 'campaign_2', title: 'Mission 2: The Salt Road', blurb: 'Hold the canyon camp for eight minutes while raiders come up the Salt Road.' },
-    { id: 'campaign_3', title: 'Mission 3: Three Springs', blurb: 'Take and hold all three springs of the basin. The Rust Gate comes with everything.' }
+    { id: 'campaign_3', title: 'Mission 3: Three Springs', blurb: 'Take and hold all three springs of the basin. The Rust Gate comes with everything.' },
+    { id: 'campaign_4', title: 'Mission 4: The Night Caravan', blurb: 'Escort six water bearers to Lantern Rock by night. The Ash Wind waits along the road.' }
   ];
   var MISSION_KEY = 'rts.mission';
   // Missions won in this browser: { id: 1 }.

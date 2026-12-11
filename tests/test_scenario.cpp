@@ -384,3 +384,57 @@ TEST(scenario_hold) {
     sc.triggers.push_back({});
     CHECK(!parseScenarioLine({"when", "fired", "!"}, "", 5, sc, err, known));
 }
+
+// Mission 4's caravan: "do send <p> <x> <y> worker" walks the workers
+// (not the army), "do stop <p> worker" halts them, a repeated send does
+// not restart a walk already under way, and "when fired !<id>" alone
+// means never fired.
+TEST(scenario_send_what_stop_and_never_fired) {
+    World w = load(
+        "trigger go\nwhen time >= 1\ndo send 1 20 2 worker\n"
+        "trigger again every 1\nwhen fired go 1\nwhen fired !halt\ndo send 1 20 2 worker\n"
+        "trigger halt\nwhen time >= 4\ndo stop 1 worker\n"
+        "trigger never every 1\nwhen fired !halt\ndo message n\n",
+        "entity melee_a 1 4 6\n");
+    int nevers = 0;
+    uint32_t path = 0;
+    for (int i = 0; i < 6 * TICKS_PER_SEC; ++i) {
+        w.step();
+        for (auto& l : w.story()) nevers += l.text == "n";
+        const Entity* wk = firstOf(w, 1, "worker");
+        if (w.tick() == 2 * TICKS_PER_SEC + 1) {
+            CHECK(wk->order.type == OrderType::Move && wk->order.x == 20);
+            CHECK(firstOf(w, 1, "melee_a")->order.type == OrderType::Idle);
+            path = uint32_t(wk->pos.x);
+        }
+        // Still walking (not restarted) after the second send.
+        if (w.tick() == 3 * TICKS_PER_SEC + 1) CHECK(uint32_t(wk->pos.x) > path);
+    }
+    CHECK(firstOf(w, 1, "worker")->order.type == OrderType::Idle);
+    CHECK(nevers == 4);  // seconds 0..3, then halt has fired
+    ScenarioDef sc;
+    std::string err;
+    bool known = false;
+    sc.triggers.push_back({});
+    CHECK(parseScenarioLine({"do", "stop", "2"}, "do stop 2", 1, sc, err, known));
+    CHECK(sc.triggers.back().acts.back().kind == "army");
+    CHECK(!parseScenarioLine({"do", "stop"}, "do stop", 2, sc, err, known));
+    CHECK(!parseScenarioLine({"do", "send", "1", "2", "3", "x", "y"}, "", 3, sc, err, known));
+    MapDef m;
+    World bad;
+    CHECK(!MapDef::parse(mapText("trigger s\ndo send 1 2 2 nothing\n"), "t.txt", m, err) ||
+          !World::create(t::data(), m, 1, bad, err));
+}
+
+// "night": sight 3/5 all match (2/5 in a storm), never under 2 tiles.
+TEST(scenario_night) {
+    World day = load("trigger x\nwhen time >= 1\n"), w = load("night\n");
+    const KindDef& r = t::data()->kinds[size_t(t::kind("ranged_a"))];
+    const KindDef& wk = t::data()->kinds[size_t(t::kind("worker"))];
+    CHECK(!day.night() && day.sightOf(r) == r.sight);
+    CHECK(w.night() && w.sightOf(r) == r.sight * 3 / 5 && w.sightOf(wk) == 3);
+    ScenarioDef sc;
+    std::string err;
+    bool known = false;
+    CHECK(!parseScenarioLine({"night", "on"}, "night on", 1, sc, err, known));
+}

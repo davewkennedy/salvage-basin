@@ -183,7 +183,9 @@ public:
     uint32_t stormChange() const { return stormNext_; }
     bool hasWeather() const { return stormsOn_ || refill_ || stormPhase_ != 0; }
     // Sight in tiles and speed in sub-units per tick, storm included.
+    // At night (scenario "night") sight is 3/5 all match long.
     int32_t sightOf(const KindDef& kd) const;
+    bool night() const { return scen_.night; }
     int32_t speedOf(const KindDef& kd) const;
     static constexpr int32_t STORM_SPEED_PCT = 70;  // of normal speed
     // Storm timing in ticks: the first warning 5-7 minutes in; a warning
@@ -263,6 +265,7 @@ private:
     // Scenario (src/scenario.cpp).
     bool resolveScenario(std::string& err);
     void runTriggers();
+    void holdLeashes();  // "leash" for an "ai none" player
     bool condHolds(const TrigCond& c) const;
     void doAction(const TrigAct& a);
     bool whatMatches(int what, const Entity& e) const;
