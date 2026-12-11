@@ -126,9 +126,11 @@ bool parseScenarioLine(const std::vector<std::string>& w, const std::string& raw
     if (k == "convoy") {
         sc.present = true;
         int32_t v;
-        if (w.size() != 3 || !toInt(w[1], v) || v < 1) return bad("expected 'convoy <player> <what>'");
+        if (w.size() < 3 || w.size() > 4 || !toInt(w[1], v) || v < 1)
+            return bad("expected 'convoy <player> <what> [<name>]'");
         sc.convoyPlayer = v;
         sc.convoyWhat = w[2];
+        sc.convoyName = w.size() == 4 ? w[3] : "";
         return true;
     }
     if (k == "ford") {
@@ -773,7 +775,9 @@ void World::doAction(const TrigAct& a) {
             if (again) break;
             StoryLine m;
             m.type = StoryType::Message;
-            m.text = std::string(a.kind == "worker" ? "The {worker}s halt: " : "They halt: ") +
+            m.text = (!scen_.convoyName.empty() ? "The " + scen_.convoyName + " halt: "
+                      : a.kind == "worker"      ? std::string("The {worker}s halt: ")
+                                                : std::string("They halt: ")) +
                      a.text + ". They press on in " + std::to_string(a.n / TICKS_PER_SEC) +
                      " s, or sooner if the way is clear.";
             story_.push_back(m);

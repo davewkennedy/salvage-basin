@@ -706,7 +706,7 @@ runs 1 to 5 (the SRS still asks for ten in the end).
 Mission 4, maps/campaign_4.txt, "The Night Caravan": escort six water
 bearers by night to Lantern Rock. The bearers walk on their own, halt
 while raiders are near their next stop and press on after 75 s; five
-ambushes, two storms, optional lookouts, dawn at 12:00 as the
+ambushes, two storms, optional lookouts, high sun at 10:00 as the
 backstop. Mission 5, maps/campaign_5.txt, "The Long Well": the finale,
 a free-for-all against the Ash Wind (normal AI) and the Rust Gate
 (easy AI), who also fight each other; raze both halls. Each has a

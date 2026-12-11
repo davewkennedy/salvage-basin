@@ -658,9 +658,10 @@ after 75 s it walks on, and dawn ends the mission.
 After Bill's playtest 3 (2026-12-11):
 - "dawn <s>": when the night ends; said at tick 0 as a Night story
   line "dawn=<tick>" (the view's light; RTS_LOCAL.night).
-- "convoy <p> <what>": the units of <what> player p starts with. Their
-  ids are said at tick 0 and whenever one dies (Convoy story line
-  "ids ..."; RTS_LOCAL.convoy.ids).
+- "convoy <p> <what> [<name>]": the units of <what> player p starts
+  with. Their ids are said at tick 0 and whenever one dies (Convoy
+  story line "ids ..."; RTS_LOCAL.convoy.ids). <name> is what the halt
+  line calls them ("The bearers halt: ...").
 - "do halt <p> <what> <s> <reason>": the convoy halts once: its units
   stop, World keeps (halted, since, press = since + s, reason), hashed
   only on a convoy map, and a message says why at once and when they

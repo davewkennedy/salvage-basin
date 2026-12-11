@@ -74,9 +74,9 @@ entity node_a 0 12 6
 
 title Mission 4: The Night Caravan
 night
-dawn 720
+dawn 480
 // The bearers: player 1's starting workers (the view marks them).
-convoy 1 worker
+convoy 1 worker bearers
 victory none
 // The ambushers (no computer player) stay by the road: never into the
 // start by the springs, nor into Lantern Rock.
@@ -86,7 +86,7 @@ trigger intro
 do message The springs are ours, and the peace with the Rust Gate holds. But Lantern Rock, the far camp at the end of the old road, has gone dry.
 do message Six {worker}s carry water to them tonight, when the sun cannot steal it. The Ash Wind, raiders from the dunes, watch the road.
 do message The bearers walk the road on their own, and halt when raiders are near. Go ahead of them and clear the way.
-do objective escort Bring 3 of the 6 bearers to Lantern Rock before dawn {until 720}
+do objective escort Bring 3 of the 6 bearers to Lantern Rock before the sun is high {until 600}
 do mark rock 8 9 Lantern Rock
 do mark narrows 34 33 The Narrows
 
@@ -350,16 +350,24 @@ do unmark mile
 do message Lantern Rock is in sight: its fires are burning for us.
 do send 1 8 9 worker
 
+// Bill, playtest 4: wins came long before the light changed. The sky
+// greys from 6:00, dawn is at 8:00, and the water must be in by 10:00,
+// when the sun is high (the deadline was dawn at 12:00).
 trigger firstlight
-when time >= 600
+when time >= 360
 do message The sky is grey in the east. Two minutes to dawn.
+
+trigger sunrise
+when time >= 480
+when fired !arrived
+do message Dawn. In two minutes the sun is high, and it will take the water.
 
 trigger arrived
 when fired arr5
 when area 1 worker 2 3 14 15 >= 3
 do complete escort
 do unmark rock
-do message The bearers walk into Lantern Rock before the sun is up. The camp drinks, and the Ash Wind has learned our name.
+do message The bearers walk into Lantern Rock before the heat of the day. The camp drinks, and the Ash Wind has learned our name.
 do win 1
 
 trigger spilled
@@ -369,7 +377,7 @@ do message Too few bearers are left to carry the water. Lantern Rock will go thi
 do lose 1
 
 trigger dawn
-when time >= 720
+when time >= 600
 do fail escort
-do message Dawn. The sun will take the water before it reaches Lantern Rock. The caravan turns back.
+do message The sun is high. It will take the water before it reaches Lantern Rock. The caravan turns back.
 do lose 1

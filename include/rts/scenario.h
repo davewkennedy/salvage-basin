@@ -10,10 +10,12 @@
 //                                    takes it to 2/5)
 //   dawn <seconds>                   when the night ends (for the view's
 //                                    light only; triggers do the rest)
-//   convoy <player> <what>           the units of <what> that player
+//   convoy <player> <what> [<name>]  the units of <what> that player
 //                                    starts with are a scripted convoy
 //                                    (mission 4's bearers): the view is
-//                                    told their ids and halts
+//                                    told their ids and halts; <name>
+//                                    (one word, plural) is what the halt
+//                                    line calls them ("The bearers halt")
 //   leash <p> <x0> <y0> <x1> <y1>    computer player p's army stays in it
 //                                    (for an "ai none" player the sim
 //                                    holds its soldiers there itself)
@@ -148,6 +150,7 @@ struct ScenarioDef {
     int32_t dawnTicks = 0;         // "dawn <s>": when the night ends (0 none)
     int convoyPlayer = 0;          // "convoy <player> <what>" (0 none)
     std::string convoyWhat;
+    std::string convoyName;        // "" = "The {worker}s" / "They"
     std::vector<TriggerDef> triggers;
     // "leash <player> <x0> <y0> <x1> <y1>": that computer player's army
     // fights only inside the tile rectangle (it guards it, and never
