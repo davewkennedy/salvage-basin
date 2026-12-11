@@ -170,7 +170,9 @@ int32_t World::placeProblem(int player, uint16_t kind, int x, int y) const {
         for (int xx = x; xx < x + s; ++xx) {
             if (!grid_.inside(xx, yy)) return PLACE_OUTSIDE;
             if (!explored(player, xx, yy)) worst = PLACE_UNEXPLORED;
-            else if (!grid_.passable(xx, yy) && worst == PLACE_OK) worst = PLACE_BLOCKED;
+            else if ((!grid_.passable(xx, yy) || (!scen_.fords.empty() && inFord(xx, yy))) &&
+                     worst == PLACE_OK)
+                worst = PLACE_BLOCKED;
         }
     return worst;
 }
@@ -1000,6 +1002,7 @@ void World::updateUnit(Entity& e) {
         }
         if (inContact(e, *drop, 0)) {
             players_[e.owner].stock[e.carryKind] += e.carry;
+            players_[e.owner].gathered[e.carryKind] += e.carry;
             e.carry = 0;
             ++stats_.deliveries;
             stopMoving(e);

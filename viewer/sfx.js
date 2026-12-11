@@ -174,6 +174,13 @@
     storyMsg: [0.4,  function (t, o) { tone('triangle', 330, 300, t, 0.08, 0.14, o); tone('triangle', 495, 470, t + 0.07, 0.1, 0.1, o); }],
     objDone:  [0.8,  function (t, o) { [587, 740, 880].forEach(function (f, i) { tone('triangle', f, f, t + i * 0.09, 0.22, 0.18, o); }); tone('sine', 1760, 1760, t + 0.27, 0.4, 0.06, o); }],
     objFail:  [0.8,  function (t, o) { tone('triangle', 330, 320, t, 0.3, 0.18, o); tone('triangle', 233, 225, t + 0.22, 0.5, 0.18, o); }],
+    // The tide at a ford (mission 6): water rushing in (a swelling
+    // low roar that brightens, with gurgles), draining away (a falling
+    // hiss and a few drips), and a low bell twice when high water is
+    // 20 s off.
+    tideRise: [2.0,  function (t, o) { noise('lowpass', 160, 900, 0.9, t, 2.6, 0.5, o); noise('bandpass', 600, 1400, 2, t + 0.4, 1.8, 0.16, o); for (var i = 0; i < 7; i++) { var f = 260 + Math.random() * 380; tone('sine', f, f * 1.6, t + 0.3 + i * 0.27, 0.07, 0.07, o); } }],
+    tideFall: [2.0,  function (t, o) { noise('bandpass', 1200, 260, 1.4, t, 2.4, 0.3, o); for (var i = 0; i < 4; i++) { var f = 900 + Math.random() * 700; tone('sine', f * 1.3, f, t + 1.2 + i * 0.35, 0.06, 0.06, o); } }],
+    tideWarn: [4.0,  function (t, o) { [0, 0.9].forEach(function (d) { tone('sine', 196, 194, t + d, 1.6, 0.22, o); tone('sine', 294, 291, t + d, 1.2, 0.1, o); tone('sine', 523, 518, t + d, 0.7, 0.05, o); }); }],
     // A unit answering an order (barks): a little three-syllable
     // mumble, square waves through a vowel-ish bandpass, at the
     // speaker's pitch.
@@ -226,12 +233,25 @@
     lfo2.connect(lfo2G); lfo2G.connect(windG.gain);
     src.start(); lfo.start(); lfo2.start();
     bed.gain.setTargetAtTime(1, ac.currentTime, 1.5);
-    return { windG: windG, roarG: roarG, hissG: hissG, night: 0, nextChirp: 0 };
+    return { windG: windG, roarG: roarG, hissG: hissG, night: 0, nextChirp: 0, nextBird: ac.currentTime + 4 };
   }
   function chirp(t, pan) {
     // One insect: a train of 3-5 short high pulses.
     var n = 3 + Math.floor(Math.random() * 3), f = 4200 + Math.random() * 900;
     for (var i = 0; i < n; i++) tone('sine', f, f * 0.98, t + i * 0.055, 0.03, 0.035, { pan: pan, gain: 1 });
+  }
+  // A desert bird by day: a few falling-rising whistles, sometimes
+  // answered from the other side a moment later.
+  function songbird(t, pan) {
+    var n = 2 + Math.floor(Math.random() * 3), f = 2200 + Math.random() * 1600, i;
+    for (i = 0; i < n; i++) {
+      var ft = f * (1 + (i % 2) * 0.18);
+      tone('sine', ft * 1.15, ft * 0.85, t + i * 0.16, 0.1, 0.03, { pan: pan, gain: 1 });
+    }
+    if (Math.random() < 0.4) {
+      var g = f * 0.9;
+      for (i = 0; i < 2; i++) tone('sine', g * 0.85, g * 1.1, t + 0.9 + i * 0.18, 0.11, 0.02, { pan: -pan, gain: 1 });
+    }
   }
   function ambience(o) {
     if (!on || !ac || ac.state !== 'running') return;
@@ -241,6 +261,10 @@
     amb.roarG.gain.setTargetAtTime(0.16 * storm, now, 1.5);
     amb.hissG.gain.setTargetAtTime(0.03 * storm, now, 1.5);
     amb.night = o.night || 0;
+    if (o.birds && storm < 0.2 && now > amb.nextBird) {
+      songbird(now + 0.02, Math.random() * 1.6 - 0.8);
+      amb.nextBird = now + 7 + Math.random() * 12;
+    }
     if (amb.night > 0.3 && storm < 0.2 && now > amb.nextChirp) {
       chirp(now + 0.02, Math.random() * 1.6 - 0.8);
       amb.nextChirp = now + 0.6 + Math.random() * 2.2 / amb.night;

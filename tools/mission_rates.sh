@@ -40,7 +40,7 @@ for m in ${MISSIONS:-1 2 3 4 5}; do
     for s in $(seq 1 "$seeds"); do echo "$m $s"; done
 done | xargs -P "$jobs" -n 2 bash -c 'run_one "$0" "$1"' > "${LOG:-$B/mission_rates.log}"
 awk '{ n[$1]++; if ($3 == 1) { w[$1]++; t[$1] += $4 } else if ($3 < 0) d[$1]++ }
-END { for (m = 1; m <= 5; ++m) if (n[m])
+END { for (m = 1; m <= 10; ++m) if (n[m])
   printf "mission %d: won %d of %d (%d%%), no winner %d, wins take %.1f min\n",
     m, w[m], n[m], n[m] ? 100 * w[m] / n[m] : 0, d[m], w[m] ? t[m] / w[m] / 1200 : 0 }' \
     "${LOG:-$B/mission_rates.log}"

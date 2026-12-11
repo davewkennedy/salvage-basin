@@ -226,7 +226,7 @@
     });
     var np = rep.meta.players || 2, pl = [];
     for (var p = 1; p <= np; p++)
-      pl.push('<span class="sw" style="background:' + COLORS.p[p] + '"></span>' + esc(pName(p)) + (live && p === 1 ? ' (you)' : ''));
+      pl.push('<span class="pk"><span class="sw" style="background:' + COLORS.p[p] + '"></span>' + esc(pName(p)) + (live && p === 1 ? ' (you)' : '') + '</span>');
     html += '<div class="row kv">' + pl.join(' ') + '</div>';
     $('legend-body').innerHTML = html;
   }
@@ -1377,9 +1377,182 @@
   // Built once per map by art.js; the fog layer is one pixel per tile.
   function buildTerrain() {
     terrain = Art.buildTerrain(rep.w, rep.h, rep.terrain);
+    ford = { key: null, cache: {}, base: null, anim: null };
     fogCanvas = document.createElement('canvas');
     fogCanvas.width = rep.w + 2;   // a one-tile border repeats the edge,
     fogCanvas.height = rep.h + 2;  // so the blur does not lighten it
+  }
+
+  // ---------------------------------------------------------------- fords
+  // Mission 6's fords (Dale's hooks): live RTS_LOCAL.fords = [{ id, x0,
+  // y0, x1, y1, name, flooded, nextTick }]; replays fold the "T <tick>
+  // flood ..." lines (rep.floods) up to the play head. A dry ford's
+  // open tiles are drawn as wet shallows (art code 3), a flooded one's
+  // as water (code 2, also in rep.terrain, so placing and the ground
+  // checks see it); rock stays rock. Each state's terrain picture is
+  // built once and kept (by the fords' flooded flags), and the fallen
+  // buildings' scars are painted back on after a swap. The change is
+  // animated: the water spreads in from the river over about 3 s (the
+  // tiles nearest standing water first) with a line of foam at its
+  // edge, and drains the other way. In the last 20 s before high water
+  // a dry ford pulses blue, and a chip counts down ("High water at the
+  // North Ford in 12 s", "Low water in 40 s").
+  var ford = { key: null, cache: {}, base: null, anim: null };
+  var FORD_WARN = 20, FORD_ANIM = 3.2;
+  function fordsNow() {
+    if (!rep) return null;
+    var L = window.RTS_LOCAL;
+    if (live) return L && Array.isArray(L.fords) && L.fords.length ? L.fords : null;
+    var log = rep.floods;
+    if (!log || !log.length) return null;
+    var t = Math.floor(headTick), by = {}, order = [];
+    for (var i = 0; i < log.length; i++) {
+      if (log[i].tick > t) continue;
+      if (!by[log[i].id]) order.push(log[i].id);
+      if (!by[log[i].id] || by[log[i].id].tick <= log[i].tick) by[log[i].id] = log[i];
+    }
+    return order.length ? order.map(function (id) { return by[id]; }) : null;
+  }
+  function fordTiles(f, fn) {
+    var x0 = Math.max(0, Math.min(f.x0, f.x1)), x1 = Math.min(rep.w - 1, Math.max(f.x0, f.x1));
+    var y0 = Math.max(0, Math.min(f.y0, f.y1)), y1 = Math.min(rep.h - 1, Math.max(f.y0, f.y1));
+    for (var y = y0; y <= y1; y++) for (var x = x0; x <= x1; x++) fn(x, y, y * rep.w + x);
+  }
+  function updateFordTerrain() {
+    var fs = fordsNow();
+    if (!fs || !terrain) return;
+    if (!ford.base) ford.base = Array.prototype.slice.call(rep.terrain);
+    var key = fs.map(function (f) { return f.id + (f.flooded ? 1 : 0); }).join(',');
+    if (key === ford.key) return;
+    var base = ford.base, eff = base.slice(), art = base.slice();
+    fs.forEach(function (f) {
+      fordTiles(f, function (x, y, k) {
+        if (base[k] !== 0) return;
+        if (f.flooded) { eff[k] = 2; art[k] = 2; } else art[k] = 3;
+      });
+    });
+    for (var i = 0; i < eff.length; i++) rep.terrain[i] = eff[i];
+    var pristine = ford.cache[key];
+    if (!pristine) pristine = ford.cache[key] = Art.buildTerrain(rep.w, rep.h, art);
+    var prev = terrain, c = document.createElement('canvas');
+    c.width = pristine.canvas.width; c.height = pristine.canvas.height;
+    c.getContext('2d').drawImage(pristine.canvas, 0, 0);
+    terrain = { canvas: c, T: pristine.T, waterTiles: pristine.waterTiles };
+    terrainClean = { rep: rep, canvas: pristine.canvas };
+    if (kills.rep === rep) kills.ruins.forEach(paintRuin);
+    // Animate only a change seen as the match runs on (not the first
+    // state, nor a jump in a replay).
+    var old = {};
+    String(ford.key || '').split(',').forEach(function (p) { if (p) old[p.slice(0, -1)] = p.slice(-1) === '1'; });
+    var moved = ford.key === null ? [] : fs.filter(function (f) { return old[f.id] !== undefined && old[f.id] !== !!f.flooded; });
+    var t = Math.floor(headTick), tps = rep.meta.tps || 20;
+    var near = moved.length && moved.every(function (f) { return f.tick === undefined || t - f.tick < 4 * tps; });
+    if (near && !reduceMotion) {
+      ford.anim = { from: prev.canvas, T: prev.canvas.width / rep.w, t0: animT, fords: moved.map(function (f) {
+        return { rising: !!f.flooded, delay: fordDelays(f) };
+      }) };
+    } else ford.anim = null;
+    ford.key = key;
+  }
+  // Per open tile of a ford: 0..1, how far it is from standing water
+  // (steps inside the rect from the tiles next to the river).
+  function fordDelays(f) {
+    var d = {}, q = [], base = ford.base, max = 0, inRect = {};
+    var x0 = Math.min(f.x0, f.x1), y0 = Math.min(f.y0, f.y1);
+    fordTiles(f, function (x, y, k) {
+      if (base[k] !== 0) return;
+      inRect[k] = true;
+      var wet = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(function (o) {
+        var nx = x + o[0], ny = y + o[1];
+        return nx >= 0 && ny >= 0 && nx < rep.w && ny < rep.h && base[ny * rep.w + nx] === 2;
+      });
+      if (wet) { d[k] = 0; q.push(k); }
+    });
+    if (!q.length) fordTiles(f, function (x, y, k) { if (inRect[k] && (x === x0 || y === y0)) { d[k] = 0; q.push(k); } });
+    for (var i = 0; i < q.length; i++) {
+      var k = q[i], x = k % rep.w, y = (k - x) / rep.w;
+      [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(function (o) {
+        var nx = x + o[0], ny = y + o[1], nk = ny * rep.w + nx;
+        if (nx < 0 || ny < 0 || nx >= rep.w || ny >= rep.h) return;
+        if (inRect[nk] && d[nk] === undefined) { d[nk] = d[k] + 1; max = Math.max(max, d[nk]); q.push(nk); }
+      });
+    }
+    Object.keys(inRect).forEach(function (k) { d[k] = d[k] === undefined ? 1 : max ? d[k] / max : 0; });
+    return d;
+  }
+  // In the ground transform: the tide animation over the new terrain,
+  // then the warning on a ford about to flood.
+  function drawFords() {
+    var a = ford.anim;
+    if (a) {
+      var el = animT - a.t0;
+      if (el > FORD_ANIM || el < 0) ford.anim = null;
+      else {
+        a.fords.forEach(function (o) {
+          Object.keys(o.delay).forEach(function (ks) {
+            var k = +ks, x = k % rep.w, y = (k - x) / rep.w, dl = o.rising ? o.delay[ks] : 1 - o.delay[ks];
+            var p = Math.max(0, Math.min(1, el / FORD_ANIM * 1.6 - dl * 0.6));
+            if (p < 1) {
+              ctx.globalAlpha = 1 - p;
+              ctx.drawImage(a.from, x * a.T, y * a.T, a.T, a.T, x, y, 1, 1);
+            }
+            if (p > 0.15 && p < 0.85) {
+              // The water's edge: foam (rising) or a wet glint (draining).
+              ctx.globalAlpha = Math.sin((p - 0.15) / 0.7 * Math.PI) * (o.rising ? 0.55 : 0.35);
+              ctx.fillStyle = o.rising ? '#eef6f2' : '#bcd6dc';
+              var wv = Math.sin(animT * 6 + x * 1.7 + y * 2.3) * 0.12;
+              ctx.fillRect(x + 0.1, y + 0.42 + wv, 0.8, 0.16);
+            }
+          });
+        });
+        ctx.globalAlpha = 1;
+      }
+    }
+    var fs = fordsNow();
+    if (!fs) return;
+    var t = Math.floor(headTick), tps = rep.meta.tps || 20;
+    fs.forEach(function (f) {
+      var left = f.nextTick > 0 ? (f.nextTick - t) / tps : -1;
+      if (f.flooded || left < 0 || left > FORD_WARN || (rep.end && t >= rep.end.tick)) return;
+      var x0 = Math.min(f.x0, f.x1), y0 = Math.min(f.y0, f.y1), w = Math.abs(f.x1 - f.x0) + 1, h = Math.abs(f.y1 - f.y0) + 1;
+      var pulse = 0.5 + 0.5 * Math.sin(animT * (left < 6 ? 9 : 4));
+      ctx.fillStyle = 'rgba(70,150,210,' + (0.08 + 0.14 * pulse * (1 - left / FORD_WARN)).toFixed(3) + ')';
+      ctx.fillRect(x0, y0, w, h);
+      ctx.strokeStyle = 'rgba(150,210,255,' + (0.5 + 0.4 * pulse).toFixed(3) + ')';
+      ctx.lineWidth = Math.max(0.05, 2 * view.dpr / view.tile);
+      ctx.setLineDash([0.3, 0.2]);
+      ctx.strokeRect(x0 + 0.05, y0 + 0.05, w - 0.1, h - 0.1);
+      ctx.setLineDash([]);
+    });
+  }
+  // The chip: the soonest high water within 20 s, else the soonest
+  // low water.
+  var fordChip = null;
+  function updateFordChip() {
+    var fs = fordsNow(), head = '', why = '';
+    var t = Math.floor(headTick), tps = rep.meta.tps || 20, warn = null, low = null;
+    if (fs && !(rep.end && t >= rep.end.tick)) fs.forEach(function (f) {
+      if (!(f.nextTick > 0)) return;
+      var left = Math.max(0, Math.ceil((f.nextTick - t) / tps));
+      if (!f.flooded && left <= FORD_WARN && (!warn || left < warn.left)) warn = { f: f, left: left };
+      if (f.flooded && (!low || left < low.left)) low = { f: f, left: left };
+    });
+    if (warn) { head = 'High water at ' + warn.f.name + ' in ' + warn.left + ' s'; why = 'Anyone in the ford is swept away'; }
+    else if (low) { head = 'Low water in ' + low.left + ' s'; why = low.f.name + ' is under water'; }
+    if (!fordChip) {
+      if (!head) return;
+      fordChip = el('div', { id: 'ford-chip', role: 'status' }, '<b></b><span></span>');
+      document.getElementById('stage').appendChild(fordChip);
+    }
+    fordChip.classList.toggle('warn', !!warn);
+    var b = fordChip.firstChild, sp = fordChip.lastChild;
+    if (b.textContent !== head) b.textContent = head;
+    if (sp.textContent !== why) { sp.textContent = why; sp.hidden = !why; }
+    fordChip.hidden = !head;
+  }
+  function fordsState() {
+    return { fords: fordsNow(), key: ford.key, anim: !!ford.anim,
+             chip: fordChip && !fordChip.hidden ? fordChip.textContent : '' };
   }
 
   // --------------------------------------------------------------- frames
@@ -1494,7 +1667,9 @@
     }
     proj.ground(ctx);
     ctx.imageSmoothingEnabled = true;
+    updateFordTerrain();
     ctx.drawImage(terrain.canvas, 0, 0, rep.w, rep.h);
+    drawFords();
     lap('prep+terrain');
     if (!lowFx()) Art.drawWater(ctx, terrain.waterTiles, animT, rect);
     lap('water');
@@ -3433,6 +3608,8 @@
         selected = sameKindOnScreen(e);
       } else {
         selected = e ? [e.id] : [];
+        // A unit of yours clicked on alone answers now and then.
+        if (e && e.owner === 1 && rep.kinds[e.kind].cat === 'u' && before !== String(e.id) && Math.random() < 0.4) barkFor([e], 'select');
       }
     } else {
       var a = toSub(Math.min(d.x0, d.x1), Math.min(d.y0, d.y1));
@@ -3520,20 +3697,27 @@
               attack: ['Loosing!', 'In my sights.', 'Let them fly!'] },
     fast:   { move: ['Riding!', 'Swift as dust.', 'On the wind.'],
               attack: ['Run them down!', 'Hooves and fury!', 'After them!'] },
-    other:  { move: ['Moving.'], attack: ['Attacking.'] }
+    other:  { move: ['Moving.'], attack: ['Attacking.'] },
+    // Clicked on alone (now and then): a word back.
+    select: { worker: ['Yes?', 'Need a hand?', 'Sacks are empty.', 'What wants doing?'],
+              melee: ['Ready.', 'Point me at them.', 'Waiting on you.'],
+              ranged: ['Eyes open.', 'Sling ready.', 'Say where.'],
+              fast: ['Saddled.', 'Restless.', 'Where to?'] }
   };
   var bark = null, barkLast = '', barkAt = 0;
   function barkFor(units, order) {
     if (!live || !units.length) return;
     var now = Date.now();
-    if (now - barkAt < 2000) return;
+    // An order may cut a select bark short.
+    if (now - barkAt < 2000 && !(bark && bark.sel && order !== 'select')) return;
     var u = units[Math.floor(Math.random() * units.length)], k = rep.kinds[u.kind] || {};
     var key = String(k.key || '').replace(/_.*$/, ''), set = BARKS[key] || BARKS.other;
-    var lines = set[order] || set.move;
+    var lines = order === 'select' ? BARKS.select[key] : set[order] || set.move;
+    if (!lines) return;
     var line = lines[Math.floor(Math.random() * lines.length)];
     if (line === barkLast && lines.length > 1) line = lines[(lines.indexOf(line) + 1) % lines.length];
     barkLast = line; barkAt = now;
-    bark = { id: u.id, text: line, t0: now };
+    bark = { id: u.id, text: line, t0: now, sel: order === 'select' };
     Sfx.play(key === 'melee' ? 'barkLow' : key === 'worker' ? 'barkMid' : 'barkHigh', 0.8);
   }
   function drawBark(byId) {
@@ -4678,16 +4862,25 @@
     if (mi && mi.objs[1]) body = '<tr><td>Objectives done</td><td>' + mi.objs[0] + ' of ' + mi.objs[1] + '</td></tr>' + body;
     var L = window.RTS_LOCAL;
     var canStart = !!(L && typeof L.startMatch === 'function');
-    var won = rep.end.winner === 1, btns;
+    var won = rep.end.winner === 1, btns, arcLine = '';
     if (mi) {
       if (won) card.classList.add('mission');
       btns = (won && mi.next && canStart ? '<button id="ec-next" class="primary">' + esc(mi.nextLabel) + '</button>' : '') +
         '<button id="ec-again"' + (won && mi.next && canStart ? '' : ' class="primary"') + '>' +
         (won ? (mi.tut ? 'Replay lesson' : 'Replay mission') : 'Try again') + '</button>' +
         '<button id="ec-title">Back to title</button>';
-      // The last mission won, and with it the whole campaign.
-      if (won && !mi.tut && !mi.next && campaignDone())
-        btns = '<button id="ec-story" class="primary">The end of the story</button>' + btns.replace(' class="primary"', '');
+      // The last mission of a story arc won (Dale's RTS_LOCAL.arcEnd;
+      // without it, the last mission), and with it the Long Well story:
+      // its ending first, then the next story.
+      var arcEnd = L && L.arcEnd !== undefined ? !!L.arcEnd : !mi.next;
+      if (won && !mi.tut && arcEnd && campaignDone()) {
+        btns = '<button id="ec-story" class="primary">The end of the story</button>' +
+          btns.replace(' class="primary"', '').replace('>' + esc(mi.nextLabel) + '<', '>Begin the next story<');
+        arcLine = '<p class="ec-arc">The Long Well story is complete.</p>';
+      } else if (won && !mi.tut && arcEnd) {
+        btns = btns.replace('>' + esc(mi.nextLabel) + '<', '>Begin the next story<');
+        arcLine = '<p class="ec-arc">This story is complete.</p>';
+      }
     } else {
       btns = (live ? '<button id="ec-again" class="primary">Play again</button>' : '') +
         (live && canStart ? '<button id="ec-random">New random map</button>' : '');
@@ -4695,7 +4888,7 @@
     var place = !mi && placeName(rep.meta.map);
     card.innerHTML = '<div class="ec-inner">' + (mi ? '<p class="ec-kicker">' + esc(mi.title) + '</p>' :
       place ? '<p class="ec-kicker">' + esc(place.name) + '</p>' : '') +
-      '<h2>' + esc(r.title) + '</h2><p class="ec-detail">' + esc(r.detail) + '</p>' +
+      '<h2>' + esc(r.title) + '</h2><p class="ec-detail">' + esc(r.detail) + '</p>' + arcLine +
       '<p class="ec-time">Match time ' + fmtTime(rep.end.tick) + '</p>' +
       medalsHtml(live ? 1 : rep.end.winner > 0 ? rep.end.winner : 1) +
       (rep.frames.length >= 10 ? '<div class="ec-tabs" role="tablist"><button role="tab" data-v="scores" aria-selected="true">Scores</button>' +
@@ -4819,7 +5012,8 @@
         ambWait = 0.25;
         var stormNow = stormTarget(), paused = live ? livePaused : !playing;
         Sfx.ambience({ wind: stormNow === 0.25 ? 1 : 0.3, storm: stormNow === 1 ? 1 : 0,
-                       night: opts.day && lastTint && !paused ? lastTint.night : 0 });
+                       night: opts.day && lastTint && !paused ? lastTint.night : 0,
+                       birds: !paused && !(rep && rep.end) && (!opts.day || !lastTint || lastTint.night < 0.15) ? 1 : 0 });
       }
       storyCues();
       updateGroupsLabel();
@@ -4908,6 +5102,17 @@
     var go = cue.tick >= 0 && t >= cue.tick && (live ? !livePaused : playing && speed <= 8 && t - cue.tick < 3 * tps) &&
       !(rep.end && t > rep.end.tick + tps);
     cue.tick = t;
+    // Fords: the tide turning, and the 20 s warning starting.
+    updateFordChip();
+    var fds = fordsNow(), fl = {}, fw = {};
+    (fds || []).forEach(function (f) {
+      fl[f.id] = !!f.flooded;
+      if (go && cue.fl && cue.fl[f.id] !== undefined && cue.fl[f.id] !== fl[f.id]) cuePlay(fl[f.id] ? 'tideRise' : 'tideFall');
+      var left = f.nextTick > 0 ? (f.nextTick - t) / tps : -1;
+      fw[f.id] = !f.flooded && left >= 0 && left <= FORD_WARN;
+      if (go && fw[f.id] && cue.fw && cue.fw[f.id] === false) cuePlay('tideWarn');
+    });
+    cue.fl = fl; cue.fw = fw;
     var c = convoyNow(), h = !!(c && c.halted);
     if (go && cue.halted !== null && h !== cue.halted) cuePlay(h ? 'halt' : 'pressOn');
     cue.halted = h;
@@ -5895,6 +6100,10 @@
     try { all = L && typeof L.tutorials === 'function' ? (L.tutorials() || []) : []; } catch (e) { all = []; }
     return all.filter(function (m) { return /^campaign/.test(m.id); });
   }
+  // The first story arc, the Long Well (missions 1-5): its ending lists them.
+  function longWellList() {
+    return campaignList().filter(function (m) { var n = +String(m.id).split('_')[1]; return n >= 1 && n <= 5; });
+  }
   function campaignDone() {
     var L = window.RTS_LOCAL;
     if (L && typeof L.campaignDone === 'function') { try { return !!L.campaignDone(); } catch (e) { return false; } }
@@ -5903,7 +6112,7 @@
   }
   function showCampaignEnd() {
     if ($('camp-end')) return;
-    var camp = campaignList(), open = true;
+    var camp = longWellList(), open = true;
     try { localStorage.setItem('rts.campSeen', '1'); } catch (e) { /* */ }
     var p = el('div', { id: 'camp-end', role: 'dialog', 'aria-label': 'Campaign complete' },
       '<div class="ce-inner"><canvas id="ce-bg"></canvas>' +
@@ -6061,6 +6270,7 @@
       return rollLoad().length;
     },
     cues: function () { return cue.heard.slice(); },
+    fords: function () { return fordsState(); },
     coach: function () { return { selected: coach.selected, commanded: coach.commanded }; },
     bark: function () { return bark ? { id: bark.id, text: bark.text } : null; },
     // Medals for side p (test hook); { all: true } shows every medal on

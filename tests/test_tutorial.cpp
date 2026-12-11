@@ -543,7 +543,7 @@ TEST(mission_marks_are_reachable) {
     // it (Bill, CHECK 5: flags on the walled-in centre of a 3x3 heap).
     const char* files[] = {"tutorial_1.txt", "tutorial_2.txt", "tutorial_3.txt", "tutorial_4.txt",
                            "campaign_1.txt", "campaign_2.txt", "campaign_3.txt", "campaign_4.txt",
-                           "campaign_5.txt"};
+                           "campaign_5.txt", "campaign_6.txt"};
     for (const char* f : files) {
         MapDef m;
         std::string err;
@@ -637,7 +637,7 @@ TEST(mission_endings_have_their_own_words) {
     // (Hank: a quick loss showed the opening briefing.)
     const char* files[] = {"tutorial_1.txt", "tutorial_2.txt", "tutorial_3.txt", "tutorial_4.txt",
                            "campaign_1.txt", "campaign_2.txt", "campaign_3.txt", "campaign_4.txt",
-                           "campaign_5.txt"};
+                           "campaign_5.txt", "campaign_6.txt"};
     for (const char* f : files) {
         MapDef m;
         std::string err;
@@ -1046,4 +1046,241 @@ TEST(campaign_5_rash_ends_cleanly) {
         ends += std::string(" ") + (win == 1 ? "won " : "lost ") + std::to_string(sec / 60);
     }
     std::printf("    rash plan in mission 5 (minutes):%s\n", ends.c_str());
+}
+
+namespace {
+
+// Mission 6 (High Water) as a person plays it. The tide: the North
+// Ford's story text says whether the fords are up and when they change.
+struct Tide {
+    bool up = false;
+    int64_t left = 0;  // ticks to the next change
+};
+Tide tideOf(const World& w) {
+    Tide t;
+    t.up = w.fordFlooded(0);
+    const std::string s = w.fordText(0);
+    size_t at = s.find("next=");
+    t.left = int64_t(std::stoll(s.substr(at + 5))) - int64_t(w.tick());
+    return t;
+}
+
+// Plain plan: water and the near scrap at home, a Muster Yard, an army
+// of 7+. The army crosses only at low water with 30 s to spare, clears
+// the Drowned Market, and stays there; a crew of workers follows, builds
+// a Salvage Yard by the market and digs. `burn`: the army burns the raft
+// landing first. `rash`: no army at all; every worker goes straight for
+// the market heaps. Returns the winner.
+int playMission6(Bot& b, bool burn, bool rash, int limitSec, int* when) {
+    bool trainer = false, yardOrdered = false, crewSent = false, cleared = false;
+    int lastShelter = -100;
+    const int hx = 63, hy = 21;
+    auto spot = [&](const char* kind, int size, int cx, int cy, int r0, int& ox, int& oy) {
+        const uint16_t k = t::kind(kind);
+        for (int r = r0; r <= 10; ++r)
+            for (int y = cy - r; y <= cy + r; ++y)
+                for (int x = cx - r; x <= cx + r; ++x) {
+                    if (std::max(std::abs(x - cx), std::abs(y - cy)) != r) continue;
+                    bool ok = true;
+                    for (int yy = y - 1; yy <= y + size && ok; ++yy)
+                        for (int xx = x - 1; xx <= x + size && ok; ++xx)
+                            ok = b.w.grid().passable(xx, yy) && !b.w.inFord(xx, yy);
+                    if (ok && b.w.canPlace(1, k, x, y)) {
+                        ox = x;
+                        oy = y;
+                        return true;
+                    }
+                }
+        return false;
+    };
+    auto ferryNear = [&](int x0, int y0, int x1, int y1) {
+        int n = 0;
+        for (auto& e : b.w.entities())
+            if (e.alive && e.owner == 2 && b.w.data().kinds[e.kind].isUnit()) {
+                int x = tileOf(e.pos.x), y = tileOf(e.pos.y);
+                n += x >= x0 && x <= x1 && y >= y0 && y <= y1;
+            }
+        return n;
+    };
+    auto nearestOn = [&](const char* kind, EntityId from, bool west) {
+        const Entity* e = b.w.find(from);
+        EntityId best = 0;
+        int64_t bd = INT64_MAX;
+        for (auto& n : b.w.entities())
+            if (n.alive && n.kind == t::kind(kind) && (tileOf(n.pos.x) < 37) == west) {
+                int64_t d = dist2(n.pos, e->pos);
+                if (d < bd) bd = d, best = n.id;
+            }
+        return best;
+    };
+    b.run(limitSec, [&] {
+        const int sec = int(b.w.tick() / TICKS_PER_SEC);
+        const Player& me = b.w.player(1);
+        const Tide tide = tideOf(b.w);
+        const bool safe = !tide.up && tide.left > 30 * TICKS_PER_SEC;
+        auto wk = b.mine("worker");
+        auto hq = b.mine("hq");
+        if (std::getenv("RTS_M6_DEBUG") && sec % 30 == 0)
+            std::printf("      %2d:%02d wk %zu army %zu stock %d/%d got %d %s%s ferry@market %d\n", sec / 60,
+                        sec % 60, wk.size(), b.mine("army").size(), me.stock[0], me.stock[1],
+                        me.gathered[1], tide.up ? "HIGH" : "low", cleared ? " cleared" : "",
+                        ferryNear(12, 15, 33, 31));
+        if (rash) {
+            if (sec % 10 == 0 && !hq.empty() && wk.size() < 10) {
+                const Entity* h = b.w.find(hq[0]);
+                if (h && h->trainQ.empty()) b.cmd(CmdType::Train, {}, 0, 0, hq[0], "worker");
+            }
+            if (sec % 5 == 0)
+                for (auto id : wk)
+                    if (b.idle(id)) {
+                        EntityId n = nearestOn("node_b", id, true);
+                        if (n) b.cmd(CmdType::Gather, {id}, 0, 0, n);
+                    }
+            return;
+        }
+        // Home: workers, a lean-to when needed, a Muster Yard, soldiers.
+        if (sec % 10 == 0 && !hq.empty() && wk.size() < 12) {
+            const Entity* h = b.w.find(hq[0]);
+            if (h && h->trainQ.empty() && me.stock[0] >= 50) b.cmd(CmdType::Train, {}, 0, 0, hq[0], "worker");
+        }
+        int x, y;
+        if (me.pop + 2 >= me.popCap && me.stock[1] >= (yardOrdered ? 30 : 90) && sec - lastShelter > 25 && wk.size() > 2 &&
+            spot("shelter", 2, hx, hy, 3, x, y)) {
+            b.cmd(CmdType::Build, {wk.front()}, x, y, 0, "shelter");
+            lastShelter = sec;
+        }
+        if (!trainer && me.stock[1] >= 150 && spot("trainer_a", 3, hx, hy, 4, x, y)) {
+            b.cmd(CmdType::Build, {wk.front()}, x, y, 0, "trainer_a");
+            trainer = true;
+        }
+        auto army = b.mine("army");
+        for (auto tr : b.mine("trainer_a")) {
+            const Entity* e = b.w.find(tr);
+            if (e && e->built && e->trainQ.empty() && army.size() < 10 && (yardOrdered || me.stock[1] >= 105))
+                b.cmd(CmdType::Train, {}, 0, 0, tr, army.size() % 2 ? "ranged_a" : "melee_a");
+        }
+        // Unfinished foundations get a builder back, from their own bank.
+        for (auto& f : b.w.entities()) {
+            if (!f.alive || f.owner != 1 || f.built || !b.w.data().kinds[f.kind].isBuilding()) continue;
+            bool worked = false;
+            for (auto id : wk) {
+                const Entity* e = b.w.find(id);
+                worked |= e->order.type == OrderType::Construct && e->order.target == f.id;
+            }
+            const bool west = f.tx < 37;
+            if (!worked && sec % 5 == 0)
+                for (auto id : wk)
+                    if ((tileOf(b.w.find(id)->pos.x) < 37) == west) {
+                        b.cmd(CmdType::Build, {id}, 0, 0, f.id);
+                        break;
+                    }
+        }
+        // Workers: west of the river they dig the market (once a yard
+        // stands there); east of it they keep to home (water and scrap).
+        bool yardUp = false;
+        for (auto d : b.mine("depot")) yardUp |= b.w.find(d)->built;
+        if (sec % 5 == 0)
+            for (size_t i = 0; i < wk.size(); ++i) {
+                if (!b.idle(wk[i])) continue;
+                const bool west = tileOf(b.w.find(wk[i])->pos.x) < 37;
+                if (west && !yardUp) continue;
+                EntityId n = nearestOn(west || i % 3 == 2 ? "node_b" : "node_a", wk[i], west);
+                if (!n && !west) n = nearestOn("node_a", wk[i], false);
+                if (n) b.cmd(CmdType::Gather, {wk[i]}, 0, 0, n);
+            }
+        // The army: wait at the bank, cross at a safe low water.
+        if (army.empty() || sec % 2 != 0) return;
+        Vec2 mid{0, 0};
+        for (auto id : army) {
+            mid.x += b.w.find(id)->pos.x / int32_t(army.size());
+            mid.y += b.w.find(id)->pos.y / int32_t(army.size());
+        }
+        const bool armyWest = tileOf(mid.x) < 37;
+        const Entity* near = nullptr;
+        int64_t bd = int64_t(9 * TILE_SUB) * (9 * TILE_SUB);
+        for (auto& e : b.w.entities()) {
+            if (!e.alive || e.owner != 2 || !b.w.data().kinds[e.kind].isUnit()) continue;
+            int64_t d = dist2(e.pos, mid);
+            if (d < bd) bd = d, near = &e;
+        }
+        if (near && (armyWest || !tide.up)) {
+            b.cmd(CmdType::Attack, army, 0, 0, near->id);
+            return;
+        }
+        if (!armyWest) {
+            if (army.size() >= 7 && safe) b.cmd(CmdType::Move, army, 30, 23);
+            else if (sec % 10 == 0) b.cmd(CmdType::Move, army, 47, 22);
+            return;
+        }
+        if (!cleared && ferryNear(12, 15, 33, 31) == 0) cleared = true;
+        const Entity* landing = nullptr;
+        for (auto& e : b.w.entities())
+            if (e.alive && e.owner == 2 && e.kind == t::kind("depot")) landing = &e;
+        if (burn && cleared && landing) {
+            if (sec % 6 == 0) b.cmd(CmdType::Attack, army, 0, 0, landing->id);
+        } else if (cleared) {
+            if (sec % 10 == 0) b.cmd(CmdType::Move, army, 26, 22);
+        } else if (sec % 6 == 0) {
+            b.cmd(CmdType::Move, army, 22, 22);
+        }
+        // The crew: once the market is clear, at a safe low water.
+        if (cleared && !crewSent && safe && wk.size() >= 8) {
+            std::vector<EntityId> crew(wk.begin() + 4, wk.end());
+            b.cmd(CmdType::Move, crew, 31, 24);
+            crewSent = true;
+        }
+        if (crewSent && !yardOrdered && me.stock[1] >= 60)
+            for (auto id : wk)
+                if (tileOf(b.w.find(id)->pos.x) < 34 && spot("depot", 2, 29, 23, 1, x, y)) {
+                    b.cmd(CmdType::Build, {id}, x, y, 0, "depot");
+                    yardOrdered = true;
+                    break;
+                }
+    });
+    if (when) *when = int(b.w.tick() / TICKS_PER_SEC);
+    return b.w.winner();
+}
+
+std::string mmss(int s) {
+    return std::to_string(s / 60) + ":" + (s % 60 < 10 ? "0" : "") + std::to_string(s % 60);
+}
+
+}  // namespace
+
+TEST(campaign_6_winnable) {
+    // The plain plan wins on five seeds, with and without burning the
+    // raft landing; the landing objective follows.
+    std::string out;
+    for (int burn = 0; burn <= 1; ++burn)
+        for (uint64_t seed = 1; seed <= 5; ++seed) {
+            Bot b("campaign_6.txt", {}, seed);
+            int when = 0;
+            int win = playMission6(b, burn, false, 21 * 60, &when);
+            std::string last = b.said.empty() ? "" : b.said.back();
+            CHECK_MSG(win == 1 && b.objective("weir") == 1,
+                      "burn " + std::to_string(burn) + " seed " + std::to_string(seed) + ": winner " +
+                          std::to_string(win) + " at " + mmss(when) + ", last: " + last);
+            if (burn && win == 1) CHECK(b.objective("landing") == 1);
+            if (win == 1) CHECK(last.find("The weir rises") != std::string::npos);
+            out += std::string(burn ? " b" : " ") + (win == 1 ? "won " : "lost ") + mmss(when);
+        }
+    std::printf("    plain plan in mission 6 (b = burns the landing):%s\n", out.c_str());
+}
+
+TEST(campaign_6_rash_ends_cleanly) {
+    // Every worker runs for the market at once, no soldiers go: it must
+    // end in a win or a loss that says why, by the season's end.
+    std::string ends;
+    for (uint64_t seed = 1; seed <= 5; ++seed) {
+        Bot b("campaign_6.txt", {}, seed);
+        int when = 0;
+        int win = playMission6(b, false, true, 25 * 60, &when);
+        std::string last = b.said.empty() ? "" : b.said.back();
+        CHECK_MSG(win == 1 || (win == 2 && (last.find("The season turns") != std::string::npos ||
+                                            last.find("No {worker}s are left") != std::string::npos)),
+                  "seed " + std::to_string(seed) + ": winner " + std::to_string(win) + " at " + mmss(when) +
+                      ", last: " + last);
+        ends += std::string(" ") + (win == 1 ? "won " : "lost ") + mmss(when);
+    }
+    std::printf("    rash plan in mission 6:%s\n", ends.c_str());
 }

@@ -131,6 +131,36 @@ bool parseScenarioLine(const std::vector<std::string>& w, const std::string& raw
         sc.convoyWhat = w[2];
         return true;
     }
+    if (k == "ford") {
+        sc.present = true;
+        ScenarioDef::Ford f;
+        int32_t a[4];
+        if (w.size() < 7 || !toInt(w[2], a[0]) || !toInt(w[3], a[1]) || !toInt(w[4], a[2]) ||
+            !toInt(w[5], a[3]))
+            return bad("expected 'ford <id> <x0> <y0> <x1> <y1> <name>'");
+        f.id = w[1];
+        f.x0 = std::min(a[0], a[2]);
+        f.x1 = std::max(a[0], a[2]);
+        f.y0 = std::min(a[1], a[3]);
+        f.y1 = std::max(a[1], a[3]);
+        f.name = restAfter(raw, 6);
+        if (f.x0 < 0 || f.y0 < 0) return bad("ford: tiles must be 0 or more");
+        for (auto& o : sc.fords)
+            if (o.id == f.id) return bad("duplicate ford id '" + f.id + "'");
+        sc.fords.push_back(f);
+        return true;
+    }
+    if (k == "tide") {
+        sc.present = true;
+        int32_t a[3];
+        if (w.size() != 4 || !toInt(w[1], a[0]) || !toInt(w[2], a[1]) || !toInt(w[3], a[2]) ||
+            a[0] < 21 || a[1] < 21 || a[2] < 21 || a[0] > 36000 || a[1] > 36000 || a[2] > 36000)
+            return bad("expected 'tide <first s> <high s> <low s>' (each 21..36000)");
+        sc.tideFirst = secs(a[0]);
+        sc.tideHigh = secs(a[1]);
+        sc.tideLow = secs(a[2]);
+        return true;
+    }
     if (k == "victory") {
         sc.present = true;
         if (w.size() != 2 || (w[1] != "standard" && w[1] != "none"))
@@ -190,11 +220,11 @@ bool parseScenarioLine(const std::vector<std::string>& w, const std::string& raw
             c.x1 = std::max(a[1], a[3]);
             c.y0 = std::min(a[2], a[4]);
             c.y1 = std::max(a[2], a[4]);
-        } else if (t == "stock") {
-            c.type = CondType::Stock;
+        } else if (t == "stock" || t == "gathered") {
+            c.type = t == "stock" ? CondType::Stock : CondType::Gathered;
             if (w.size() != 6 || !toInt(w[2], v) || !toRes(w[3], c.res) || !toCmp(w[4], c.cmp) ||
                 !toInt(w[5], c.n))
-                return bad("expected 'when stock <player> <res_a..res_d|0..3> <cmp> <n>'");
+                return bad("expected 'when " + t + " <player> <res_a..res_d|0..3> <cmp> <n>'");
             c.player = v;
         } else if (t == "fired") {
             c.type = CondType::Fired;
@@ -208,6 +238,12 @@ bool parseScenarioLine(const std::vector<std::string>& w, const std::string& raw
                 if (!toInt(w[3], v) || v < 0) return bad("fired: seconds must be >= 0");
                 c.n = secs(v);
             }
+        } else if (t == "flooded") {
+            c.type = CondType::Flooded;
+            if (w.size() != 3 || w[2] == "!" || w[2].empty())
+                return bad("expected 'when flooded [!]<ford id>'");
+            c.neg = w[2][0] == '!';
+            c.ref = c.neg ? w[2].substr(1) : w[2];
         } else if (t == "flag") {
             c.type = CondType::Flag;
             if (w.size() != 3 || w[2] == "!" || w[2].empty()) return bad("expected 'when flag [!]<name>'");
@@ -336,6 +372,25 @@ bool World::resolveScenario(std::string& err) {
     if (!scen_.present) return true;
     const GameData& D = *data_;
     const int np = numPlayers();
+    // Fords: the open tiles of each rectangle are the ones that flood.
+    if (scen_.tideHigh > 0 && scen_.fords.empty()) {
+        err = "'tide' needs at least one 'ford'";
+        return false;
+    }
+    fordUp_.assign(scen_.fords.size(), 0);
+    fordTiles_.assign(scen_.fords.size(), {});
+    for (size_t i = 0; i < scen_.fords.size(); ++i) {
+        const auto& f = scen_.fords[i];
+        if (f.x1 >= grid_.w || f.y1 >= grid_.h) {
+            err = "ford '" + f.id + "' runs off the map";
+            return false;
+        }
+        for (int y = f.y0; y <= f.y1; ++y)
+            for (int x = f.x0; x <= f.x1; ++x)
+                if (grid_.terrain[size_t(grid_.idx(x, y))] == T_OPEN)
+                    fordTiles_[i].push_back(grid_.idx(x, y));
+    }
+    tideNext_ = uint32_t(scen_.tideFirst);
     auto fail = [&](const TriggerDef& t, const std::string& m) {
         err = "trigger '" + t.id + "' (line " + std::to_string(t.line) + "): " + m;
         return false;
@@ -353,6 +408,13 @@ bool World::resolveScenario(std::string& err) {
     };
     for (auto& t : scen_.triggers) {
         for (auto& c : t.when) {
+            usesGathered_ |= c.type == CondType::Gathered;
+            if (c.type == CondType::Flooded) {
+                for (size_t i = 0; i < scen_.fords.size(); ++i)
+                    if (scen_.fords[i].id == c.ref) c.refIndex = int(i);
+                if (c.refIndex < 0) return fail(t, "no ford '" + c.ref + "'");
+                continue;
+            }
             if (c.type != CondType::Time && c.type != CondType::Fired && c.type != CondType::Flag &&
                 (c.player < 1 || c.player > np))
                 return fail(t, "no player " + std::to_string(c.player));
@@ -442,6 +504,10 @@ bool World::condHolds(const TrigCond& c) const {
             bool set = std::find(scen_.flags.begin(), scen_.flags.end(), c.ref) != scen_.flags.end();
             return set == (c.n != 0);
         }
+        case CondType::Gathered:
+            return cmpHolds(players_[size_t(c.player)].gathered[c.res], c.cmp, c.n);
+        case CondType::Flooded:
+            return (fordUp_[size_t(c.refIndex)] != 0) != c.neg;
         case CondType::Lost: {
             int32_t n = 0;
             for (size_t k = 0; k < data_->kinds.size(); ++k) {
@@ -713,6 +779,7 @@ void World::runTriggers() {
             story_.push_back(s);
         }
     }
+    if (!scen_.fords.empty()) runTide();
     for (size_t i = 0; i < scen_.triggers.size(); ++i) {
         const TriggerDef& t = scen_.triggers[i];
         uint32_t at = firedAt_[i];
@@ -759,6 +826,80 @@ void World::hashScenario(Hasher& h) const {
         h.u32(convoySince_);
         h.u32(convoyPress_);
     }
+    if (!scen_.fords.empty()) {  // only maps with fords (mission 6)
+        for (uint8_t u : fordUp_) h.u32(u);
+        h.u32(tideNext_);
+    }
+    if (usesGathered_)  // only maps whose triggers ask "when gathered"
+        for (size_t p = 1; p < players_.size(); ++p)
+            for (int r = 0; r < NUM_RES; ++r) h.i32(players_[p].gathered[r]);
+}
+
+// Fords and the tide (mission 6). At tick 0 every ford is said; 20 s
+// before high water a warning; at high water every ford floods: its open
+// tiles turn to water and units standing on them are swept away (player
+// 1 is told how many). At low water the tiles are open again.
+void World::runTide() {
+    const uint32_t WARN = 20 * TICKS_PER_SEC;
+    auto say = [&](size_t i) {
+        StoryLine s;
+        s.type = StoryType::Flood;
+        s.id = scen_.fords[i].id;
+        s.text = fordText(i);
+        story_.push_back(s);
+    };
+    if (tick_ == 0)
+        for (size_t i = 0; i < scen_.fords.size(); ++i) say(i);
+    if (scen_.tideHigh <= 0 || tideNext_ == 0) return;
+    const bool up = fordUp_[0] != 0;  // the tide moves every ford at once
+    if (!up && tideNext_ > WARN && tick_ == tideNext_ - WARN) {
+        StoryLine m;
+        m.type = StoryType::Message;
+        m.text = "The river is rising: high water at the fords in 20 s. Get off them!";
+        story_.push_back(m);
+    }
+    if (tick_ != tideNext_) return;
+    tideNext_ += uint32_t(up ? scen_.tideLow : scen_.tideHigh);
+    for (size_t i = 0; i < scen_.fords.size(); ++i) setFord(i, !up);
+    for (size_t i = 0; i < scen_.fords.size(); ++i) say(i);
+}
+
+void World::setFord(size_t i, bool flood) {
+    fordUp_[i] = flood ? 1 : 0;
+    for (int t : fordTiles_[i]) grid_.terrain[size_t(t)] = flood ? T_WATER : T_OPEN;
+    ++grid_.version;
+    if (!flood) return;
+    int took = 0;
+    for (auto& e : ents_) {
+        if (!e.alive || !data_->kinds[e.kind].isUnit()) continue;
+        const int ti = grid_.idx(tileOf(e.pos.x), tileOf(e.pos.y));
+        if (grid_.terrain[size_t(ti)] != T_WATER ||
+            std::find(fordTiles_[i].begin(), fordTiles_[i].end(), ti) == fordTiles_[i].end())
+            continue;
+        took += e.owner == 1;
+        kill(e);
+    }
+    if (took > 0) {
+        StoryLine m;
+        m.type = StoryType::Message;
+        m.text = "The flood takes " + std::to_string(took) + " of ours" +
+                 " at " + scen_.fords[i].name + ".";
+        story_.push_back(m);
+    }
+}
+
+std::string World::fordText(size_t i) const {
+    const auto& f = scen_.fords[i];
+    const uint32_t next = scen_.tideHigh > 0 ? tideNext_ : 0;
+    return f.id + " " + (fordUp_[i] ? "1" : "0") + " " + std::to_string(f.x0) + " " +
+           std::to_string(f.y0) + " " + std::to_string(f.x1) + " " + std::to_string(f.y1) +
+           " next=" + std::to_string(next) + " " + f.name;
+}
+
+bool World::inFord(int x, int y) const {
+    for (auto& f : scen_.fords)
+        if (x >= f.x0 && x <= f.x1 && y >= f.y0 && y <= f.y1) return true;
+    return false;
 }
 
 std::string World::convoyIdsText() const {
