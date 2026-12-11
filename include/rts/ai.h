@@ -127,6 +127,9 @@ private:
     int raidSize_ = 0;           // turtle: riders raid in groups of this
     uint32_t raidFrom_ = 0;
     bool stream_ = false;        // rusher: after the first attack, small groups
+    int rebalance_ = 2;          // hard: workers moved off a surplus every 30 s
+    uint32_t leanUntil_ = 0;     // boomer: until this tick, at most
+    int leanArmy_ = 0;           // ... this many soldiers (greed)
     std::vector<EntityId> raidGroup_;  // rusher and turtle: soldiers out raiding
 };
 
