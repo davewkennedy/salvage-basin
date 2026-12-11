@@ -100,6 +100,10 @@ struct Player {
     int32_t popCap = 0;
     bool defeated = false;
     std::vector<uint8_t> fog;  // bit0 visible, bit1 explored
+    // Which way this player's start faces (from its starting entities
+    // against the map centre; fixed at creation, not hashed: it follows
+    // from the map). Tie-breaks use it, so mirrored starts play alike.
+    Frame frame;
 };
 
 // Things the player should be told about (failed commands, units that
@@ -148,11 +152,11 @@ struct WorldStats {
 
 // Where a building of size s at tx,ty puts a newly trained unit: the
 // open ring tile nearest the map centre. False if the ring is closed.
-bool trainSpawnTile(const Grid& g, int tx, int ty, int s, int& ox, int& oy);
+bool trainSpawnTile(const Grid& g, int tx, int ty, int s, int& ox, int& oy, Frame fr = Frame());
 
 class World {
 public:
-    static constexpr int PATH_BUDGET = 24;  // A* searches per tick
+    static constexpr int PATH_BUDGET_PER_PLAYER = 16;  // A* searches per player per tick
     static constexpr int GROUP_FLOW_MIN = 4;
     static constexpr int MAX_TRAIN_QUEUE = 5;
 
@@ -174,7 +178,16 @@ public:
     const Entity* find(EntityId id) const;
     int numPlayers() const { return int(players_.size()) - 1; }  // excl. nature
     const Player& player(int p) const { return players_[size_t(p)]; }
+    // Player p's frame; owner 0 (nature) and unknown players: the plain one.
+    Frame frameOf(int p) const {
+        return p >= 1 && p < int(players_.size()) ? players_[size_t(p)].frame : Frame();
+    }
     bool visible(int p, int x, int y) const;
+    // Player p sees the point (sub-units): any tile touching it is
+    // visible. One tile for a unit; the four round the centre of an
+    // even-sized building, whose centre is a tile corner (taking the
+    // tile below-right of it was lopsided between mirrored players).
+    bool seesPoint(int p, Vec2 pos) const;
     bool explored(int p, int x, int y) const;
     int winner() const { return winner_; }  // -1 none yet
     // Dust storms (SDD 13): 0 calm, 1 warned (one is coming), 2 storm.
@@ -245,6 +258,16 @@ private:
     void updateUnits();
     void updateUnit(Entity& e);
     void steerUnit(Entity& e);
+    // A unit exactly on a tile edge steps one sub-unit forward in its
+    // owner's frame. Mirroring maps an edge point into the neighbouring
+    // tile, so without this mirrored units could sit in different tiles.
+    void offEdge(Entity& e) const;
+    // Dice for a shot of a at t: from the match seed, the tick and both
+    // positions in a's frame (mirrored shots roll alike).
+    uint32_t hitRoll(const Entity& a, const Entity& t) const;
+    // Order of positions as player `owner`'s frame sees them (row-major
+    // from its own corner): a side-neutral last tie-break.
+    int64_t frameKey(int owner, Vec2 p) const;
     void buildUnitIndex();
     const Entity* blockerAhead(const Entity& e, int64_t dx, int64_t dy, int32_t len) const;
     void separate();
@@ -280,7 +303,7 @@ private:
     uint32_t tick_ = 0;
     EntityId nextId_ = 1;
     uint32_t nextGroup_ = 1;
-    EntityId pathCursor_ = 0;
+    std::vector<EntityId> pathCursors_;  // per player (servicePaths)
     std::vector<std::pair<EntityId, int32_t>> pendingDamage_;  // scratch
     // Units by tile at the start of updateUnits (scratch, for steering
     // around other units; indices into ents_).

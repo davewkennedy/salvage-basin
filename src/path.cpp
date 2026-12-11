@@ -10,11 +10,20 @@ namespace {
 
 const int DX[8] = {1, 0, -1, 0, 1, -1, -1, 1};
 const int DY[8] = {0, 1, 0, -1, 1, 1, -1, -1};
+// The k-th direction in frame fr's order (direction order seen from that
+// player's side of the map).
+int frameDir(Frame fr, int k) {
+    int dx = DX[k] * fr.sx, dy = DY[k] * fr.sy;
+    for (int d = 0; d < 8; ++d)
+        if (DX[d] == dx && DY[d] == dy) return d;
+    return k;
+}
 
 struct HeapNode {
     int32_t f;
     int32_t h;
     int64_t cross;  // distance-like offset from the straight start-goal line
+    int32_t key;    // last tie-break: the tile index in the mover's frame
     int32_t idx;
 };
 // Strict total order (f, h, cross, idx): pop order is fully determined
@@ -27,7 +36,7 @@ struct HeapGreater {
         if (a.f != b.f) return a.f > b.f;
         if (a.h != b.h) return a.h > b.h;
         if (a.cross != b.cross) return a.cross > b.cross;
-        return a.idx > b.idx;
+        return a.key > b.key;
     }
 };
 
@@ -85,16 +94,28 @@ bool Pathfinder::lineClear(const Grid& g, int x0, int y0, int x1, int y1) {
 
 bool Pathfinder::segmentClear(const Grid& g, Vec2 a, Vec2 b) {
     if (a.x < 0 || a.y < 0 || b.x < 0 || b.y < 0) return false;
-    int tx = a.x / TILE_SUB, ty = a.y / TILE_SUB;
-    const int ex = b.x / TILE_SUB, ey = b.y / TILE_SUB;
-    if (!g.passable(tx, ty)) return false;
     const int64_t dx = int64_t(b.x) - a.x, dy = int64_t(b.y) - a.y;
     const int sx = dx > 0 ? 1 : -1, sy = dy > 0 ? 1 : -1;
+    // A point exactly on a tile edge: a segment starting there begins in
+    // the tile it heads into, and one ending there only touches the edge
+    // (it does not enter the next tile). The same rule either way, so a
+    // segment and its mirror image cover mirror-image tiles.
+    auto first = [](int32_t v, int64_t d) {
+        return d < 0 && v % TILE_SUB == 0 ? v / TILE_SUB - 1 : v / TILE_SUB;
+    };
+    auto last = [](int32_t v, int64_t d) {
+        return d > 0 && v % TILE_SUB == 0 ? v / TILE_SUB - 1 : v / TILE_SUB;
+    };
+    int tx = first(a.x, dx), ty = first(a.y, dy);
+    const int ex = last(b.x, dx), ey = last(b.y, dy);
+    if (!g.passable(tx, ty)) return false;
     const int64_t adx = dx < 0 ? -dx : dx, ady = dy < 0 ? -dy : dy;
     for (int guard = 0; (tx != ex || ty != ey) && guard < 4096; ++guard) {
-        // Distance along each axis to the next tile boundary.
-        int64_t nx = sx > 0 ? int64_t(tx + 1) * TILE_SUB - a.x : int64_t(a.x) - int64_t(tx) * TILE_SUB + 1;
-        int64_t ny = sy > 0 ? int64_t(ty + 1) * TILE_SUB - a.y : int64_t(a.y) - int64_t(ty) * TILE_SUB + 1;
+        // Distance along each axis to the next tile boundary line, the
+        // same measure both ways (a "+1" on the negative side made a ray
+        // and its mirror image cross edges at different points).
+        int64_t nx = sx > 0 ? int64_t(tx + 1) * TILE_SUB - a.x : int64_t(a.x) - int64_t(tx) * TILE_SUB;
+        int64_t ny = sy > 0 ? int64_t(ty + 1) * TILE_SUB - a.y : int64_t(a.y) - int64_t(ty) * TILE_SUB;
         int step;  // 0 = x, 1 = y, 2 = corner
         if (adx == 0) step = 1;
         else if (ady == 0) step = 0;
@@ -170,13 +191,14 @@ int Pathfinder::region(const Grid& g, int x, int y) {
 }
 
 bool Pathfinder::nearestInRegion(const Grid& g, int x0, int y0, int x1, int y1, int r, int refx,
-                                 int refy, int& ox, int& oy) {
+                                 int refy, int& ox, int& oy, Frame fr) {
     ensureRegions(g);
     // Doubled coordinates: the centre of an even-sized rectangle is exact.
     const int64_t cx2 = x0 + x1, cy2 = y0 + y1;
     const int x = int(cx2 / 2), y = int(cy2 / 2);
     const int maxR = std::max(g.w, g.h);
     int64_t best = INT64_MAX, bestRef = INT64_MAX;
+    int32_t bestKey = INT32_MAX;
     int foundAt = -1;
     for (int rad = 0; rad <= maxR; ++rad) {
         // A tile in the next ring can still be nearer in straight-line
@@ -192,9 +214,11 @@ bool Pathfinder::nearestInRegion(const Grid& g, int x0, int y0, int x1, int y1, 
                 // scan-order tie-break sent one side's armies around to
                 // the far corner of the enemy base.
                 int64_t dr = int64_t(xx - refx) * (xx - refx) + int64_t(yy - refy) * (yy - refy);
-                if (d < best || (d == best && dr < bestRef)) {
+                int32_t key = fr.canon(g, xx, yy);
+                if (d < best || (d == best && (dr < bestRef || (dr == bestRef && key < bestKey)))) {
                     best = d;
                     bestRef = dr;
+                    bestKey = key;
                     ox = xx;
                     oy = yy;
                     if (foundAt < 0) foundAt = rad;
@@ -205,7 +229,7 @@ bool Pathfinder::nearestInRegion(const Grid& g, int x0, int y0, int x1, int y1, 
 }
 
 bool Pathfinder::findPath(const Grid& g, int sx, int sy, const Goal& goal, std::vector<Vec2>& out,
-                          int32_t clearance) {
+                          int32_t clearance, Frame fr) {
     out.clear();
     if (!g.passable(sx, sy)) return false;
     ensureRegions(g);
@@ -224,7 +248,7 @@ bool Pathfinder::findPath(const Grid& g, int sx, int sy, const Goal& goal, std::
             }
     if (!reachable) {
         int nx = sx, ny = sy;
-        nearestInRegion(g, goal.x0, goal.y0, goal.x1, goal.y1, sr, sx, sy, nx, ny);
+        nearestInRegion(g, goal.x0, goal.y0, goal.x1, goal.y1, sr, sx, sy, nx, ny, fr);
         eff = Goal::tile(nx, ny);
         ex0 = ex1 = nx;
         ey0 = ey1 = ny;
@@ -262,7 +286,7 @@ bool Pathfinder::findPath(const Grid& g, int sx, int sy, const Goal& goal, std::
         return c < 0 ? -c : c;
     };
     int h0 = heur(sx, sy);
-    open.push({h0, h0, 0, s});
+    open.push({h0, h0, 0, fr.canon(g, sx, sy), s});
     int found = -1;
     while (!open.empty()) {
         HeapNode cur = open.top();
@@ -285,7 +309,7 @@ bool Pathfinder::findPath(const Grid& g, int sx, int sy, const Goal& goal, std::
                 gScore_[ni] = ng;
                 parent_[ni] = cur.idx;
                 int hh = heur(nx, ny);
-                open.push({ng + hh, hh, cross(nx, ny), ni});
+                open.push({ng + hh, hh, cross(nx, ny), fr.canon(g, nx, ny), ni});
             }
         }
     }
@@ -364,7 +388,7 @@ const FlowField& Pathfinder::flow(const Grid& g, int gx, int gy, uint32_t now) {
 }
 
 bool Pathfinder::flowSteer(const Grid& g, const FlowField& f, Vec2 from, int32_t r, int& ox,
-                           int& oy) {
+                           int& oy, Frame fr) {
     const int tx = tileOf(from.x), ty = tileOf(from.y);
     if (!g.inside(tx, ty) || f.cost[g.idx(tx, ty)] == UINT32_MAX) return false;
     // Goal in plain view: head straight for it. Following the field's
@@ -382,7 +406,8 @@ bool Pathfinder::flowSteer(const Grid& g, const FlowField& f, Vec2 from, int32_t
         uint32_t best = f.cost[g.idx(cx, cy)];
         int bd = -1;
         int64_t bestDot = 0;
-        for (int d = 0; d < 8; ++d) {
+        for (int k = 0; k < 8; ++k) {
+            const int d = frameDir(fr, k);
             if (!stepAllowed(g, cx, cy, d)) continue;
             uint32_t c = f.cost[g.idx(cx + DX[d], cy + DY[d])];
             // Equal-cost steps: prefer the one pointing most toward the
@@ -404,13 +429,15 @@ bool Pathfinder::flowSteer(const Grid& g, const FlowField& f, Vec2 from, int32_t
     }
     if (ox == tx && oy == ty && f.cost[g.idx(tx, ty)] != 0) {
         // No clear line even one step down (should not happen): take it.
-        for (int d = 0; d < 8; ++d)
+        for (int k = 0; k < 8; ++k) {
+            const int d = frameDir(fr, k);
             if (stepAllowed(g, tx, ty, d) &&
                 f.cost[g.idx(tx + DX[d], ty + DY[d])] < f.cost[g.idx(tx, ty)]) {
                 ox = tx + DX[d];
                 oy = ty + DY[d];
                 break;
             }
+        }
     }
     return true;
 }

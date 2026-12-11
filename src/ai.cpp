@@ -41,11 +41,14 @@ bool BasicAi::findSpot(const World& w, uint16_t kind, Vec2 near, int& ox, int& o
     // All three look the same after rotating the map 180 degrees; the
     // old clockwise-from-top-left ring scan did not.
     const KindDef& kd = w.data().kinds[kind];
-    const int cx = tileOf(near.x), cy = tileOf(near.y);
+    // In this player's frame, so mirrored players pick mirrored spots.
+    const Frame fr = w.frameOf(player_);
+    const int cx = fr.tileX(near.x), cy = fr.tileY(near.y);
     const Vec2 mid{w.grid().w * TILE_SUB / 2, w.grid().h * TILE_SUB / 2};
     struct Cand {
         int64_t d, dm;
         int side;
+        int32_t key;  // tile order in this player's frame
         int x, y;
     };
     std::vector<Cand> cands;
@@ -64,15 +67,16 @@ bool BasicAi::findSpot(const World& w, uint16_t kind, Vec2 near, int& ox, int& o
             Vec2 c{x * TILE_SUB + kd.size * TILE_SUB / 2, y * TILE_SUB + kd.size * TILE_SUB / 2};
             int64_t cr = int64_t(mid.x - near.x) * (c.y - near.y) -
                          int64_t(mid.y - near.y) * (c.x - near.x);
-            cands.push_back({dist2(near, c), dist2(mid, c), cr > 0 ? 0 : (cr == 0 ? 1 : 2), x, y});
+            int side = cr > 0 ? 0 : (cr == 0 ? 1 : 2);
+            if (fr.sx * fr.sy < 0) side = 2 - side;  // a mirror swaps the sides
+            cands.push_back({dist2(near, c), dist2(mid, c), side, fr.canon(w.grid(), x, y), x, y});
         }
     if (cands.empty()) return false;
     std::sort(cands.begin(), cands.end(), [](const Cand& a, const Cand& b) {
         if (a.d != b.d) return a.d < b.d;
         if (a.dm != b.dm) return a.dm < b.dm;
         if (a.side != b.side) return a.side < b.side;
-        if (a.y != b.y) return a.y < b.y;
-        return a.x < b.x;
+        return a.key < b.key;
     });
     // A little variety: one of the best few.
     const Cand& pick = cands[rng_.below(uint32_t(std::min<size_t>(4, cands.size())))];
@@ -97,7 +101,7 @@ std::vector<Command> BasicAi::think(const World& w) {
     // Remember enemy buildings we can see (no cheating, SRS-FOW-005).
     for (auto& e : w.entities()) {
         if (e.owner == 0 || e.owner == player_ || !D.kinds[e.kind].isBuilding()) continue;
-        if (!w.visible(player_, tileOf(e.pos.x), tileOf(e.pos.y))) continue;
+        if (!w.seesPoint(player_, e.pos)) continue;
         bool have = false;
         for (auto& k : knownEnemy_) have |= k.id == e.id;
         if (!have) knownEnemy_.push_back({e.id, e.pos});
@@ -117,8 +121,7 @@ std::vector<Command> BasicAi::think(const World& w) {
     knownEnemy_.erase(std::remove_if(knownEnemy_.begin(), knownEnemy_.end(),
                                      [&](const Known& k) {
                                          const Entity* e = w.find(k.id);
-                                         return !e && w.visible(player_, tileOf(k.pos.x),
-                                                                tileOf(k.pos.y));
+                                         return !e && w.seesPoint(player_, k.pos);
                                      }),
                       knownEnemy_.end());
 
@@ -474,8 +477,8 @@ std::vector<Command> BasicAi::think(const World& w) {
             } else {
                 Command c = make(w, CmdType::Move);
                 c.units = idle;
-                c.x = tileOf(best->pos.x);
-                c.y = tileOf(best->pos.y);
+                c.x = w.frameOf(player_).tileX(best->pos.x);
+                c.y = w.frameOf(player_).tileY(best->pos.y);
                 out.push_back(c);
             }
         } else {
@@ -508,6 +511,10 @@ std::vector<Command> BasicAi::think(const World& w) {
                 for (int tries = 0; tries < 40; ++tries) {
                     int x = int(rng_.below(uint32_t(w.grid().w)));
                     int y = int(rng_.below(uint32_t(w.grid().h)));
+                    // Counted from this player's corner (same dice,
+                    // mirrored tiles).
+                    if (w.frameOf(player_).sx < 0) x = w.grid().w - 1 - x;
+                    if (w.frameOf(player_).sy < 0) y = w.grid().h - 1 - y;
                     if (w.grid().passable(x, y) && !w.visible(player_, x, y)) {
                         scoutX_ = x;
                         scoutY_ = y;
@@ -516,8 +523,8 @@ std::vector<Command> BasicAi::think(const World& w) {
                 }
             };
             if (scoutX_ < 0) {
-                scoutX_ = w.grid().w - 1 - tileOf(home.x);
-                scoutY_ = w.grid().h - 1 - tileOf(home.y);
+                scoutX_ = w.grid().w - 1 - w.frameOf(player_).tileX(home.x);
+                scoutY_ = w.grid().h - 1 - w.frameOf(player_).tileY(home.y);
             } else if (w.visible(player_, scoutX_, scoutY_)) {
                 pickNew();
             }
