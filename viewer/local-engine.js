@@ -716,7 +716,8 @@
     var mb = document.createElement('button');
     mb.id = 'map-button';
     mb.textContent = 'Map: ' + mapLabel(mapSpec);
-    mb.title = 'Choose the map: the hand-made skirmish or a new random map';
+    // The full label as a tooltip too (the viewer may cut the text short).
+    mb.title = mb.textContent + '. Click to choose another map, mission or opponent.';
     mb.onclick = openMapMenu;
     top.appendChild(mb);
   });

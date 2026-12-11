@@ -101,6 +101,7 @@ HOW TO TRY IT
             build/rts_mapgen --check 100                 (fairness sweep)
             bash tools/ai_levels.sh 6 40                 (level vs level)
             bash tools/mapgen_fair.sh                    (side bias)
+            bash tools/ffa_fair.sh                       (FFA corner bias)
 
 TESTS
 ------------------------------------------------------------------------------
@@ -141,6 +142,15 @@ JUDGEMENT CALLS (David: change any of these)
 - Free-for-all: when you are defeated the match goes on between the
   computer players; you can watch or start a new one. No alliances.
   The menu's "Opponent" skill is opponent 2's; 3 and 4 have their own.
+- FFA fairness (tools/ffa_fair.sh, 96 matches of 4 normal AIs, seats
+  rotated): wins by player number are even (6/10/9/7), but corner 4
+  (bottom left) won 16 of 32 decided matches against 5-6 for the
+  others. Economies are even at 5 minutes; the edge comes in the
+  fighting. mirror_check shows mirrored starts drift apart at sub-tile
+  level within minutes on 2-player maps too, so it is engine-wide
+  tie-break noise that this layout amplifies. Fixing it would change
+  every hash; the human always plays corner 1, which is not the
+  favoured one. Left as is, measured, for David.
 - The end card's mission text is the closing line of the trigger that
   ended it, if said within 2 ticks of the end; else a plain line.
 - Easy may be too easy and hard isn't brutal. No level cleans up the

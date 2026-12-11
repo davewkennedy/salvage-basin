@@ -2,7 +2,8 @@
 // per-minute summary and the final tick, winner and state hash.
 //
 //   rts_headless [--map F] [--data F] [--seed N] [--minutes M]
-//                [--swap-sides] [--phase A,B] [--ai A,B] (1 easy..3 hard)
+//                [--swap-sides] [--rotate-seats N] [--phase A,B]
+//                [--ai A,B[,C,D]] (1 easy..3 hard)
 //                [--replay F [--every N] [--names F]]
 // --swap-sides gives player 1 the units, buildings and stock of player
 // 2 and vice versa (2-player maps), to separate a map-side bias from a
@@ -50,6 +51,7 @@ int main(int argc, char** argv) {
     uint64_t seed = 1;
     int minutes = 30;
     bool swapSides = false;
+    int rotateSeats = 0;  // --rotate-seats N: player p takes seat p+N (free-for-all bias runs)
     int phase[3] = {0, 0, 0};  // diagnostics: AI think phase per player
     int level[5] = {2, 2, 2, 2, 2};  // AI skill per player (--ai A,B[,C,D])
     std::string replayPath, namesPath = "data/names-salvage-basin.txt";
@@ -67,6 +69,7 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(argv[i], "--seed")) seed = std::strtoull(next(), nullptr, 10);
         else if (!std::strcmp(argv[i], "--minutes")) minutes = std::atoi(next());
         else if (!std::strcmp(argv[i], "--swap-sides")) swapSides = true;
+        else if (!std::strcmp(argv[i], "--rotate-seats")) rotateSeats = std::atoi(next());
         else if (!std::strcmp(argv[i], "--ai")) {
             if (std::sscanf(next(), "%d,%d,%d,%d", &level[1], &level[2], &level[3], &level[4]) < 2) {
                 std::fprintf(stderr, "--ai wants A,B[,C,D] (1 easy, 2 normal, 3 hard)\n");
@@ -95,6 +98,17 @@ int main(int argc, char** argv) {
     if (!GameData::loadFile(dataPath, *data, err) || !MapDef::loadFile(mapPath, map, err)) {
         std::fprintf(stderr, "error: %s\n", err.c_str());
         return 1;
+    }
+    if (rotateSeats != 0) {
+        // Owner o plays from the start that was seat o+N's (mod the
+        // number of players): with N = 1..n-1, every player tries every
+        // corner, so a corner bias and a player-number bias come apart.
+        const int np = int(map.players.size());
+        auto seat = [&](int o) { return ((o - 1 - rotateSeats) % np + np) % np + 1; };
+        for (auto& e : map.entities)
+            if (e.owner >= 1 && e.owner <= np) e.owner = seat(e.owner);
+        auto old = map.players;
+        for (int o = 1; o <= np; ++o) map.players[size_t(seat(o) - 1)] = old[size_t(o - 1)];
     }
     if (swapSides) {
         if (map.players.size() != 2) {
