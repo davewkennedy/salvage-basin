@@ -665,16 +665,46 @@ WHAT'S NEW
    Replays: meta "mopup=1" only when on (verify part 8). For Boomhauer:
    a Map menu checkbox, e.g. "End it when they're beaten".
    160 matches each (ai_levels.sh 20 45; "2m" = normal with mop-up):
-     normal mirror      51-86, 23 none, 21.8 min
+     normal mirror      37-64, 59 none, 23.6 min (*)
      mop-up mirror      58-92, 10 none, 20.8 min
-     hard v normal     156-2,   2 none, 15.0 min
+     hard v normal     156-2,   2 none, 15.1 min (*)
      hard v mop-up     156-2,   2 none, 14.4 min
-     easy v normal      28-123, 9 none, 21.2 min
+     easy v normal      28-113, 19 none, 23.2 min (*)
      easy v mop-up      36-119, 5 none, 20.6 min
-   Draws fall by half and decided matches end about a minute sooner.
+   (*) Frozen normal, as on main (item 37: before that fix, the hunt
+   mode had already cut its mirror draws to 23). With mop-up, normal
+   mirrors draw 10 times in 160 instead of 59, and matches end 1-3
+   minutes sooner.
    Easy wins a few more against it (its last stand spends soldiers it
    might have saved), so it is a choice, not the new normal. Test
    mop_up_concedes_a_lost_match_only_when_asked.
+
+37. Peggy's review of next (12-11, REVIEW-NEXT.txt), my items:
+   - HIGH: normal was not frozen. The hunt mode (Bill CHECK 2-2: idle
+     soldiers go for the nearest enemy unit once no rival owns a
+     building) ran at every level. Its comment said two-player matches
+     never get there; real ones do, when the human loses every building
+     but keeps a unit. Two of the saved matches (0-1 human commands)
+     stopped verifying at ticks 9752 and 10142. Normal now hunts only in
+     a free-for-all (3+ players) or with mop-up on. The 12 saved matches:
+     main 6 match / 6 mismatch (the six 12-07/12-08 ones, at tick 0);
+     next before the fix 4 / 8; now 6 / 6, the same six as main.
+     Guards: test_determinism asserts a3477cae2c731791 (it was only
+     printed), and new ctest saved_matches_verify re-runs
+     tests/fixtures/*.rtsc, the two quiet real matches as commands-only
+     copies (about 2 KB each: the meta line, one command, hash
+     checkpoints; no names or paths), 13 minutes of normal each.
+   - MED-HIGH: Download replay now opens a two-choice menu: Full
+     (.rtsr, a few MB, opens in any later version) or Small (.rtsc, a
+     few KB, this version only). A full one survives a hash-changing
+     build (dale-fair, the counter proposal); a small one does not.
+   - MED: conceding a one-player lesson (tutorials 1-3) left it
+     running. A scenario with one player, as with 3+, now ends with no
+     winner once player 1 is defeated. mission_concede_ends_it covers
+     tutorials 1-3.
+   - LOW: the "armed" twist started over the room cap ("Pop 6 of 5").
+     Each side now also starts with a lean-to (5 more room) four tiles
+     left of its hall; test_mapgen checks one per side.
 
 THE SECOND ARC: "THE WET SEASON" (missions 6-10)
 ------------------------------------------------------------------------------
@@ -757,7 +787,8 @@ HOW TO TRY IT
 
 TESTS
 ------------------------------------------------------------------------------
-137 unit tests, --skip-perf (mop-up, M10 fords and raid line, M9 zone,
+137 unit tests, --skip-perf (normal hash asserted, mop-up, M10 fords
+and raid line, M9 zone,
 attack-move, the M6 tide lines, the three
 ai_style tests,
 campaign_5_other_clan_razes_a_hall,
@@ -787,7 +818,8 @@ check_no_float is green. Normal AI is unchanged: the two-AI
 determinism test still ends at hash a3477cae2c731791. The
 12 saved replays in rts-game/matches verify as before: 6 match, and
 the 6 older ones mismatched before this run too (the 12-08 build gives
-the same split).
+the same split). (12-11, Peggy: for a while this was 4 and 8, because
+the hunt mode reached normal in real matches; item 37.)
 
 JUDGEMENT CALLS (David: change any of these)
 ------------------------------------------------------------------------------
@@ -964,7 +996,7 @@ KNOWN GAPS / NEXT
 - Won missions are remembered per browser only (localStorage).
 - Only hard uses storms (it attacks under their cover). Easy and hard
   now fight on with soldiers when the hall and workers are gone, but
-  frozen normal has no mop-up unless asked (item 36: 23 draws in 160
+  frozen normal has no mop-up unless asked (item 36: 59 draws in 160
   normal mirrors, 10 with it).
 - The unit counter proposal (JUDGEMENT CALLS) waits on David.
 - The second arc is built (6-10). Missions 8-10 want a hand-played try.
