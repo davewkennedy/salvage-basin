@@ -1252,6 +1252,7 @@
   // the clock of the match (Fx.dayTint); at night, lamps glow at the
   // finished buildings. Toggle: the Day button (opts.day).
   var lastTint = null;
+  var phaseTest = null;  // test hook: a fixed time of day (0..1)
   // ------------------------------------------------------- dust storm
   // Dale's engine sets RTS_LOCAL.storm to 'off', 'warn' or 'on'. The
   // look eases in and out: warn = wind picks up (a few streaks); on =
@@ -1335,7 +1336,7 @@
   function drawDayTint(things) {
     lastTint = null;
     if (!opts.day) return;
-    var dt = Fx.dayTint(Math.floor(headTick));
+    var dt = Fx.dayTint(phaseTest !== null ? Math.round(phaseTest * 9600) : Math.floor(headTick));
     lastTint = dt;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     if (dt.alpha > 0.005) {
@@ -2698,6 +2699,8 @@
       if (o.zoom !== undefined) cam.zoom = o.zoom;
       if (o.day !== undefined) opts.day = !!o.day;
       if (o.life !== undefined) opts.life = !!o.life;
+      if (o.phase !== undefined) phaseTest = o.phase;
+      if (o.birds) fx.feedBirds(o.birds[0], o.birds[1]);
       lookAt(o.x !== undefined ? o.x : cam.cx, o.y !== undefined ? o.y : cam.cy);
       return { zoom: cam.zoom, cx: cam.cx, cy: cam.cy, angle: cam.angle, mode: proj.mode };
     },
