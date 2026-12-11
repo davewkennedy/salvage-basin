@@ -143,6 +143,13 @@
     events: events,
     post: post,
     replay: replay,
+    //   compact(cb)        cb(text): this match as a commands-only replay
+    //                      ("RTSC 1", a few KB; what Download saves)
+    //   expand(text, cb)   cb(fullText, error): a replay of either kind
+    //                      re-run in full ("RTSR 1"); error set (and
+    //                      fullText "") if it does not verify
+    compact: function (cb) { ask({ type: 'compact' }, cb); },
+    expand: function (text, cb) { ask({ type: 'expand', text: String(text) }, cb); },
     // For a title screen (viewer):
     //   startMatch({ kind: 'skirmish' | 'random' | 'tutorial', style,
     //                sym, seed, mission })
@@ -202,10 +209,10 @@
         if (m.gen === gen) feed(m.text);
       } else if (m.type === 'engine') {
         api.engine = m.name;
-      } else if (m.type === 'replay') {
+      } else if (m.type === 'replay' || m.type === 'expand') {
         var cb = replayWaiters[m.id];
         delete replayWaiters[m.id];
-        if (cb) cb(m.text);
+        if (cb) cb(m.text, m.error || '');
       } else if (m.type === 'error') {
         fail(m.message);
       }
@@ -570,25 +577,36 @@
   }
 
   // The replay so far (rts_replay()); cb(text).
-  function replay(cb) {
-    if (!worker) { cb(''); return; }
+  function replay(cb) { ask({ type: 'replay' }, cb); }
+  // One request to the worker with an answer: cb(text, error).
+  function ask(msg, cb) {
+    if (!worker) { cb('', 'no engine'); return; }
     var id = replayNext++;
     replayWaiters[id] = cb;
-    worker.postMessage({ type: 'replay', id: id });
+    msg.id = id;
+    worker.postMessage(msg);
   }
 
+  // Saves the match so far as a commands-only replay (RTSC, a few KB):
+  // the Replays page expands it, by re-running it, to watch.
   function download() {
-    replay(function (text) {
+    ask({ type: 'compact' }, function (text) {
+      if (!text) { replay(save('.rtsr')); return; }  // no compact (stand-in engine)
+      save('.rtsc')(text);
+    });
+  }
+  function save(ext) {
+    return function (text) {
       if (!text) return;
       var blob = new Blob([text], { type: 'application/octet-stream' });
       var a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
-      a.download = 'salvage-basin-' + (mapSpec ? mapSpec.replace(/^maps\//, '').replace(/[:.]/g, '-') : 'seed-' + seed) + '.rtsr';
+      a.download = 'salvage-basin-' + (mapSpec ? mapSpec.replace(/^maps\//, '').replace(/[:.]/g, '-') : 'seed-' + seed) + ext;
       document.body.appendChild(a);
       a.click();
       a.remove();
       setTimeout(function () { URL.revokeObjectURL(a.href); }, 10000);
-    });
+    };
   }
 
   // The match lives in this page, so leaving or reloading ends it. Ask

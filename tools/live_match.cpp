@@ -2,6 +2,7 @@
 // tools/rts_live.cpp so the WebAssembly build runs the same code.
 #include "live_match.h"
 
+#include <algorithm>
 #include <cstdlib>
 #include <map>
 #include <memory>
@@ -101,8 +102,48 @@ bool makeLiveWorld(const LiveSetup& s, World& w, std::string& err) {
 
 // Same seed and map, the AI for players 2+, player 1's recorded commands
 // at their ticks.
+namespace {
+// "F <tick> <hash>" from a frame line (drops anything after the hash).
+std::string checkpoint(const std::string& f) {
+    size_t a = f.find(' ', 2);
+    return f.substr(0, a == std::string::npos ? f.size() : f.find(' ', a + 1)) + "\n";
+}
+}  // namespace
+
+std::string compactLiveReplay(const std::string& text, uint32_t checkEvery) {
+    std::istringstream in(text);
+    std::string line, out = "RTSC 1\n", lastF;
+    if (checkEvery < 1) checkEvery = 1;
+    auto flushLast = [&] {
+        if (!lastF.empty()) out += checkpoint(lastF);
+        lastF.clear();
+    };
+    while (std::getline(in, line)) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (line.rfind("meta ", 0) == 0 || line.rfind("C ", 0) == 0) {
+            out += line + "\n";
+        } else if (line.rfind("F ", 0) == 0) {
+            unsigned t = 0;
+            std::sscanf(line.c_str(), "F %u", &t);
+            if (t % checkEvery == 0) {
+                out += checkpoint(line);
+                lastF.clear();
+            } else {
+                lastF = line;  // kept only if it turns out to be the last
+            }
+        } else if (line.rfind("end ", 0) == 0) {
+            flushLast();
+            out += line + "\n";
+        }
+    }
+    flushLast();
+    return out;
+}
+
 bool verifyLiveReplay(const std::string& text, const std::string& label, LiveSetup s,
-                      std::string& result, std::string& warnings) {
+                      std::string& result, std::string& warnings, std::FILE* expand) {
+    int every = s.every;
+    std::string mode = "live";
     std::istringstream in(text);
     std::string line, wantHash;
     std::vector<Command> cmds;
@@ -132,6 +173,11 @@ bool verifyLiveReplay(const std::string& text, const std::string& label, LiveSet
             if (p != std::string::npos) s.seed = std::strtoull(line.c_str() + p + 6, nullptr, 10);
             auto ai = line.find(" ai=");
             if (ai != std::string::npos) s.aiLevel = std::atoi(line.c_str() + ai + 4);
+            auto ev = line.find(" every=");
+            if (ev != std::string::npos) every = std::max(1, std::atoi(line.c_str() + ev + 7));
+            auto mo = line.find(" mode=");
+            if (mo != std::string::npos) mode = line.substr(mo + 6);
+            if (!mode.empty() && mode.back() == '\r') mode.pop_back();
             auto fl = line.find(" flags=");
             if (fl != std::string::npos) s.flags = line.substr(fl + 7, line.find(' ', fl + 7) - fl - 7);
             auto m = line.find(" map=");
@@ -178,6 +224,14 @@ bool verifyLiveReplay(const std::string& text, const std::string& label, LiveSet
         return false;
     }
     std::vector<BasicAi> ais = makeLiveAis(w, s.seed, s.aiLevel);
+    ReplayWriter writer;
+    DisplayNames names;
+    if (expand) {
+        std::string nerr;
+        if (!names.load(s.namesPath, nerr)) names.names.clear();
+        writer.begin(expand, w, s.mapPath.substr(s.mapPath.find_last_of('/') + 1), s.seed, every,
+                     &names, mode);
+    }
     // Without an end line (match killed), check up to the last frame.
     uint32_t last = endTick;
     if (wantHash.empty() && !frameHash.empty()) last = frameHash.rbegin()->first;
@@ -191,12 +245,17 @@ bool verifyLiveReplay(const std::string& text, const std::string& label, LiveSet
     };
     check();
     while (w.tick() < last) {
-        while (next < cmds.size() && cmds[next].tick == w.tick()) w.submit(cmds[next++]);
+        while (next < cmds.size() && cmds[next].tick == w.tick()) {
+            if (expand) writer.command(cmds[next]);
+            w.submit(cmds[next++]);
+        }
         for (auto& ai : ais)
             for (auto& c : ai.think(w)) w.submit(c);
         w.step();
+        if (expand) writer.afterStep(w);
         check();
     }
+    if (expand) writer.end(w);
     char got[17];
     std::snprintf(got, sizeof got, "%016llx", (unsigned long long)w.hash());
     if (skipped > 5) {

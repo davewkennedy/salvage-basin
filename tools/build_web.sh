@@ -39,7 +39,8 @@ mkdir -p "$out"
 cp viewer/viewer.js viewer/viewer.css viewer/replay-parse.js \
    viewer/local-engine.js viewer/local-worker.js viewer/samples.js \
    viewer/phone-check.js viewer/mobile.html \
-   viewer/art.js viewer/fx.js viewer/sfx.js viewer/proj.js "$out/"
+   viewer/art.js viewer/fx.js viewer/sfx.js viewer/proj.js \
+   viewer/replay-tools.js "$out/"
 if [ $standin = 1 ]; then
     cp viewer/local-standin.js "$out/rts.js"
     mkdir -p "$out/replays"
@@ -64,10 +65,15 @@ grep -q "$phone" "$out/index.html" || {
     echo "build_web: cannot place phone-check.js in index.html"; exit 1; }
 grep -q '<script src="local-engine.js"></script>' "$out/index.html" || {
     echo "build_web: viewer/index.html changed; cannot place local-engine.js"; exit 1; }
-# replays.html: the replay viewer as is, plus a link back to play.
+# replays.html: the replay viewer as is, plus a link back to play, and
+# replay-tools.js (opens commands-only .rtsc files by re-running them).
 sed -e "s#<link rel=\"stylesheet\" href=\"viewer.css\">#&\n$icon#" \
     -e 's#<span id="live-status" hidden></span>#<a id="play-link" href="./">Play a match</a>\n  &#' \
+    -e 's#<script src="viewer.js"></script>#<script src="replay-tools.js"></script>\n&#' \
+    -e 's#accept=".rtsr,.txt"#accept=".rtsr,.rtsc,.txt"#' \
     viewer/index.html > "$out/replays.html"
+grep -q '<script src="replay-tools.js"></script>' "$out/replays.html" || {
+    echo "build_web: viewer/index.html changed; cannot place replay-tools.js"; exit 1; }
 
 cat > "$out/web.config" <<'EOF'
 <?xml version="1.0" encoding="utf-8"?>
@@ -82,6 +88,8 @@ cat > "$out/web.config" <<'EOF'
       <mimeMap fileExtension=".wasm" mimeType="application/wasm" />
       <remove fileExtension=".rtsr" />
       <mimeMap fileExtension=".rtsr" mimeType="application/octet-stream" />
+      <remove fileExtension=".rtsc" />
+      <mimeMap fileExtension=".rtsc" mimeType="application/octet-stream" />
       <clientCache cacheControlMode="DisableCache" />
     </staticContent>
   </system.webServer>

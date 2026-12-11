@@ -61,6 +61,15 @@ INTERFACE (extern "C", all exported)
       Match flags for the next start ("won_campaign_1,won_campaign_2";
       "" = none): scenarios test them with "when flag". Letters,
       digits, '_' and ',' only. Recorded in the replay ("flags=...").
+  const char* rts_compact()    (added 12-10)
+      The current match as a commands-only replay ("RTSC 1", a few
+      KB; docs/REPLAY-FORMAT.txt). "" when there is no match.
+  const char* rts_expand(const char* text)    (added 12-10)
+      A replay of either kind re-run in full ("RTSR 1 ..."), as
+      rts_live --expand does; one line "error: <why>" instead if it
+      does not verify. Pass the text through _malloc, as for
+      rts_verify. Used by local-worker.js ("expand" message) for
+      replay-tools.js on the Replays page.
   void rts_input(const char* line)
       One line of the rts_live stdin language: cmd ..., full, go, pause,
       quit. A trailing \n or \r is dropped. "go" and "pause" print a @P
