@@ -1,6 +1,10 @@
 // AI personalities (SRS-AI-008): rusher, boomer and turtle for easy and
 // hard. The win-rate tables are tools/ai_levels.sh ("3/rusher 2"); these
 // tests pin the picking rules and that each style plays its own plan.
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include <fstream>
 #include <sstream>
 
@@ -81,6 +85,195 @@ Plan playAlone(int level, int style, int minutes) {
         else if (k.isBuilding() && !k.trains.empty() && D.kinds[k.trains[0]].carry == 0) ++p.trainers;
     }
     return p;
+}
+
+// A person's plan against one AI (Bill round 6, CHECK 6-2), as player 1
+// on a two-player map. Both plans grow an economy (16 workers, lean-tos
+// as needed, a trainer at 5 workers and a second at 10, soldiers in
+// turn). Plan HIT is the Builders' plan line: at 5:40 every soldier
+// attack-moves on their hall, and from then on every idle soldier
+// follows. Plan GUARD is the Raiders' plan line: soldiers stay home and
+// fight what comes within 14 tiles of a building; from 8:00, with 12,
+// they push as HIT does. The script knows where their hall is (a person
+// scouts it).
+enum { PLAN_HIT, PLAN_GUARD };
+struct Outcome {
+    int winner = -1, secs = 0;
+    int lost = 0, workersLost = 0, killed = 0;  // units
+    int theirArmyAtHit = -1;  // their soldiers when the hit set out
+};
+Outcome playPlan(const std::string& spec, uint64_t seed, int plan, int style, int minutes) {
+    World w = worldOn(spec, seed);
+    const GameData& D = w.data();
+    AiConfig cfg;
+    cfg.level = 3;
+    cfg.style = style;
+    BasicAi ai(2, seed, cfg);
+    uint32_t seq = 0;
+    auto cmd = [&](CmdType type, std::vector<EntityId> units, int x, int y, EntityId target,
+                   const char* kind) {
+        Command c;
+        c.tick = w.tick();
+        c.player = 1;
+        c.seq = seq++;
+        c.type = type;
+        c.units = std::move(units);
+        c.x = x;
+        c.y = y;
+        c.target = target;
+        if (kind) c.kind = t::kind(kind);
+        w.submit(c);
+    };
+    Vec2 hall{0, 0}, theirs{0, 0};
+    for (auto& e : w.entities())
+        if (e.kind == t::kind("hq")) (e.owner == 1 ? hall : theirs) = e.pos;
+    const int hx = tileOf(hall.x), hy = tileOf(hall.y);
+    auto spot = [&](const char* kind, int size, int r0, int& ox, int& oy) {
+        const uint16_t k = t::kind(kind);
+        for (int r = r0; r <= 12; ++r)
+            for (int y = hy - r; y <= hy + r; ++y)
+                for (int x = hx - r; x <= hx + r; ++x) {
+                    if (std::max(std::abs(x - hx), std::abs(y - hy)) != r) continue;
+                    bool ok = true;
+                    for (int yy = y - 1; yy <= y + size && ok; ++yy)
+                        for (int xx = x - 1; xx <= x + size && ok; ++xx)
+                            ok = w.grid().passable(xx, yy);
+                    if (ok && w.canPlace(1, k, x, y)) {
+                        ox = x;
+                        oy = y;
+                        return true;
+                    }
+                }
+        return false;
+    };
+    auto nearestNode = [&](const char* kind, Vec2 from) {
+        EntityId best = 0;
+        int64_t bd = INT64_MAX;
+        for (auto& e : w.entities())
+            if (e.kind == t::kind(kind) && dist2(e.pos, from) < bd) {
+                bd = dist2(e.pos, from);
+                best = e.id;
+            }
+        return best;
+    };
+    std::vector<EntityId> seen[3], seenWk;
+    int lastShelter = -100, trainersOrdered = 0, n = 0;
+    bool pushing = false;
+    Outcome o;
+    for (int i = 0; i < minutes * 60 * TICKS_PER_SEC && w.winner() < 0; ++i) {
+        if (i % TICKS_PER_SEC == 0) {
+            const int sec = i / TICKS_PER_SEC;
+            const Player& me = w.player(1);
+            if (std::getenv("RTS_PLAN_DEBUG") && sec % 30 == 0) {
+                int c[3][2] = {{0, 0}, {0, 0}, {0, 0}};
+                for (auto& e : w.entities())
+                    if (e.alive && e.owner >= 1 && e.owner <= 2 && D.kinds[e.kind].isUnit())
+                        ++c[e.owner][D.kinds[e.kind].carry > 0 ? 0 : 1];
+                const Player& p2 = w.player(2);
+                std::printf("      %2d:%02d me wk %d army %d | ai wk %d army %d stock %d/%d/%d/%d\n", sec / 60,
+                            sec % 60, c[1][0], c[1][1], c[2][0], c[2][1], p2.stock[0], p2.stock[1], p2.stock[2],
+                            p2.stock[3]);
+            }
+            std::vector<EntityId> wk, army, hqs, trainers;
+            for (auto& e : w.entities()) {
+                if (!e.alive) continue;
+                const KindDef& k = D.kinds[e.kind];
+                if (k.isUnit() && e.owner >= 1 && e.owner <= 2 &&
+                    std::find(seen[e.owner].begin(), seen[e.owner].end(), e.id) == seen[e.owner].end())
+                    seen[e.owner].push_back(e.id);
+                if (e.owner != 1) continue;
+                if (k.isUnit()) (k.carry > 0 ? wk : army).push_back(e.id);
+                if (k.isUnit() && k.carry > 0 && std::find(seenWk.begin(), seenWk.end(), e.id) == seenWk.end())
+                    seenWk.push_back(e.id);
+                else if (e.kind == t::kind("hq")) hqs.push_back(e.id);
+                else if (e.kind == t::kind("trainer_a") && e.built) trainers.push_back(e.id);
+            }
+            if (sec % 4 == 0 && wk.size() < 16 && !hqs.empty() && w.find(hqs[0])->trainQ.empty())
+                cmd(CmdType::Train, {}, 0, 0, hqs[0], "worker");
+            int x, y;
+            if (me.pop + 2 >= me.popCap && me.popCap < 200 && me.stock[1] >= 30 && sec - lastShelter > 20 &&
+                wk.size() > 3 && spot("shelter", 2, 3 + n % 3, x, y)) {
+                cmd(CmdType::Build, {wk.back()}, x, y, 0, "shelter");
+                lastShelter = sec;
+                ++n;
+            } else if (me.stock[1] >= 150 && int(wk.size()) >= (trainersOrdered ? 10 : 5) &&
+                       trainersOrdered < 2 && sec - lastShelter > 20 && spot("trainer_a", 3, 5, x, y)) {
+                cmd(CmdType::Build, {wk[0]}, x, y, 0, "trainer_a");
+                ++trainersOrdered;
+                lastShelter = sec;
+            }
+            for (auto tr : trainers)
+                if (w.find(tr)->trainQ.empty())
+                    cmd(CmdType::Train, {}, 0, 0, tr, (sec / 7) % 2 ? "melee_a" : "ranged_a");
+            if (sec % 5 == 0) {  // foundations nobody works on, then idle workers
+                for (auto& f : w.entities()) {
+                    if (!f.alive || f.owner != 1 || f.built || !D.kinds[f.kind].isBuilding()) continue;
+                    bool worked = false;
+                    for (auto id : wk)
+                        worked |= w.find(id)->order.type == OrderType::Construct && w.find(id)->order.target == f.id;
+                    if (!worked && !wk.empty()) cmd(CmdType::Build, {wk[0]}, 0, 0, f.id, nullptr);
+                }
+                for (size_t k = 1; k < wk.size(); ++k)
+                    if (w.find(wk[k])->order.type == OrderType::Idle && sec - lastShelter > 1)
+                        cmd(CmdType::Gather, {wk[k]}, 0, 0, nearestNode(k % 2 ? "node_b" : "node_a", hall), nullptr);
+            }
+            if (!pushing && (plan == PLAN_HIT ? sec >= 340 && army.size() >= 5
+                                              : sec >= 480 && army.size() >= 12)) {
+                pushing = true;
+                o.theirArmyAtHit = 0;
+                for (auto& e : w.entities())
+                    o.theirArmyAtHit += e.alive && e.owner == 2 && D.kinds[e.kind].isUnit() && D.kinds[e.kind].carry == 0;
+                cmd(CmdType::AttackMove, army, tileOf(theirs.x), tileOf(theirs.y), 0, nullptr);
+            } else if (pushing && sec % 5 == 0) {
+                // Every idle soldier goes on: their hall, then their
+                // nearest building.
+                std::vector<EntityId> idle;
+                for (auto id : army)
+                    if (w.find(id)->order.type == OrderType::Idle) idle.push_back(id);
+                const Entity* t = nullptr;
+                for (auto& e : w.entities())
+                    if (e.alive && e.owner == 2 && D.kinds[e.kind].isBuilding() &&
+                        (!t || dist2(e.pos, hall) < dist2(t->pos, hall)))
+                        t = &e;
+                for (auto& e : w.entities())
+                    if (e.alive && e.owner == 2 && e.kind == t::kind("hq")) t = &e;
+                if (!idle.empty() && t) cmd(CmdType::AttackMove, idle, tileOf(t->pos.x), tileOf(t->pos.y), 0, nullptr);
+            } else if (!pushing && sec % 2 == 0) {
+                // Home guard: the nearest raider within 14 tiles of a building.
+                const Entity* r = nullptr;
+                const int64_t near = int64_t(14) * TILE_SUB;
+                for (auto& e : w.entities()) {
+                    if (!e.alive || e.owner != 2 || !D.kinds[e.kind].isUnit()) continue;
+                    if (!w.visible(1, tileOf(e.pos.x), tileOf(e.pos.y))) continue;
+                    for (auto& b : w.entities())
+                        if (b.alive && b.owner == 1 && D.kinds[b.kind].isBuilding() && dist2(b.pos, e.pos) <= near * near &&
+                            (!r || dist2(e.pos, hall) < dist2(r->pos, hall))) {
+                            r = &e;
+                            break;
+                        }
+                }
+                std::vector<EntityId> free;
+                for (auto id : army) {
+                    const Entity* a = w.find(id);
+                    if (a->order.type == OrderType::Idle || (!r && dist2(a->pos, hall) > near * near)) free.push_back(id);
+                }
+                if (r && !free.empty()) cmd(CmdType::Attack, free, 0, 0, r->id, nullptr);
+                else if (!r && !free.empty() && sec % 10 == 0) cmd(CmdType::Move, free, hx + 2, hy + 2, 0, nullptr);
+            }
+        }
+        for (auto& c : ai.think(w)) w.submit(c);
+        w.step();
+    }
+    o.winner = w.winner();
+    o.secs = int(w.tick() / TICKS_PER_SEC);
+    for (int p = 1; p <= 2; ++p)
+        for (auto id : seen[p]) {
+            if (w.find(id) && w.find(id)->alive) continue;
+            if (p == 1) ++o.lost;
+            else ++o.killed;
+        }
+    for (auto id : seenWk) o.workersLost += !w.find(id) || !w.find(id)->alive;
+    return o;
 }
 
 std::string str(const Plan& p) {
@@ -215,4 +408,54 @@ TEST(mop_up_concedes_a_lost_match_only_when_asked) {
                    std::string::npos) == (on != 0),
                   said);
     }
+}
+
+// Sweep (not a check): RTS_PLAN_SWEEP=1 prints both plans against each
+// hard style on RTS_PLAN_SEEDS seeds (default 3) of four maps.
+TEST(ai_plan_sweep) {
+    if (!std::getenv("RTS_PLAN_SWEEP")) return;
+    const int seeds = std::getenv("RTS_PLAN_SEEDS") ? std::atoi(std::getenv("RTS_PLAN_SEEDS")) : 3;
+    for (int plan : {PLAN_HIT, PLAN_GUARD})
+        for (int style : {AI_STYLE_RUSHER, AI_STYLE_BOOMER, AI_STYLE_TURTLE}) {
+            if (std::getenv("RTS_PLAN_STYLES") && !std::strstr(std::getenv("RTS_PLAN_STYLES"), aiStyleInfo(style).id)) continue;
+            int wins = 0, n = 0, early = 0;
+            std::string line;
+            for (int s = 1; s <= seeds; ++s)
+                for (std::string m : {std::string(RTS_SOURCE_DIR) + "/maps/skirmish_01.txt",
+                                      "random:basin:" + std::to_string(s), "random:canyon:" + std::to_string(s),
+                                      "random:lakes:" + std::to_string(s)}) {
+                    Outcome o = playPlan(m, uint64_t(s), plan, style, 30);
+                    ++n;
+                    wins += o.winner == 1;
+                    early += o.winner == 1 && o.secs < 15 * 60;
+                    char buf[96];
+                    std::snprintf(buf, sizeof buf, " %c%d:%02d(%d/%d,w%d,a%d)", o.winner == 1 ? 'W' : o.winner == 2 ? 'L' : 'D',
+                                  o.secs / 60, o.secs % 60, o.lost, o.killed, o.workersLost, o.theirArmyAtHit);
+                    line += buf;
+                }
+            std::printf("    %s v hard %s: won %d of %d (%d before 15:00)\n     %s\n", plan == PLAN_HIT ? "HIT  " : "GUARD",
+                        aiStyleInfo(style).id, wins, n, early, line.c_str());
+        }
+}
+
+TEST(ai_hard_builders_answer_an_early_hit) {  // Bill round 6, CHECK 6-2
+    // Plan HIT (5 or more soldiers attack-move on their hall at 5:40,
+    // every idle soldier follows) against hard Builders on seed 1 of the
+    // four skirmish maps. Before round 6 it won three of the four
+    // outright: before 15:00, losing 2-4 units. Now an alarm lifts the
+    // lean cap and workers take up tools, so none is won that way.
+    std::string out;
+    int outright = 0;
+    for (std::string m : {std::string(RTS_SOURCE_DIR) + "/maps/skirmish_01.txt", std::string("random:basin:1"),
+                          std::string("random:canyon:1"), std::string("random:lakes:1")}) {
+        const Outcome o = playPlan(m, 1, PLAN_HIT, AI_STYLE_BOOMER, 30);
+        const bool clean = o.winner == 1 && o.secs < 15 * 60 && o.lost <= 5;
+        outright += clean;
+        char buf[80];
+        std::snprintf(buf, sizeof buf, " %s %d:%02d lost %d", o.winner == 1 ? "won" : o.winner == 2 ? "lost" : "none",
+                      o.secs / 60, o.secs % 60, o.lost);
+        out += buf;
+    }
+    std::printf("    early hit v hard Builders:%s\n", out.c_str());
+    CHECK_MSG(outright == 0, out);
 }

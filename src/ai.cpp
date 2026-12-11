@@ -48,6 +48,10 @@ BasicAi::BasicAi(int player, uint64_t matchSeed, AiConfig cfg)
             firstWave_ = hard ? 4 : 0;
             firstAttack_ = (hard ? 3 : 4) * MIN;
             if (hard) needCap_ = 8, outnumberBy_ = 0;
+            // Hard (Bill round 6): each raid one bigger, up to 8, and up to
+            // 6 workers a half-minute moved off a stock of 300 (was 2 off
+            // 600), so the stream does not starve on water and scrap.
+            if (hard) streamGrow_ = 1, streamCap_ = 8, rebalance_ = 6, surplus_ = PLENTY;
             stream_ = true;
             break;
         case AI_STYLE_BOOMER:  // a big economy first, then one big army
@@ -56,12 +60,19 @@ BasicAi::BasicAi(int player, uint64_t matchSeed, AiConfig cfg)
             cfg_.armySize = hard ? 16 : 5;
             firstWave_ = 0;
             firstAttack_ = (hard ? 12 : 8) * MIN;
-            if (hard) needCap_ = 20, defendUntil_ = 20 * MIN, leanUntil_ = 7 * MIN, leanArmy_ = 3;
+            if (hard) needCap_ = 20, defendUntil_ = 20 * MIN, leanUntil_ = 7 * MIN, leanArmy_ = 4;
+            // Hard (Bill round 6): 5 or more enemy soldiers by the camp lift
+            // the lean cap for 90 s, and workers join in, 2 per raider,
+            // while they outnumber the soldiers at home.
+            if (hard) alarmTicks_ = 90 * TICKS_PER_SEC, pullWorkers_ = 2, alarmAt_ = 5;
             else armyCap_ = 5;
             break;
         case AI_STYLE_TURTLE:  // a line of lean-tos and a home guard; riders raid
             wallsMax_ = hard ? 6 : 2;
             if (hard) defendUntil_ = UINT32_MAX, trainerAt_ = 5;
+            // Hard (Bill round 6): workers join the home guard, 2 per raider,
+            // when 2 or more outnumber the soldiers at home.
+            if (hard) pullWorkers_ = 2, alarmAt_ = 2;
             raidSize_ = hard ? 3 : 2;
             raidFrom_ = (hard ? 4 : 8) * MIN;
             cfg_.armySize = hard ? 14 : 5;
@@ -536,13 +547,34 @@ std::vector<Command> BasicAi::think(const World& w) {
             if (moved >= rebalance_) break;
             if (wk->order.type != OrderType::Gather && wk->order.type != OrderType::Return) continue;
             int r = wk->order.x;
-            if (r < 0 || r >= NUM_RES || stock[r] < 2 * PLENTY || wk->carry > 0) continue;
+            if (r < 0 || r >= NUM_RES || stock[r] < surplus_ || wk->carry > 0) continue;
             if (std::find(busy.begin(), busy.end(), wk->id) != busy.end()) continue;
             Command c = make(w, CmdType::Stop);
             c.units = {wk->id};
             out.push_back(c);
             ++moved;
         }
+    }
+
+    // Hard boomer and turtle: enemy soldiers in view within 14 tiles of
+    // any of our buildings. alarmAt_ or more is a hit on the camp, which
+    // keeps the alarm up (the lean cap off) for alarmTicks_ more.
+    std::vector<const Entity*> raiders;
+    if (alarmTicks_ > 0 || pullWorkers_ > 0) {
+        const int64_t near = int64_t(14) * TILE_SUB;
+        for (auto& e : w.entities()) {
+            if (e.owner == 0 || e.owner == player_ || !e.alive) continue;
+            const KindDef& k = D.kinds[e.kind];
+            if (!k.isUnit() || k.carry > 0) continue;
+            if (!w.visible(player_, tileOf(e.pos.x), tileOf(e.pos.y))) continue;
+            for (auto& b : w.entities())
+                if (b.owner == player_ && D.kinds[b.kind].isBuilding() &&
+                    dist2(b.pos, e.pos) <= near * near) {
+                    raiders.push_back(&e);
+                    break;
+                }
+        }
+        if (int(raiders.size()) >= alarmAt_ && alarmTicks_ > 0) alarmUntil_ = w.tick() + alarmTicks_;
     }
 
     // 4. Train combat units. Hard: what counters the enemy soldiers it
@@ -583,7 +615,7 @@ std::vector<Command> BasicAi::think(const World& w) {
         const KindDef& tk = D.kinds[t->kind];
         if (int(t->trainQ.size()) >= trainQMax_ || tk.trains.empty()) continue;
         if (armyCap_ > 0 && int(army.size()) >= armyCap_) break;
-        if (w.tick() < leanUntil_ && int(army.size()) >= leanArmy_) break;
+        if (w.tick() < leanUntil_ && w.tick() >= alarmUntil_ && int(army.size()) >= leanArmy_) break;
         uint16_t pick = tk.trains[rng_.below(uint32_t(tk.trains.size()))];
         if (cfg_.level >= 3) {
             // Hard: the most counter for what it can pay. Each kind
@@ -631,7 +663,13 @@ std::vector<Command> BasicAi::think(const World& w) {
     // not feed small groups to a defended base.
     if (outnumberBy_ >= 0) need = std::max(need, std::min(enemyArmyMax_ + outnumberBy_, needCap_));
     // Rusher: after the first attack, keep the pressure on with half groups.
-    if (stream_ && attacked_) need = std::max(2, need / 2);
+    // Hard rusher: the stream grows by one with each raid sent (up to 8),
+    // so a small guard at home does not see it off a pair at a time
+    // (Bill round 6).
+    if (stream_ && attacked_) {
+        need = std::max(2, need / 2);
+        if (streamCap_ > 0) need = std::min(need + raidsSent_ * streamGrow_, streamCap_);
+    }
     bool go = int(idle.size()) >= need || (!canGrow && idle.size() >= 3 && !trainers.empty());
     // Hard: a dust storm is cover (the enemy sees less): go with half.
     if (cfg_.level >= 3 && w.stormPhase() == 2 && int(idle.size()) * 2 >= need &&
@@ -711,6 +749,44 @@ std::vector<Command> BasicAi::think(const World& w) {
                     bd = d;
                     threat = &e;
                 }
+            }
+        }
+        // Hard boomer and turtle: workers chasing a raider out past 16
+        // tiles come back (idle workers go back to gathering).
+        if (pullWorkers_ > 0) {
+            const int64_t leash = int64_t(16) * TILE_SUB;
+            std::vector<EntityId> back;
+            for (auto* wk : workers)
+                if (wk->order.type == OrderType::Attack && dist2(wk->pos, home) > leash * leash)
+                    back.push_back(wk->id);
+            if (!back.empty()) {
+                Command c = make(w, CmdType::Stop);
+                c.units = back;
+                out.push_back(c);
+            }
+        }
+        // Hard boomer and turtle: when a hit on the camp outnumbers the
+        // soldiers at home, up to pullWorkers_ workers per raider, the
+        // nearest within 10 tiles, take up tools against the nearest one.
+        if (threat && pullWorkers_ > 0 && int(raiders.size()) >= alarmAt_) {
+            const int64_t homeR = int64_t(20) * TILE_SUB, reach = int64_t(10) * TILE_SUB;
+            int guard = 0, fighting = 0;
+            for (auto* a : army) guard += dist2(a->pos, home) <= homeR * homeR;
+            for (auto* wk : workers) fighting += wk->order.type == OrderType::Attack;
+            int want = int(raiders.size()) > guard ? pullWorkers_ * int(raiders.size()) - fighting : 0;
+            std::vector<std::pair<int64_t, EntityId>> cand;
+            for (auto* wk : workers) {
+                if (wk->order.type == OrderType::Attack || wk->order.type == OrderType::Construct) continue;
+                if (std::find(busy.begin(), busy.end(), wk->id) != busy.end()) continue;
+                const int64_t d = dist2(wk->pos, threat->pos);
+                if (d <= reach * reach) cand.push_back({d, wk->id});
+            }
+            std::sort(cand.begin(), cand.end());
+            if (want > 0 && !cand.empty()) {
+                Command c = make(w, CmdType::Attack);
+                for (size_t i = 0; i < cand.size() && int(i) < want; ++i) c.units.push_back(cand[i].second);
+                c.target = threat->id;
+                out.push_back(c);
             }
         }
         if (threat) {
@@ -824,6 +900,7 @@ std::vector<Command> BasicAi::think(const World& w) {
             // Rusher: every group is a raid.
             send(fresh);
             attacked_ = true;
+            ++raidsSent_;
             return out;
         }
     }
