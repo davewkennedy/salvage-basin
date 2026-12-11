@@ -51,6 +51,16 @@
     var sym = c.sym === 'any' ? (Math.floor(s / 3) % 2 ? 'mirror' : 'rot') : c.sym;
     return 'random:' + style + ':' + s + ':' + sym;
   }
+  // Today's map: the same random map for everyone on a UTC day. The
+  // seed is the date (20261210); style and layout turn with the days.
+  function dailyMap(now) {
+    var d = now || new Date();
+    var day = Math.floor(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) / 86400000);
+    var s = d.getUTCFullYear() * 10000 + (d.getUTCMonth() + 1) * 100 + d.getUTCDate();
+    var iso = String(s).replace(/^(\d{4})(\d\d)(\d\d)$/, '$1-$2-$3');
+    return { spec: 'random:' + STYLES[day % 3] + ':' + s + ':' + (Math.floor(day / 3) % 2 ? 'mirror' : 'rot'),
+      seed: s, date: iso };
+  }
   // Missions (maps/<id>.txt, with scenario triggers). A mission started
   // from startMatch stays for this tab (sessionStorage), so New match
   // restarts it; a skirmish or random start clears it.
@@ -88,6 +98,9 @@
     if (um && +um[2] < 4294967296) {
       seed = +um[2];
       mapSpec = 'random:' + um[1] + ':' + seed + ':' + (um[3] || 'rot');
+    } else if (urlMap === 'daily') {
+      seed = dailyMap().seed;
+      mapSpec = dailyMap().spec;
     } else if (urlMap === 'skirmish') {
       mapSpec = '';
     } else if (missionOf(urlMap)) {
@@ -102,6 +115,7 @@
     if (t && missionOf(t[1])) return missionOf(t[1]).title;
     var m = /^random:(\w+):(\d+):(\w+)$/.exec(spec || '');
     if (!m) return 'Skirmish (hand-made map)' + aiTag();
+    if (spec === dailyMap().spec) return "Today's map (" + dailyMap().date + ', ' + STYLE_NAME[m[1]] + ')' + aiTag();
     return 'Random ' + STYLE_NAME[m[1]] + ' #' + m[2] + (m[3] === 'mirror' ? ', mirrored' : '') + aiTag();
   }
 
@@ -138,6 +152,9 @@
     //     random): 'easy' | 'normal' | 'hard' or 1..3, remembered;
     //     missing = as before. Returns false (and does nothing) for a
     //     bad choice.
+    //   startMatch({ kind: 'daily', ai }) plays today's map (?map=daily).
+    //   dailyMap()   { spec, seed, date } of today's map (UTC days)
+    dailyMap: function () { return dailyMap(); },
     //   tutorials()  [{ id, title, blurb, done }] in play order; done =
     //     won at least once in this browser (localStorage rts.done)
     startMatch: startMatch,
@@ -614,7 +631,13 @@
     var lv = c.ai === undefined || c.ai === null ? aiLevel :
       ({ easy: 1, normal: 2, hard: 3 })[c.ai] || +c.ai;
     if (!AI_NAMES[lv]) return false;
-    if (kind === 'tutorial') {
+    if (kind === 'daily') {
+      // A link, so the address bar shows what to share.
+      try { localStorage.setItem(AI_KEY, String(lv)); sessionStorage.removeItem(MISSION_KEY); } catch (e) { /* no storage */ }
+      newMatchReload = true;
+      location.href = location.pathname + '?map=daily' + location.hash;
+      return true;
+    } else if (kind === 'tutorial') {
       if (!missionOf(c.mission)) return false;
     } else if (kind === 'random') {
       var style = c.style || 'any', sym = c.sym || 'any';
@@ -673,7 +696,8 @@
     p.innerHTML =
       '<div style="' + HEAD_CSS + 'margin-bottom:8px">Choose a map</div>' +
       '<label style="display:block;margin:4px 0"><input type="radio" name="mm-kind" value="random"' +
-      (!mission && (mapSpec || choice.kind === 'random') ? ' checked' : '') + '> Random map: a new one every match</label>' +
+      (!mission && mapSpec !== dailyMap().spec && (mapSpec || choice.kind === 'random') ? ' checked' : '') +
+      '> Random map: a new one every match</label>' +
       '<div style="margin:2px 0 8px 22px">' +
       '<label>Style <select id="mm-style">' + opt('any', 'Any', curStyle) +
       opt('basin', 'Open basin', curStyle) + opt('canyon', 'Canyon', curStyle) +
@@ -685,6 +709,8 @@
       (cur ? cur[2] : seed + 1) + '"></label> <button id="mm-roll" title="A new random seed">Roll</button>' +
       '<div style="font-size:12px;opacity:.75;margin-top:2px">The same seed and style always make ' +
       'the same map: share it with a friend.</div></div>' +
+      '<label style="display:block;margin:4px 0"><input type="radio" name="mm-kind" value="daily"' +
+      (mapSpec === dailyMap().spec ? ' checked' : '') + '> Today&rsquo;s map: the same for everyone today</label>' +
       '<label style="display:block;margin:4px 0"><input type="radio" name="mm-kind" value="skirmish"' +
       (!mapSpec && choice.kind !== 'random' ? ' checked' : '') + '> Skirmish: the hand-made map</label>' +
       '<label style="display:block;margin:4px 0"><input type="radio" name="mm-kind" value="tutorial"' +
@@ -710,6 +736,11 @@
     var showLink = function () {
       var c = read();
       var spec = c.kind === 'random' && c.seed >= 0 ? specFor(c, c.seed) : '';
+      if (c.kind === 'daily') {
+        q('mm-link').textContent = 'Map: ' + mapLabel(dailyMap().spec) + '. Link: ' +
+          location.origin + location.pathname + '?map=daily';
+        return;
+      }
       q('mm-link').textContent = c.kind !== 'random' ? '' : spec ?
         'Map: ' + mapLabel(spec) + '. Link: ' + location.origin + location.pathname + '?map=' + spec :
         'The map seed is a whole number, 0 to 4294967295.';

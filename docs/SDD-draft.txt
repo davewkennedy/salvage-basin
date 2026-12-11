@@ -528,6 +528,8 @@ see:
             units when it knows no buildings; in a dust storm it
             attacks a known target with half a group (the enemy sees
             less).
+            Each group must outnumber the biggest enemy army it has
+            seen by 2 (up to 16).
 The level is part of the match setup: rts_live --ai N writes "mode=live
 ai=N" in the replay meta line and verify reads it back; rts_headless
 --ai A,B; the wasm build takes rts_set_ai(N) before rts_start_map.

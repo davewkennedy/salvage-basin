@@ -159,6 +159,15 @@ async function go(url) {
         camp.marks.indexOf('hollow') >= 0 && camp.storm === 'off',
         'campaign mission 1 starts with its story (' + JSON.stringify(camp) + ')');
       await shot('modes-6-campaign.png');
+      // Today's map: a link that everyone shares.
+      const daily = await evalJs('RTS_LOCAL.dailyMap()');
+      check(daily && /^random:(basin|canyon|lakes):20\d{6}:(rot|mirror)$/.test(daily.spec),
+        'dailyMap() names a dated random map (' + JSON.stringify(daily) + ')');
+      await evalJs(`setTimeout(() => RTS_LOCAL.startMatch({ kind: 'daily' }), 0); 1`);
+      await sleep(800);
+      st = await waitState((s) => s.map === daily.spec);
+      check(st && st.map === daily.spec && /Today/.test(st.button),
+        'startMatch daily: the map of the day (' + (st && st.map) + ', ' + (st && st.button) + ')');
     }
   } catch (e) {
     check(false, e.message);
