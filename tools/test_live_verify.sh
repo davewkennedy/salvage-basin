@@ -86,6 +86,19 @@ sed '/^meta /s/ai=3,1,2/ai=3,3,3/' "$out5" > "$out3"
 "$bin/rts_live" --expand "$c5" "$x5" > /dev/null || fail=1
 cmp -s "$out5" "$x5" || { echo "ffa compact round trip differs"; fail=1; }
 
+# 6. Edited files (Bill S2 and the maps/maps/ report): a last tick past
+# 4 hours is refused at once, not re-run; a meta map= with a path still
+# means the file under maps/, and "../" cannot leave maps/.
+"$bin/rts_live" --compact "$out1" "$c1" > /dev/null || fail=1
+grep -v '^end ' "$c1" | sed '$s/^F [0-9]*/F 2000000000/' > "$out3"
+res=$(timeout 10 "$bin/rts_live" --verify "$out3" 2>&1)
+echo "$res" | grep -q 'over 4 hours' || { echo "a 2000000000-tick replay was not refused: $res"; fail=1; }
+sed '/^meta /s| map=| map=maps/|' "$c1" > "$out3"
+grep -q ' map=maps/' "$out3" || { echo "test did not edit the map name"; fail=1; }
+"$bin/rts_live" --verify "$out3" > /dev/null || { echo "map=maps/... does not verify"; fail=1; }
+sed '/^meta /s| map=| map=../../|' "$c1" > "$out3"
+"$bin/rts_live" --verify "$out3" > /dev/null || { echo "map=../../... does not stay in maps/"; fail=1; }
+
 rm -f "$out1" "$out2" "$out3" "$c1" "$x1" "$out5" "$c5" "$x5"
 [ $fail = 0 ] && echo "live replay verify: OK" || echo "live replay verify: FAILED"
 exit $fail

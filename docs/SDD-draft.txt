@@ -598,6 +598,13 @@ what comes in and walks back from chases that end outside, but never
 marches on the enemy base. Mission 1 leashes the Rust Gate to the
 Hollow and its own side, so a lost army does not cost the mission.
 
+"trigger <id> hold <s>" fires only after its conditions held s seconds
+without a break (holdSince_, hashed only for such triggers), and "when
+fired !<id> <s>" holds if that trigger never fired or fired more than s
+seconds ago. Mission 1 uses them for its comeback (no raids for three
+minutes after a lost army) and its "stranded" loss (no people, too
+little water for a worker, for 30 s), so it never runs on stuck.
+
 Objective texts may carry "{until <s>}"; the web build shows the time
 left to match second <s> (mission 2's hold).
 

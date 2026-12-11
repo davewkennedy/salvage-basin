@@ -123,7 +123,9 @@
   var urlMap = (/[?&]map=([^&#]*)/.exec(location.search) || [])[1];
   var urlNotice = '';  // a ?map= link that was not understood
   if (urlMap !== undefined) {
-    urlMap = decodeURIComponent(urlMap);
+    // A cut-short link ("?map=%" or "%E0%A4%A") throws URIError; keep
+    // the raw text so it ends in the "not understood" notice below.
+    try { urlMap = decodeURIComponent(urlMap); } catch (e) { /* keep raw */ }
     var um = /^random:(basin|canyon|lakes):(\d{1,10})(?::(rot|mirror|ffa3|ffa4))?$/.exec(urlMap);
     if (um && +um[2] < 4294967296) {
       seed = +um[2];
