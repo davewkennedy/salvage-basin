@@ -1,0 +1,206 @@
+map 1
+// Campaign mission 6: High Water. The first mission of the second arc
+// (the Wet Season). Our camp is on the east bank of the Old Channel;
+// the Drowned Market's scrap is on the west bank, held by the Iron
+// Ferry. The two fords flood on a tide. Made by a one-off script; the
+// file is the source now.
+size 80 46
+rows
+################################################################################
+####.................................~~~~~~###.............................#####
+####...............................##~~~~~~###.............................#####
+####...............................##~~~~~~###.............................#####
+#..................................##~~~~~~###.............................#####
+#..................................##~~~~~~....................................#
+#....................................~~~~~~.......####.........................#
+#....................................~~~~~~.......####.........................#
+#...........................####.....~~~~~~.......####.........................#
+#...........................####...............................................#
+#...........................####...............................................#
+#..............................................................................#
+#..............................................................................#
+#..............................................................................#
+#....................................~~~~~~....................................#
+#....................................~~~~~~##..................................#
+#....................................~~~~~~##..................................#
+#....................................~~~~~~##..................................#
+#....................................~~~~~~##..................................#
+#....................................~~~~~~##..................................#
+#....................................~~~~~~....................................#
+#....................................~~~~~~....................................#
+#....................................~~~~~~....................................#
+#....................................~~~~~~....................................#
+#..................................##~~~~~~....................................#
+#..................................##~~~~~~....................................#
+#..................................##~~~~~~....................................#
+#..................................##~~~~~~....................................#
+#....................................~~~~~~....................................#
+#....................................~~~~~~....................................#
+#.........####.......................~~~~~~...........................###......#
+#.........####........................................................###......#
+#.........####........................................................###......#
+#.........####........................................................###......#
+#.........####.................................................................#
+#..............................................................................#
+#....................................~~~~~~............####....................#
+#....................................~~~~~~............####....................#
+#.............#####..................~~~~~~##..........####....................#
+#.............#####..................~~~~~~##..........####....................#
+#.............#####................##~~~~~~##..................................#
+#..................................##~~~~~~##.............................######
+#####..............................##~~~~~~##.............................######
+#####..............................##~~~~~~...............................######
+#####................................~~~~~~...............................######
+################################################################################
+end
+entity hq 1 62 20
+entity shelter 1 66 25
+entity worker 1 59 19
+entity worker 1 59 20
+entity worker 1 59 21
+entity worker 1 59 22
+entity worker 1 59 23
+entity melee_a 1 58 20
+entity melee_a 1 58 22
+entity ranged_a 1 57 20
+entity ranged_a 1 57 22
+entity node_a 0 69 18
+entity node_a 0 69 19
+entity node_a 0 69 20
+entity node_b 0 55 28
+entity node_b 0 56 28
+
+entity node_b 0 17 19
+entity node_b 0 19 19
+entity node_b 0 21 19
+entity node_b 0 23 19
+entity node_b 0 25 19
+entity node_b 0 17 21
+entity node_b 0 19 21
+entity node_b 0 21 21
+entity node_b 0 23 21
+entity node_b 0 25 21
+entity node_b 0 17 23
+entity node_b 0 19 23
+entity node_b 0 21 23
+entity node_b 0 23 23
+entity node_b 0 25 23
+entity node_b 0 17 25
+entity node_b 0 19 25
+entity node_b 0 21 25
+entity node_b 0 23 25
+entity node_b 0 25 25
+entity node_b 0 17 27
+entity node_b 0 19 27
+entity node_b 0 21 27
+entity node_b 0 23 27
+entity node_b 0 25 27
+entity melee_a 2 20 22
+entity melee_a 2 22 24
+entity melee_a 2 24 22
+entity ranged_a 2 18 24
+entity ranged_a 2 26 24
+entity depot 2 6 6
+entity ranged_a 2 9 6
+entity ranged_a 2 9 8
+player 1 stock 150 140 0 0
+player 2 stock 0 0 0 0 ai none
+player 2 name Iron Ferry
+
+title Mission 6: High Water
+victory none
+// The Iron Ferry holds the west bank (the sim keeps them there).
+leash 2 1 1 34 44
+ford north 37 9 42 13 the North Ford
+ford south 37 31 42 35 the South Ford
+// High water first at 4:00, for 75 s; then low water for 150 s.
+tide 240 75 150
+
+trigger intro
+do message The Long Well runs, and the rains came. Then they kept coming.
+do message The Old Channel, dry since our grandmothers' time, is a river again. Twice a day the water rises over the fords.
+do message The flood tore open the Drowned Market on the far bank: old scrap nobody has seen in a hundred years. We need it for a weir, to keep the next flood off our fields.
+do message The Iron Ferry, river people who came down with the water, claim the far bank. Their rafts land wherever the water lets them.
+do objective weir Bring 800 {res_b} home for the weir before the season turns {until 1200}
+do objective landing Burn the Iron Ferry's raft landing (optional: no more raids)
+do mark market 21 23 The Drowned Market
+do mark north 39 11 North Ford
+do mark south 39 33 South Ford
+do mark landing 7 7 Raft landing
+
+trigger rustgate
+when flag won_campaign_5
+do message The Rust Gate keeps the peace of the Long Well: two of their {melee_a}s come to help.
+do spawn melee_a 1 58 24 2
+
+trigger tip1
+when time >= 20
+do message Tip: at high water the fords go under, and anyone standing in one is swept away. The river warns you 20 s ahead.
+
+trigger tip2
+when time >= 60
+do message Tip: carrying {res_b} back over a ford is slow. A {depot} on the far bank is quicker, but at high water it stands alone.
+
+trigger guards
+when area 1 any 14 17 28 29 >= 1
+do message Iron Ferry guards at the Drowned Market! Clear them before the {worker}s start digging.
+
+trigger high every 200
+when flooded north
+do message High water. The fords are gone for 75 s. Whatever we left on the west bank is on its own.
+
+trigger low every 140
+when time >= 250
+when flooded !north
+do message The river falls. The fords are open again.
+
+// Raft raids: at high water, while the landing stands and we have
+// anything on the west bank. Bigger after 10:00.
+trigger raft every 200
+when flooded north
+when time < 600
+when buildings 2 depot >= 1
+when area 1 any 1 1 34 44 >= 1
+do message Rafts at the market steps! The Iron Ferry lands raiders while the fords are under.
+do spawn melee_a 2 33 22 3
+do send 2 22 23 melee_a
+
+trigger raftbig every 200
+when flooded north
+when time >= 600
+when buildings 2 depot >= 1
+when area 1 any 1 1 34 44 >= 1
+do message Big rafts at the market steps! The Iron Ferry lands every raider it has.
+do spawn melee_a 2 33 22 4
+do spawn fast_a 2 33 20 2
+do send 2 22 23 melee_a
+do send 2 22 23 fast_a
+
+trigger burned
+when buildings 2 depot == 0
+do complete landing
+do unmark landing
+do message The raft landing burns. The Iron Ferry will land no more raiders this season.
+
+trigger halfway
+when gathered 1 res_b >= 400
+do message Half the {res_b} for the weir is home. Spend what you must: the weir counts what we bring in.
+
+trigger weir
+when gathered 1 res_b >= 800
+do complete weir
+do message The weir rises across the Old Channel, and the next flood runs past our fields. The Iron Ferry watches from the far bank, and remembers.
+do win 1
+
+trigger season
+when time >= 1200
+do fail weir
+do message The season turns. Without a weir, the next flood takes our fields.
+do lose 1
+
+// No {worker}s left and too little {res_a} for one: a clean loss.
+trigger stranded hold 30
+when units 1 worker == 0
+when stock 1 res_a < 50
+do message No {worker}s are left, and the {hq} holds too little {res_a} to train one. No one can dig for the weir now.
+do lose 1
