@@ -4824,6 +4824,7 @@
       '<div id="title-howto" hidden>' + esc('Gather Water, Scrap, Salt and Crops with your Salvagers; build a Lean-to for room and a Muster Yard for fighters; destroy every enemy unit and building.') +
       '<br>Left-click or drag selects. Right-click moves, gathers, attacks or builds. Q W E R T: the buttons on the right.</div>' +
       '</div></div>' +
+      '<p id="title-tip" aria-live="off"></p>' +
       '<div class="title-foot">An original game in progress. Art drawn in code; sound synthesised.</div>';
     document.body.appendChild(t);
     soundLabel();
@@ -4908,6 +4909,7 @@
     $('title-journal').onclick = showJournal;
     $('title-help').onclick = function () { $('title-howto').hidden = !$('title-howto').hidden; };
     firstRunHint(tuts);
+    titleTips();
     if (daily) todayPreview(daily);
     var bg = $('title-bg'), g = bg.getContext('2d');
     (function frame(now) {
@@ -4921,6 +4923,35 @@
       requestAnimationFrame(frame);
     })(performance.now());
     $('title-skirmish').focus();
+  }
+  // A tip under the title menu, a new one every 8 seconds.
+  var TIPS = [
+    'Springs refill slowly. Holding one is worth a fight.',
+    'Dust storms cut sight and slow everyone: cover for a raid, or a reason to stay home.',
+    'Right-click a building you saw earlier, even in the fog, to send an attack at it.',
+    '"." picks the next idle Salvager. H looks at home.',
+    'Ctrl+1 to 9 keeps a group; press the number to get it back, twice to look at it.',
+    'P is photo mode. Every picture you save goes on the Roll, and the Roll prints a contact sheet.',
+    'V tilts the board. Alt+drag swings the camera all the way around.',
+    'Today\'s map is the same basin for everyone, all day.',
+    'Veterans earn chevrons at 2, 5 and 9 kills.',
+    'The Journal keeps every match you finish, and your records.',
+    'Lean-tos give room for more people. Watch Pop before you train.',
+    'Outriders need Crops from a Dry Garden. Hover a resource in your panel to see what it pays for.'
+  ];
+  function titleTips() {
+    var p = $('title-tip');
+    if (!p) return;
+    var i = Math.floor(Math.random() * TIPS.length);
+    var show = function () {
+      if (!titleOpen || !$('title-tip')) return;
+      p.classList.remove('in'); void p.offsetWidth;
+      p.innerHTML = '<b>Tip</b> ' + esc(TIPS[i % TIPS.length]);
+      p.classList.add('in');
+      i++;
+      setTimeout(show, 8000);
+    };
+    show();
   }
   // A brand-new player (no lesson won yet) sees a small chalked note
   // beside the Tutorial button on their first three title screens. It

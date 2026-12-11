@@ -719,3 +719,12 @@ canvas.orbiting { cursor: move; }
 @media (prefers-reduced-motion: reduce) { #endcard .ec-medal { animation: none; } }
 @media (max-height: 700px) { #endcard .ec-medal small { display: none; } #endcard .ec-medals { margin-bottom: 6px; } }
 #endcard .ec-medals-who { align-self: center; font: 600 10.5px Bahnschrift, "Segoe UI", sans-serif; letter-spacing: .14em; text-transform: uppercase; color: var(--accent); }
+/* Title: a rotating tip above the footer. */
+#title-tip { position: absolute; bottom: 34px; left: 0; right: 0; margin: 0; text-align: center; font-size: 13px;
+  color: rgba(255,236,208,.85); text-shadow: 0 1px 4px rgba(0,0,0,.8); pointer-events: none; }
+#title-tip b { font: 600 10.5px Bahnschrift, "Segoe UI", sans-serif; letter-spacing: .16em; text-transform: uppercase;
+  color: var(--accent); margin-right: 6px; }
+#title-tip.in { animation: tip-in 8s ease-in-out both; }
+@keyframes tip-in { 0% { opacity: 0; transform: translateY(4px); } 8%, 90% { opacity: 1; transform: none; } 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { #title-tip.in { animation: none; } }
+@media (max-height: 700px) { #title-tip { display: none; } }
