@@ -249,7 +249,7 @@ struct Gen {
         }
         // "armed": two foot soldiers and a slinger left of each HQ (in
         // its cleared disk).
-        if (p.mod == "armed")
+        if (p.mod == "armed") {
             for (int i = 0; i < 3; ++i) {
                 int x = hx - 1, y = hy + i, ix[4], iy[4], n = imgs(x, y, ix, iy);
                 for (int k = 0; k < n; ++k) {
@@ -257,6 +257,19 @@ struct Gen {
                     if (owners[k]) ents.push_back({i < 2 ? "melee_a" : "ranged_a", owners[k], ix[k], iy[k], 0});
                 }
             }
+            // And a lean-to for their room (Peggy, 12-11: the three
+            // started over the cap, "Pop 6 of 5", and the panel blamed a
+            // lost building).
+            int sx[4], sy[4], ns = imgsFoot(hx - 4, hy, 2, sx, sy);
+            for (int k = 0; k < ns; ++k) {
+                for (int y = sy[k]; y < sy[k] + 2; ++y)
+                    for (int x = sx[k]; x < sx[k] + 2; ++x) {
+                        occ[size_t(idx(x, y))] = 1;
+                        keep[size_t(idx(x, y))] = 1;
+                    }
+                if (owners[k]) ents.push_back({"shelter", owners[k], sx[k], sy[k], 0});
+            }
+        }
         // Near each base: a water hole, scrap, crops and salt.
         bool ok = cluster(0, 2, 2, cx, cy, 5, 8) && cluster(1, 3, 3, cx, cy, 7, 10) &&
                   cluster(3, 2, 1, cx, cy, 6, 10) && cluster(2, 1, 2, cx, cy, 7, 11) &&

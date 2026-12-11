@@ -110,7 +110,7 @@
     { id: 'campaign_2', kind: 'hold', arc: 1, title: 'Mission 2: The Salt Road', blurb: 'Hold the canyon camp for eight minutes while raiders come up the Salt Road.' },
     { id: 'campaign_3', kind: 'hold', arc: 1, title: 'Mission 3: Three Springs', blurb: 'Take and hold all three springs of the basin. The Rust Gate comes with everything.' },
     { id: 'campaign_4', kind: 'escort', arc: 1, title: 'Mission 4: The Night Caravan', blurb: 'Escort six water bearers to Lantern Rock by night. The Ash Wind waits along the road.' },
-    { id: 'campaign_5', kind: 'battle', arc: 1, arcEnd: true, title: 'Mission 5: The Long Well', blurb: 'The finale. The Ash Wind and the Rust Gate both march for the springs, and fight each other too.' },
+    { id: 'campaign_5', kind: 'battle', arc: 1, arcEnd: true, title: 'Mission 5: The Long Well', blurb: 'The Long Well\'s finale. The Ash Wind and the Rust Gate both march for the springs, and fight each other too.' },
     { id: 'campaign_6', kind: 'gather', arc: 2, title: 'Mission 6: High Water', blurb: 'The rains came. Fetch scrap from the Drowned Market across the Old Channel, whose fords flood with the tide.' },
     { id: 'campaign_7', kind: 'rescue', arc: 2, title: 'Mission 7: The Drowned Fields', blurb: 'Twenty field folk are stranded on knolls in the flood. Fetch them home before the water and the Iron Ferry take them.' },
     { id: 'campaign_8', kind: 'raid', arc: 2, title: 'Mission 8: The Pump House', blurb: "A night raid with nine. Burn the Iron Ferry's three rafts at their island camp and get home before first light. Do not wake the watchers." },
@@ -187,6 +187,11 @@
   var mapSpec = mission ? 'maps/' + mission.id + '.txt' : specFor(choice, seed);
   var urlMap = (/[?&]map=([^&#]*)/.exec(location.search) || [])[1];
   var urlNotice = '';  // a ?map= link that was not understood
+  var aiNotice = '';   // a bad &ai= or &aistyle= (Peggy, 12-11)
+  function safeText(v) {  // a link's value, shown in a toast
+    try { v = decodeURIComponent(v); } catch (e) { /* bad escape: as is */ }
+    return String(v).slice(0, 20);
+  }
   if (urlMap !== undefined) {
     // A cut-short link ("?map=%" or "%E0%A4%A") throws URIError; keep
     // the raw text so it ends in the "not understood" notice below.
@@ -218,6 +223,11 @@
     // the skills the sharer played against (Bill CHECK 2-12). For this
     // match only: the player's own saved choice is not changed.
     var ua = /[?&]ai=([1-3](?:,[1-3]){0,2})(?:[&#]|$)/.exec(location.search);
+    var uaRaw = /[?&]ai=([^&#]*)/.exec(location.search);
+    if (uaRaw && !ua && !mission) {
+      aiNotice += 'Unknown AI skill \'' + safeText(uaRaw[1]) + '\' - using ' +
+        AI_NAMES[aiLevel] + '. ';
+    }
     if (ua && !mission) {
       ua[1].split(',').forEach(function (v, i) { aiList[i] = +v; });
       aiLevel = aiList[0];
@@ -226,6 +236,11 @@
     // for this match (easy and hard only; normal has none).
     var us = /[?&]aistyle=([a-z,]+)(?:[&#]|$)/.exec(location.search);
     if (us && !mission && aiStyleOk(us[1])) aiStyles = us[1];
+    var usRaw = /[?&]aistyle=([^&#]*)/.exec(location.search);
+    if (usRaw && !mission && !(us && aiStyleOk(us[1]))) {
+      aiNotice += 'Unknown AI plan \'' + safeText(usRaw[1]) +
+        '\' - using the seed\'s pick. ';
+    }
   }
   // The &ai= part of a share link for a map spec.
   function aiParam(spec, ais, st) {
@@ -517,9 +532,9 @@
         var pc = /^pcivil (\d+)$/.exec(l);
         if (pc) api.civilSides.push(+pc[1]);
       });
-      if (urlNotice) {
-        var note = urlNotice + mapLabel(mapSpec) + ' instead.';
-        urlNotice = '';
+      if (urlNotice || aiNotice) {
+        var note = ((urlNotice ? urlNotice + mapLabel(mapSpec) + ' instead. ' : '') + aiNotice).trim();
+        urlNotice = aiNotice = '';
         api.urlNotice = note;
         setTimeout(function () {
           if (window.RtsViewer && RtsViewer.toast) RtsViewer.toast(note, 'info', 12000);
@@ -697,6 +712,9 @@
     if (!window.RtsViewer || !RtsViewer.camera || !RtsViewer.state) return;
     var st = RtsViewer.state(), c0 = st.cam, t0 = 0;
     if (!c0) return;
+    // The opening flag: Boomhauer's frameFlag shows the flag and our
+    // units, clear of the boxes (false in tilt view: glide as before).
+    if (simTick <= 40 && RtsViewer.frameFlag && RtsViewer.frameFlag(x, y)) return;
     var tx = x + 0.5, ty = y + 0.5, z1 = c0.zoom;
     var home = simTick <= 40 ? homeTile(st.rep) : null;
     var cv = document.getElementById('map'), r = cv && cv.getBoundingClientRect();
@@ -1023,13 +1041,37 @@
     worker.postMessage(msg);
   }
 
-  // Saves the match so far as a commands-only replay (RTSC, a few KB):
-  // the Replays page expands it, by re-running it, to watch.
-  function download() {
+  // Saves the match so far (Peggy's review, 12-11: both kinds). Full
+  // (RTSR, every frame, a few MB) opens in any later version of the
+  // game; small (RTSC, the commands, a few KB) only in a version whose
+  // sim re-runs it the same way, since the Replays page expands it by
+  // re-running it. The button opens a two-choice menu.
+  function downloadFull() { replay(save('.rtsr')); }
+  function downloadSmall() {
     ask({ type: 'compact' }, function (text) {
-      if (!text) { replay(save('.rtsr')); return; }  // no compact (stand-in engine)
+      if (!text) { downloadFull(); return; }  // no compact (stand-in engine)
       save('.rtsc')(text);
     });
+  }
+  function download(ev) {
+    var old = document.getElementById('download-menu');
+    if (old) { old.remove(); return; }
+    var btn = ev && ev.currentTarget, r = btn ? btn.getBoundingClientRect() : { left: 8, bottom: 40 };
+    var m = el('div', 'position:fixed;z-index:60;left:' + Math.round(r.left) + 'px;top:' +
+      Math.round(r.bottom + 4) + 'px;background:#1d1a17;color:#eee;border:1px solid #6b5a44;' +
+      'border-radius:6px;padding:8px;font:13px var(--font,sans-serif);max-width:300px');
+    m.id = 'download-menu';
+    var pick = function (id, label, hint, fn) {
+      var b = el('button', 'display:block;width:100%;text-align:left;margin:2px 0', '');
+      b.id = id;
+      b.appendChild(el('b', '', label));
+      b.appendChild(el('div', 'font-size:11px;opacity:.8', hint));
+      b.onclick = function () { m.remove(); fn(); };
+      m.appendChild(b);
+    };
+    pick('download-full', 'Full replay (.rtsr)', 'A few MB. Opens in any later version of the game.', downloadFull);
+    pick('download-small', 'Small replay (.rtsc)', 'A few KB. Opens only in this version of the game.', downloadSmall);
+    document.body.appendChild(m);
   }
   function save(ext) {
     return function (text) {
@@ -1062,7 +1104,7 @@
     var b = document.createElement('button');
     b.id = 'download-replay';
     b.textContent = 'Download replay';
-    b.title = 'Save this match so far as a replay file (open it on the Replays page)';
+    b.title = 'Save this match so far as a replay file, full or small (open it on the Replays page)';
     b.onclick = download;
     top.appendChild(b);
     var a = document.createElement('a');
