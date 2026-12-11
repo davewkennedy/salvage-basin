@@ -107,7 +107,9 @@ What it costs:
   - live replays.
 - The two sample replays (viewer/replays/seed-1 and seed-4) are frame
   recordings. They still play, but they show the old engine's game.
-  Regenerate them with tools/make_replay.sh 1 and 4 when merging.
+  After merging, run tools/regen_samples.sh (tried on a scratch copy:
+  seed 1 still goes 60 min with no winner, and seed 4 now ends at
+  36:00 with player 1 winning). Then commit the new files.
 - Unchanged: random maps (every seed and today's map make the same
   map), mission scripts, data and the save format.
 - Tests: the old campaign_2_winnable seed (7) now loses. Over 12
