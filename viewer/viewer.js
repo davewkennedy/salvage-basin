@@ -34,9 +34,10 @@
   var nodeMax = new Map();   // node id -> largest amount seen (for frac)
   var hoverId = 0;           // entity under the mouse
   var pings = [];            // minimap pings: { x, y, t, col }
-  var opts = { day: true, tilt: false };
+  var opts = { day: true, tilt: false, life: true };
   try {
     opts.day = localStorage.getItem('rts.day') !== '0';
+    opts.life = localStorage.getItem('rts.life') !== '0';
     opts.tilt = localStorage.getItem('rts.tilt') === '1';
   } catch (e) { /* no storage */ }
 
@@ -846,6 +847,7 @@
       else drawUnit(d, k, byId);
     });
     fx.drawAir(ctx, proj, view.dpr);
+    if (opts.life) fx.drawAmbient(ctx, proj, view.dpr);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     drawDayTint(things);
     things.forEach(function (d) { drawBar(d, rep.kinds[d.e.kind]); });
@@ -1992,6 +1994,15 @@
     animT += dt;
     drawDt = dt;
     fx.update(dt);
+    if (rep && terrain) {
+      fx.ambient((live || playing) ? dt * (live ? 1 : Math.min(speed, 4)) : 0, {
+        on: opts.life, w: rep.w, h: rep.h, wind: 0.5,
+        open: function (x, y) {
+          var tx = Math.floor(x), ty = Math.floor(y);
+          return tx >= 0 && ty >= 0 && tx < rep.w && ty < rep.h && rep.terrain[ty * rep.w + tx] === 0;
+        }
+      });
+    }
     var t0 = performance.now();
     draw();
     perf.push(performance.now() - t0);
@@ -2102,7 +2113,13 @@
     try { localStorage.setItem('rts.day', opts.day ? '1' : '0'); } catch (e) { /* */ }
     viewMenuState();
   }
+  function toggleLife() {
+    opts.life = !opts.life;
+    try { localStorage.setItem('rts.life', opts.life ? '1' : '0'); } catch (e) { /* */ }
+    viewMenuState();
+  }
   function viewMenuState() {
+    if ($('life-btn')) $('life-btn').setAttribute('aria-checked', opts.life ? 'true' : 'false');
     if ($('day-btn')) $('day-btn').setAttribute('aria-checked', opts.day ? 'true' : 'false');
     if ($('tilt-btn')) $('tilt-btn').setAttribute('aria-checked', opts.tilt ? 'true' : 'false');
     if ($('view-btn')) $('view-btn').classList.toggle('on', opts.tilt);
@@ -2125,6 +2142,7 @@
     };
     item('day-btn', 'Day and night', 'N', toggleDay);
     item('tilt-btn', 'Tilt view (2.5D)', 'V', function () { setTilt(!opts.tilt); });
+    item('life-btn', 'Wildlife and dust devils', 'L', toggleLife);
     var turn = el('div', { 'class': 'turn' }, '<span>Turn the board</span>');
     [['turn-l', '&#x27F2;', -1, '['], ['turn-r', '&#x27F3;', 1, ']']].forEach(function (t) {
       var b = el('button', { id: t[0], title: 'Turn ' + (t[2] < 0 ? 'left' : 'right') + ' (' + t[3] + ')' }, t[1]);
@@ -2143,6 +2161,7 @@
     if (titleOpen) return;
     if (ev.key === 'm' || ev.key === 'M') toggleSound();
     if (ev.key === 'n' || ev.key === 'N') toggleDay();
+    if (ev.key === 'l' || ev.key === 'L') toggleLife();
     if (ev.key === 'v' || ev.key === 'V') { setTilt(!opts.tilt); viewMenuState(); }
     if (ev.key === '[') turnBy(-1);
     if (ev.key === ']') turnBy(1);
@@ -2327,11 +2346,14 @@
       if (o.angle !== undefined) { cam.angle = cam.angleTo = o.angle; }
       if (o.zoom !== undefined) cam.zoom = o.zoom;
       if (o.day !== undefined) opts.day = !!o.day;
+      if (o.life !== undefined) opts.life = !!o.life;
       lookAt(o.x !== undefined ? o.x : cam.cx, o.y !== undefined ? o.y : cam.cy);
       return { zoom: cam.zoom, cx: cam.cx, cy: cam.cy, angle: cam.angle, mode: proj.mode };
     },
     perf: function () { return perf.ms.slice(); },
-    fxCounts: function () { return { parts: fx.parts.length, shots: fx.shots.length, decals: fx.decals.length, anim: fx.anim.size }; },
+    fxCounts: function () { return { parts: fx.parts.length, shots: fx.shots.length, decals: fx.decals.length, anim: fx.anim.size,
+      devils: fx.devils.map(function (d) { return [+d.x.toFixed(1), +d.y.toFixed(1)]; }),
+      carrion: fx.carrion.map(function (c) { return [+c.x.toFixed(1), +c.y.toFixed(1), c.heat, c.birds.length]; }) }; },
     // The toast text for one @V note line (test hook).
     noteText: function (line) {
       var f = line.trim().split(/\s+/).map(Number);
