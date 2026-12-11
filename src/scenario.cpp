@@ -115,6 +115,22 @@ bool parseScenarioLine(const std::vector<std::string>& w, const std::string& raw
         sc.night = true;
         return true;
     }
+    if (k == "dawn") {
+        sc.present = true;
+        int32_t v;
+        if (w.size() != 2 || !toInt(w[1], v) || v < 1 || v > 36000)
+            return bad("expected 'dawn <seconds 1..36000>'");
+        sc.dawnTicks = secs(v);
+        return true;
+    }
+    if (k == "convoy") {
+        sc.present = true;
+        int32_t v;
+        if (w.size() != 3 || !toInt(w[1], v) || v < 1) return bad("expected 'convoy <player> <what>'");
+        sc.convoyPlayer = v;
+        sc.convoyWhat = w[2];
+        return true;
+    }
     if (k == "victory") {
         sc.present = true;
         if (w.size() != 2 || (w[1] != "standard" && w[1] != "none"))
@@ -159,14 +175,15 @@ bool parseScenarioLine(const std::vector<std::string>& w, const std::string& raw
                 return bad("expected 'when " + t + " <player> <what> <cmp> <n>'");
             c.player = v;
             c.what = w[3];
-        } else if (t == "area") {
+        } else if (t == "area" || t == "seen") {
             c.type = CondType::Area;
+            c.seen = t == "seen";
             int32_t a[5];
             c.n = 1;
             if ((w.size() != 8 && w.size() != 10) || !toInt(w[2], a[0]) || !toInt(w[4], a[1]) ||
                 !toInt(w[5], a[2]) || !toInt(w[6], a[3]) || !toInt(w[7], a[4]) ||
                 (w.size() == 10 && (!toCmp(w[8], c.cmp) || !toInt(w[9], c.n))))
-                return bad("expected 'when area <player> <what> <x0> <y0> <x1> <y1> [<cmp> <n>]'");
+                return bad("expected 'when " + t + " <player> <what> <x0> <y0> <x1> <y1> [<cmp> <n>]'");
             c.player = a[0];
             c.what = w[3];
             c.x0 = std::min(a[1], a[3]);
@@ -275,6 +292,22 @@ bool parseScenarioLine(const std::vector<std::string>& w, const std::string& raw
             if (!toInt(w[2], v[0])) return bad("expected 'do stop <player> [<what>]'");
             a.player = v[0];
             a.kind = w.size() == 4 ? w[3] : "army";
+        } else if (t == "halt") {
+            a.type = ActType::Halt;
+            if (w.size() < 6 || !toInt(w[2], v[0]) || !toInt(w[4], v[1]) || v[1] < 1 || v[1] > 3600)
+                return bad("expected 'do halt <player> <what> <seconds 1..3600> <reason>'");
+            a.player = v[0];
+            a.kind = w[3];
+            a.n = secs(v[1]);
+            a.text = restAfter(raw, 5);
+        } else if (t == "go") {
+            a.type = ActType::Go;
+            if ((w.size() != 5 && w.size() != 6) || !ints(2, 3))
+                return bad("expected 'do go <player> <x> <y> [<what>]'");
+            a.player = v[0];
+            a.x0 = v[1];
+            a.y0 = v[2];
+            a.kind = w.size() == 6 ? w[5] : "army";
         } else if (t == "storm") {
             a.type = ActType::Storm;
             if (w.size() != 4 || !ints(2, 2) || v[0] < 0 || v[0] > 600 || v[1] < 1 || v[1] > 600)
@@ -334,7 +367,8 @@ bool World::resolveScenario(std::string& err) {
         for (auto& a : t.acts) {
             bool needsPlayer = a.type == ActType::Spawn || a.type == ActType::Reveal ||
                                a.type == ActType::Give || a.type == ActType::Send ||
-                               a.type == ActType::Stop ||
+                               a.type == ActType::Stop || a.type == ActType::Halt ||
+                               a.type == ActType::Go ||
                                a.type == ActType::Win || a.type == ActType::Lose;
             if (needsPlayer && (a.player < 1 || a.player > np))
                 return fail(t, "no player " + std::to_string(a.player));
@@ -344,7 +378,9 @@ bool World::resolveScenario(std::string& err) {
                 if (D.kinds[size_t(a.kindIndex)].isNode())
                     return fail(t, "cannot spawn a resource node");
             }
-            if ((a.type == ActType::Send || a.type == ActType::Stop) && !what(a.kind, a.kindIndex))
+            if ((a.type == ActType::Send || a.type == ActType::Stop || a.type == ActType::Halt ||
+                 a.type == ActType::Go) &&
+                !what(a.kind, a.kindIndex))
                 return fail(t, "unknown kind '" + a.kind + "'");
         }
     }
@@ -388,7 +424,9 @@ bool World::condHolds(const TrigCond& c) const {
             for (auto& e : ents_) {
                 if (!e.alive || e.owner != c.player || !whatMatches(c.whatKind, e)) continue;
                 int x = tileOf(e.pos.x), y = tileOf(e.pos.y);
-                if (x >= c.x0 && x <= c.x1 && y >= c.y0 && y <= c.y1) ++n;
+                if (x < c.x0 || x > c.x1 || y < c.y0 || y > c.y1) continue;
+                if (c.seen && !visible(1, x, y)) continue;
+                ++n;
             }
             return cmpHolds(n, c.cmp, c.n);
         }
@@ -539,6 +577,55 @@ void World::doAction(const TrigAct& a) {
         case ActType::Storm:
             startStorm(uint32_t(a.x0), uint32_t(a.n));
             break;
+        case ActType::Halt: {
+            // Once per halt: the units stop, and the player is told why
+            // and when they press on. Repeats while halted do nothing, so
+            // orders the player gives the units meanwhile stand.
+            if (convoyHalted_) break;
+            convoyHalted_ = true;
+            convoySince_ = tick_;
+            convoyPress_ = tick_ + uint32_t(a.n);
+            convoyReason_ = a.text;
+            for (auto& e : ents_)
+                if (e.alive && e.owner == a.player && data_->kinds[e.kind].isUnit() &&
+                    whatMatches(a.kindIndex, e) && e.order.type != OrderType::Idle) {
+                    e.queue.clear();
+                    stopMoving(e);
+                    e.order = Order{};
+                    e.moveGroup = 0;
+                }
+            StoryLine c;
+            c.type = StoryType::Convoy;
+            c.text = convoyStateText();
+            story_.push_back(c);
+            StoryLine m;
+            m.type = StoryType::Message;
+            m.text = std::string(a.kind == "worker" ? "The {worker}s halt: " : "They halt: ") +
+                     a.text + ". They press on in " + std::to_string(a.n / TICKS_PER_SEC) +
+                     " s, or sooner if the way is clear.";
+            story_.push_back(m);
+            break;
+        }
+        case ActType::Go: {
+            if (convoyHalted_) {
+                convoyHalted_ = false;
+                convoySince_ = convoyPress_ = 0;
+                convoyReason_.clear();
+                StoryLine c;
+                c.type = StoryType::Convoy;
+                c.text = convoyStateText();
+                story_.push_back(c);
+            }
+            Order o;
+            o.type = OrderType::Move;
+            o.x = std::clamp(a.x0, 0, grid_.w - 1);
+            o.y = std::clamp(a.y0, 0, grid_.h - 1);
+            for (auto& e : ents_)
+                if (e.alive && e.owner == a.player && data_->kinds[e.kind].isUnit() &&
+                    whatMatches(a.kindIndex, e) && e.order.type == OrderType::Idle)
+                    assignOrder(e, o, false);
+            break;
+        }
         case ActType::Win:
             if (winner_ < 0) winner_ = a.player;
             break;
@@ -598,6 +685,34 @@ void World::runTriggers() {
         s.text = scen_.title;
         story_.push_back(s);
     }
+    if (tick_ == 0 && scen_.night) {
+        StoryLine s;
+        s.type = StoryType::Night;
+        s.text = "dawn=" + std::to_string(scen_.dawnTicks);
+        story_.push_back(s);
+    }
+    if (scen_.convoyPlayer > 0) {
+        // The convoy: its members at the start; said again when one dies.
+        if (tick_ == 0) {
+            int k = WHAT_ANY;
+            if (scen_.convoyWhat == "worker") k = WHAT_WORKER;
+            else if (scen_.convoyWhat == "army") k = WHAT_ARMY;
+            else if (scen_.convoyWhat != "any") k = data_->find(scen_.convoyWhat);
+            for (auto& e : ents_)
+                if (e.alive && e.owner == scen_.convoyPlayer && data_->kinds[e.kind].isUnit() &&
+                    whatMatches(k, e))
+                    convoyIds_.push_back(e.id);
+        }
+        size_t alive = 0;
+        for (EntityId id : convoyIds_) alive += find(id) != nullptr;
+        if (tick_ == 0 || alive != convoyAlive_) {
+            convoyAlive_ = alive;
+            StoryLine s;
+            s.type = StoryType::Convoy;
+            s.text = convoyIdsText();
+            story_.push_back(s);
+        }
+    }
     for (size_t i = 0; i < scen_.triggers.size(); ++i) {
         const TriggerDef& t = scen_.triggers[i];
         uint32_t at = firedAt_[i];
@@ -639,6 +754,28 @@ void World::hashScenario(Hasher& h) const {
     }
     for (auto& per : lost_)
         for (int32_t v : per) h.i32(v);
+    if (scen_.convoyPlayer > 0) {  // only maps with a convoy (mission 4)
+        h.u32(convoyHalted_ ? 1u : 0u);
+        h.u32(convoySince_);
+        h.u32(convoyPress_);
+    }
+}
+
+std::string World::convoyIdsText() const {
+    std::string s = "ids ";
+    bool first = true;
+    for (EntityId id : convoyIds_)
+        if (find(id)) {
+            s += (first ? "" : ",") + std::to_string(id);
+            first = false;
+        }
+    return s;
+}
+
+std::string World::convoyStateText() const {
+    if (!convoyHalted_) return "moving";
+    return "halted since=" + std::to_string(convoySince_) + " press=" + std::to_string(convoyPress_) +
+           " " + convoyReason_;
 }
 
 }  // namespace rts

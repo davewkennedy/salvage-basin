@@ -68,6 +68,22 @@ OTHER RECORDS
                                            buildings, target = node
                                            or 0), 7 Concede (round
                                            3; no other fields)
+  T <tick> night dawn=<tick>               a "night" map (mission 4):
+                                           when the night ends (0 =
+                                           none given); at tick 0
+  T <tick> convoy ids <id,id,...>          a scripted convoy's living
+                                           members (map line
+                                           "convoy"); at tick 0 and
+                                           when one dies
+  T <tick> convoy halted since=<tick> press=<tick> <reason>
+  T <tick> convoy moving                   the convoy halts ("do halt":
+                                           press = when it walks on
+                                           anyway) or walks on ("do
+                                           go"). T records are added
+                                           2026-12-11 (Bill playtest
+                                           3); maps without night or a
+                                           convoy write none, and
+                                           readers skip unknown tags.
   end tick=<t> winner=<p> hash=<16 hex>    last line; winner -1 = none,
                                            0 = draw
 

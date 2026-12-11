@@ -193,6 +193,15 @@ void ReplayWriter::frame(const World& w) {
 }
 
 void ReplayWriter::afterStep(const World& w) {
+    // Night and convoy story lines (mission 4) as "T <tick> <line>", for
+    // the view's light and the convoy's marks. Other story lines stay
+    // out, so replays of other maps are as before.
+    if (out_)
+        for (auto& l : w.story()) {
+            if (l.type != StoryType::Night && l.type != StoryType::Convoy) continue;
+            std::fprintf(out_, "T %u %s %s\n", w.tick() - 1,
+                         l.type == StoryType::Night ? "night" : "convoy", l.text.c_str());
+        }
     if (w.tick() % uint32_t(every_) == 0) frame(w);
 }
 
