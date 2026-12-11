@@ -204,6 +204,10 @@ bool verifyLiveReplay(const std::string& text, const std::string& label, LiveSet
             auto m = line.find(" map=");
             if (m != std::string::npos) {
                 std::string name = line.substr(m + 5, line.find(' ', m + 5) - m - 5);
+                // A file name under maps/, whatever path the line gives
+                // ("maps/campaign_1.txt" from an edited file was read as
+                // maps/maps/...; "../x" must not leave maps/).
+                name = name.substr(name.find_last_of("/\\") + 1);
                 s.mapPath = "maps/" + name;
             }
         } else if (line.rfind("C ", 0) == 0) {
@@ -238,6 +242,17 @@ bool verifyLiveReplay(const std::string& text, const std::string& label, LiveSet
             if (h != std::string::npos) wantHash = line.substr(h + 5, 16);
         }
     }
+    // Without an end line (match killed), check up to the last frame.
+    uint32_t last = endTick;
+    if (wantHash.empty() && !frameHash.empty()) last = frameHash.rbegin()->first;
+    if (last > MAX_REPLAY_TICKS) {
+        // An edited file can claim tick 2000000000 and pin the re-run
+        // for days (Bill S2); no real match is that long.
+        result = "error: the replay claims a match of over " +
+                 std::to_string(MAX_REPLAY_TICKS / TICKS_PER_SEC / 3600) + " hours (tick " +
+                 std::to_string(last) + ")";
+        return false;
+    }
     World w;
     std::string err;
     if (!makeLiveWorld(s, w, err)) {
@@ -253,9 +268,6 @@ bool verifyLiveReplay(const std::string& text, const std::string& label, LiveSet
         writer.begin(expand, w, s.mapPath.substr(s.mapPath.find_last_of('/') + 1), s.seed, every,
                      &names, mode);
     }
-    // Without an end line (match killed), check up to the last frame.
-    uint32_t last = endTick;
-    if (wantHash.empty() && !frameHash.empty()) last = frameHash.rbegin()->first;
     size_t next = 0, checked = 0;
     long firstBad = -1;
     auto check = [&] {

@@ -6,7 +6,10 @@
 // Map file lines (after the rows; '#' and '//' rules as for maps):
 //   title <text>                     mission title (shown at the start)
 //   victory standard|none            none: only triggers win or lose
-//   trigger <id> [every <seconds>]   starts a trigger; then its lines:
+//   leash <p> <x0> <y0> <x1> <y1>    computer player p's army stays in it
+//   trigger <id> [every <s>] [hold <s>]  starts a trigger (hold: its
+//                                    conditions must hold that long
+//                                    without a break); then its lines:
 //   when time >= <seconds>
 //   when units <player> <what> <cmp> <n>      alive units
 //   when buildings <player> <what> <cmp> <n>  finished buildings
@@ -15,6 +18,8 @@
 //                                    tiles; default ">= 1"
 //   when stock <player> <res> <cmp> <n>       res: name or 0..3
 //   when fired <trigger id> [<seconds>]       fired (that long ago)
+//   when fired !<trigger id> [<seconds>]      not fired in the last
+//                                    <seconds> (or never)
 //   when lost <player> <what> <cmp> <n>       units/buildings it lost
 //   when flag [!]<name>              a match flag is set (! = is not);
 //                                    flags come with the match setup,
@@ -60,6 +65,7 @@ struct TrigCond {
     int res = 0;
     std::string ref;      // trigger id (fired)
     int refIndex = -1;
+    bool neg = false;     // fired !<id>
 };
 
 struct TrigAct {
@@ -77,6 +83,7 @@ struct TrigAct {
 struct TriggerDef {
     std::string id;
     int32_t everyTicks = 0;  // 0 = fires once
+    int32_t holdTicks = 0;   // conditions must hold this long first
     std::vector<TrigCond> when;
     std::vector<TrigAct> acts;
     int line = 0;
@@ -87,6 +94,14 @@ struct ScenarioDef {
     std::string title;
     bool standardVictory = true;
     std::vector<TriggerDef> triggers;
+    // "leash <player> <x0> <y0> <x1> <y1>": that computer player's army
+    // fights only inside the tile rectangle (it guards it, and never
+    // marches on the far base). Mission 1: the Rust Gate holds the
+    // Hollow instead of chasing a beaten army home.
+    struct Leash {
+        int player = 0, x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+    };
+    std::vector<Leash> leashes;
     // Match flags, set by the caller before World::create (not from the
     // map file): what earlier missions left behind. Recorded in replays.
     std::vector<std::string> flags;

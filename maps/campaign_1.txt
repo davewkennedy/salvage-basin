@@ -128,6 +128,9 @@ title Mission 1: The Dry Season
 weather storms
 springs refill
 victory standard
+// The Rust Gate fights for the Hollow and its own camp, and never
+// marches on ours (Hank: the first mission forgives a lost army).
+leash 2 22 0 63 31
 
 trigger intro
 do message The Long Well has run dry. What is left in our {hq} will not last the season.
@@ -154,6 +157,7 @@ trigger raid every 120
 when fired reached 50
 when units 2 army <= 9
 when buildings 2 hq >= 1
+when fired !broken 180
 do message Raiders from the Rust Gate!
 do spawn melee_a 2 61 2 2
 do spawn ranged_a 2 61 4 1
@@ -174,7 +178,29 @@ do unmark gate
 do message The Rust Gate has fallen. The Hollow is ours, and the basin will drink this year.
 do win 1
 
+// The first time our soldiers reach the Rust Gate's camp while its own
+// soldiers stand there: fight them first.
+trigger guarded
+when area 1 army 46 0 63 18 >= 1
+when area 2 army 46 0 63 18 >= 3
+do message Tip: their soldiers guard the {hq}. Fight the army first, then the buildings.
+
+// A lost army: no raids for three minutes, and where to start again.
+trigger broken every 300
+when fired reached
+when lost 1 army >= 5
+when units 1 army <= 2
+do message Our soldiers are scattered. The Rust Gate stays home for a few minutes: keep our people by the {hq} (the springs there run dry, but {res_b} is close), train archers, and take the Hollow back with eight or more.
+
+// Nobody left and too little {res_a} for a {worker}: a clean loss, not
+// a match that never ends.
+trigger stranded hold 30
+when units 1 any == 0
+when stock 1 res_a < 50
+do message No one is left, and the {hq} holds too little {res_a} for even one {worker}. Next time, keep {worker}s at the springs by home when the soldiers fall.
+do lose 1
+
 trigger fallen
 when buildings 1 hq == 0
-do message Our {hq} has fallen. The dry season will be long.
+do message Our {hq} has fallen. Their soldiers guard the {hq}: fight the army first, then the buildings.
 do lose 1

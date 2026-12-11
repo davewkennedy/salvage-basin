@@ -106,7 +106,9 @@ WHAT'S NEW
      lookout in the north-east corner.
    Bill's other text nits (T2's stale "(you have 50)" and the "both
    Salvagers" tip) are already gone in the current text.
-14. Mission 1's tip was wrong. It said a Salvage Yard takes water, but
+14. Mission 1 leash, guard tip and teaching lose line (see JUDGEMENT
+   CALLS); campaign_1_forgives_a_lost_army tests it.
+15. Mission 1's tip was wrong. It said a Salvage Yard takes water, but
    a yard takes only scrap, salt and crops. Water goes home to the HQ,
    and the tip now says so.
 
@@ -147,17 +149,32 @@ the same split).
 
 JUDGEMENT CALLS (David: change any of these)
 ------------------------------------------------------------------------------
-- Mission 1 for a newcomer: a sensible plan wins it in about 16
-  minutes. The plan sends 5 people to the water, the rest to scrap, and
-  makes soldiers who guard the Hollow. It attacks at 18, fighting the
-  nearest enemy first, and falls back below 8. But the obvious mistake
-  is punished hard. Marching the army straight at the Rust Gate's HQ
-  past their soldiers lost on all 5 seeds: the army dies, and our HQ
-  (it cannot shoot back) falls about two minutes later. Capping the
-  raids lower helped only a little (2 of 5 won at a cap of 6, 0 at
-  4). I left the mission as it is, but two cheap softenings are
-  possible: let the HQ shoot, or have the Rust Gate stop at the Hollow
-  on easy. Your call. Bill lost it too.
+- Mission 1 forgives a lost army (Hank's call, after Bill lost it). A
+  sensible plan wins it in about 16 minutes: guard the Hollow, attack at
+  18, fight the nearest enemy first. The obvious mistake is marching the
+  army straight at the Rust Gate's HQ past their soldiers. Before, that
+  lost all 5 seeds: our HQ (it cannot shoot) fell about 2 minutes after
+  the army. Now a new scenario line, "leash 2 22 0 63 31", holds their
+  army to the Hollow and their own side. In tests their closest
+  approach is 15-20 tiles, and our HQ still stands 10 minutes later. A
+  tip ("their soldiers guard the HQ: fight the army first") comes up
+  the first time our soldiers reach their guarded camp, and the lose
+  line says the same. The HQ was not made to shoot, as that would
+  change balance and hashes everywhere.
+  The leash alone left a stuck state: the HQ stood, but nobody was left
+  and there was no water, and the match never ended. Hank's fix, in two
+  parts:
+  - A comeback: when the player has lost 5+ soldiers and has 2 or fewer
+    left, raids stop for 3 minutes ("when fired !broken 180"). A
+    message says to keep people by the HQ, train archers and retake the
+    Hollow with eight. Judgement call: Hank asked for "rebuild at the
+    home springs", but those two springs are dry by then (the mission
+    is about the Long Well running dry), so the message points at the
+    scrap by home and at archers (25 water each).
+  - A backstop: "stranded" (new "hold 30": no units and under 50 water
+    for 30 s) is a loss whose line says why.
+  The rash scripted player now wins on 4 of 5 seeds (21-26 min) and
+  loses cleanly to "stranded" on 1. It never gets stuck.
 - Today's map follows local days, not one global instant. So near
   midnight, two players in different time zones can have different
   maps for "?map=daily". A link with the dated spec
@@ -214,3 +231,19 @@ KNOWN GAPS / NEXT
 - Only hard uses storms (it attacks under their cover). No level has
   a real mop-up phase.
 - Campaign missions 4+ (the SRS asks for ten in the end).
+  Hank asked for missions 4 and 5 on 12-11. Dale stopped before them
+  because his session context was full, so a fresh session should
+  pick them up. The plan, and what is ready for it:
+  - M4, a night escort of a water caravan through storm country.
+    Spawn the caravan as player-1 units, and use "when area" for its
+    arrival. Scenario storms ("do storm") hide the raiders; "leash"
+    keeps the ambushers by the road; "hold" can mean "caravan stopped
+    under attack for N s".
+  - M5, the finale against two clans in FFA seats (random:*:ffa3
+    shows how the seats work). The story should close the arc of the
+    intro cards; Boomhauer writes the card text, through Hank.
+  - Each mission needs a scripted-win test (see playMission1 in
+    tests/test_tutorial.cpp) and a rash-plan test that never gets
+    stuck (see campaign_1_forgives_a_lost_army: end in a win or in a
+    clean "stranded" loss). Carry-over M3 -> M4 -> M5 uses won_*
+    flags (see campaign_2's veterans). Merge into dale-fair after.

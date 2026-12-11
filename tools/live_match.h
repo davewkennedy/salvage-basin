@@ -59,6 +59,9 @@ bool makeLiveWorld(const LiveSetup& s, World& w, std::string& err);
 // With `expand` set, also writes the full replay (RTSR, frames every
 // <every> ticks as in the meta line) of the rerun there: that turns a
 // commands-only file back into one the viewer can play.
+// A replay whose last tick is past this (4 hours) is refused before the
+// re-run: an edited file could otherwise keep it busy for days.
+constexpr uint32_t MAX_REPLAY_TICKS = 4 * 3600 * TICKS_PER_SEC;
 bool verifyLiveReplay(const std::string& text, const std::string& label, LiveSetup s,
                       std::string& result, std::string& warnings, std::FILE* expand = nullptr);
 

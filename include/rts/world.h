@@ -218,6 +218,13 @@ public:
     // Scenario (rts/scenario.h). Output only: what the player is told.
     bool hasScenario() const { return scen_.present; }
     const std::string& title() const { return scen_.title; }
+    // The rectangle a computer player's army is held to (scenario
+    // "leash"), or nullptr.
+    const ScenarioDef::Leash* leash(int p) const {
+        for (auto& l : scen_.leashes)
+            if (l.player == p) return &l;
+        return nullptr;
+    }
     // Lines from the last step() (messages, objective and marker changes).
     const std::vector<StoryLine>& story() const { return story_; }
     // Current objectives and markers (for a viewer that joins late).
@@ -295,6 +302,7 @@ private:
     // replays are unchanged.
     ScenarioDef scen_;
     std::vector<uint32_t> firedAt_;  // per trigger; NEVER = not yet
+    std::vector<uint32_t> holdSince_;  // per trigger: conditions held since
     std::vector<StoryLine> objectives_, marks_, story_;
     struct Reveal {
         int player, x0, y0, x1, y1;

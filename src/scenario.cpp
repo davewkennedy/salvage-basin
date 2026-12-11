@@ -91,6 +91,24 @@ bool parseScenarioLine(const std::vector<std::string>& w, const std::string& raw
         if (sc.title.empty()) return bad("title needs a text");
         return true;
     }
+    if (k == "leash") {
+        sc.present = true;
+        ScenarioDef::Leash l;
+        if (w.size() != 6) return bad("expected 'leash <player> <x0> <y0> <x1> <y1>'");
+        try {
+            l.player = std::stoi(w[1]);
+            l.x0 = std::stoi(w[2]);
+            l.y0 = std::stoi(w[3]);
+            l.x1 = std::stoi(w[4]);
+            l.y1 = std::stoi(w[5]);
+        } catch (...) {
+            return bad("expected 'leash <player> <x0> <y0> <x1> <y1>'");
+        }
+        if (l.player < 1 || l.x1 < l.x0 || l.y1 < l.y0 || l.x0 < 0 || l.y0 < 0)
+            return bad("leash: a player 1+ and a rectangle x0 <= x1, y0 <= y1");
+        sc.leashes.push_back(l);
+        return true;
+    }
     if (k == "victory") {
         sc.present = true;
         if (w.size() != 2 || (w[1] != "standard" && w[1] != "none"))
@@ -102,15 +120,17 @@ bool parseScenarioLine(const std::vector<std::string>& w, const std::string& raw
         sc.present = true;
         TriggerDef t;
         t.line = line;
-        if (w.size() != 2 && !(w.size() == 4 && w[2] == "every"))
-            return bad("expected 'trigger <id> [every <seconds>]'");
+        const char* use = "expected 'trigger <id> [every <seconds>] [hold <seconds>]'";
+        if (w.size() != 2 && w.size() != 4 && w.size() != 6) return bad(use);
         t.id = w[1];
         for (auto& o : sc.triggers)
             if (o.id == t.id) return bad("duplicate trigger id '" + t.id + "'");
-        if (w.size() == 4) {
+        for (size_t i = 2; i + 1 < w.size(); i += 2) {
             int32_t s;
-            if (!toInt(w[3], s) || s < 1 || s > 36000) return bad("every: 1..36000 seconds");
-            t.everyTicks = secs(s);
+            if (w[i] != "every" && w[i] != "hold") return bad(use);
+            if ((w[i] == "every" ? t.everyTicks : t.holdTicks) != 0) return bad(use);
+            if (!toInt(w[i + 1], s) || s < 1 || s > 36000) return bad(w[i] + ": 1..36000 seconds");
+            (w[i] == "every" ? t.everyTicks : t.holdTicks) = secs(s);
         }
         sc.triggers.push_back(t);
         return true;
@@ -155,8 +175,11 @@ bool parseScenarioLine(const std::vector<std::string>& w, const std::string& raw
             c.player = v;
         } else if (t == "fired") {
             c.type = CondType::Fired;
-            if (w.size() != 3 && w.size() != 4) return bad("expected 'when fired <id> [<seconds>]'");
+            if (w.size() != 3 && w.size() != 4) return bad("expected 'when fired [!]<id> [<seconds>]'");
             c.ref = w[2];
+            c.neg = !c.ref.empty() && c.ref[0] == '!';
+            if (c.neg) c.ref.erase(0, 1);
+            if (c.ref.empty()) return bad("expected 'when fired [!]<id> [<seconds>]'");
             c.n = 0;
             if (w.size() == 4) {
                 if (!toInt(w[3], v) || v < 0) return bad("fired: seconds must be >= 0");
@@ -262,6 +285,7 @@ bool parseScenarioLine(const std::vector<std::string>& w, const std::string& raw
 
 bool World::resolveScenario(std::string& err) {
     firedAt_.assign(scen_.triggers.size(), NEVER);
+    holdSince_.assign(scen_.triggers.size(), NEVER);
     if (!scen_.present) return true;
     const GameData& D = *data_;
     const int np = numPlayers();
@@ -355,6 +379,7 @@ bool World::condHolds(const TrigCond& c) const {
             return cmpHolds(players_[size_t(c.player)].stock[c.res], c.cmp, c.n);
         case CondType::Fired: {
             uint32_t at = firedAt_[size_t(c.refIndex)];
+            if (c.neg) return at == NEVER || tick_ >= at + uint32_t(c.n);
             return at != NEVER && tick_ >= at + uint32_t(c.n);
         }
         case CondType::Flag: {
@@ -509,6 +534,15 @@ void World::runTriggers() {
                 ok = false;
                 break;
             }
+        if (t.holdTicks > 0) {
+            if (!ok) {
+                holdSince_[i] = NEVER;
+                continue;
+            }
+            if (holdSince_[i] == NEVER) holdSince_[i] = tick_;
+            if (tick_ < holdSince_[i] + uint32_t(t.holdTicks)) continue;
+            holdSince_[i] = NEVER;
+        }
         if (!ok) continue;
         firedAt_[i] = tick_;
         for (auto& a : t.acts) doAction(a);
@@ -518,6 +552,8 @@ void World::runTriggers() {
 
 void World::hashScenario(Hasher& h) const {
     for (uint32_t f : firedAt_) h.u32(f);
+    for (size_t i = 0; i < holdSince_.size(); ++i)  // only "hold" triggers
+        if (scen_.triggers[i].holdTicks > 0) h.u32(holdSince_[i]);
     h.u32(uint32_t(reveals_.size()));
     for (auto& r : reveals_) {
         h.i32(r.player);

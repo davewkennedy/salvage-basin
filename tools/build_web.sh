@@ -83,7 +83,14 @@ cat > "$out/web.config" <<'EOF'
 <!-- Salvage Basin static site (tools/build_web.sh). IIS does not know
      .wasm or .rtsr; browsers need application/wasm for WebAssembly.
      DisableCache = revalidate each time (cheap 304s), so rts.js and
-     rts.wasm never come from two different builds. -->
+     rts.wasm never come from two different builds.
+     Headers (Bill S3): nosniff, and a CSP: scripts only from this
+     site plus WebAssembly ('wasm-unsafe-eval', for rts.wasm in the
+     worker), inline styles (mobile.html), data: images (the icon),
+     and no framing by other sites. Each header is removed before it
+     is added, so a parent site that sets it does not make IIS fail
+     with a duplicate. tests/viewer/static_server.js sends these same
+     headers, so the web smoke tests run under them in Chromium. -->
 <configuration>
   <system.webServer>
     <staticContent>
@@ -95,6 +102,14 @@ cat > "$out/web.config" <<'EOF'
       <mimeMap fileExtension=".rtsc" mimeType="application/octet-stream" />
       <clientCache cacheControlMode="DisableCache" />
     </staticContent>
+    <httpProtocol>
+      <customHeaders>
+        <remove name="X-Content-Type-Options" />
+        <add name="X-Content-Type-Options" value="nosniff" />
+        <remove name="Content-Security-Policy" />
+        <add name="Content-Security-Policy" value="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'" />
+      </customHeaders>
+    </httpProtocol>
   </system.webServer>
 </configuration>
 EOF

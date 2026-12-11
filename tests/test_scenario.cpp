@@ -330,3 +330,57 @@ TEST(scenario_match_flags) {  // SRS-CMP-003: carry-over by match flags
     CHECK(!parseScenarioLine({"when", "flag"}, "when flag", 1, sc, err, known));
     CHECK(!parseScenarioLine({"when", "flag", "!"}, "when flag !", 1, sc, err, known));
 }
+
+TEST(scenario_leash) {  // mission 1: the Rust Gate does not chase home
+    ScenarioDef sc;
+    std::string err;
+    bool known = false;
+    CHECK(parseScenarioLine({"leash", "2", "22", "0", "63", "31"}, "leash 2 22 0 63 31", 1, sc, err,
+                            known));
+    CHECK(sc.leashes.size() == 1 && sc.leashes[0].player == 2 && sc.leashes[0].x1 == 63 &&
+          sc.leashes[0].y1 == 31);
+    CHECK(!parseScenarioLine({"leash", "2", "9", "0", "3", "31"}, "leash 2 9 0 3 31", 2, sc, err, known));
+    CHECK(!parseScenarioLine({"leash", "0", "0", "0", "3", "3"}, "leash 0 0 0 3 3", 3, sc, err, known));
+    CHECK(!parseScenarioLine({"leash", "2", "x", "0", "3", "3"}, "leash 2 x 0 3 3", 4, sc, err, known));
+    CHECK(!parseScenarioLine({"leash", "2"}, "leash 2", 5, sc, err, known));
+    World w = load("leash 2 1 1 4 4\n");
+    CHECK(w.leash(2) && w.leash(2)->x1 == 4 && !w.leash(1));
+}
+
+// "when fired !<id> <s>": not in the last s seconds (or never). Mission
+// 1 pauses its raids this way after the player loses an army.
+TEST(scenario_not_fired_lately) {
+    World w = load(
+        "trigger a\nwhen time >= 2\n"
+        "trigger quiet every 1\nwhen fired !a 3\ndo message q\n");
+    std::vector<int> at;
+    for (int i = 0; i < 7 * TICKS_PER_SEC; ++i) {
+        w.step();
+        for (auto& l : w.story())
+            if (l.text == "q") at.push_back((int(w.tick()) - 1) / TICKS_PER_SEC);
+    }
+    CHECK(at == std::vector<int>({0, 1, 5, 6}));
+}
+
+// "trigger <id> hold <s>": the conditions must hold that long without a
+// break (mission 1's "stranded" loss waits 30 s, so a worker in
+// training still saves the match).
+TEST(scenario_hold) {
+    World w = load(
+        "trigger g1\nwhen time >= 1\ndo give 1 res_a 1000\n"
+        "trigger t1\nwhen time >= 2\ndo give 1 res_a -1000\n"
+        "trigger g2\nwhen time >= 4\ndo give 1 res_a 1000\n"
+        "trigger h hold 2\nwhen stock 1 res_a >= 1000\ndo message held\n");
+    CHECK(stepUntil(w, StoryType::Message, "held", 10 * TICKS_PER_SEC) == 6 * TICKS_PER_SEC);
+    ScenarioDef sc;
+    std::string err;
+    bool known = false;
+    CHECK(parseScenarioLine({"trigger", "x", "every", "5", "hold", "3"}, "", 1, sc, err, known));
+    CHECK(sc.triggers.back().everyTicks == 5 * TICKS_PER_SEC &&
+          sc.triggers.back().holdTicks == 3 * TICKS_PER_SEC);
+    CHECK(!parseScenarioLine({"trigger", "y", "hold", "0"}, "", 2, sc, err, known));
+    CHECK(!parseScenarioLine({"trigger", "z", "hold", "3", "hold", "4"}, "", 3, sc, err, known));
+    CHECK(!parseScenarioLine({"trigger", "v", "wait", "3"}, "", 4, sc, err, known));
+    sc.triggers.push_back({});
+    CHECK(!parseScenarioLine({"when", "fired", "!"}, "", 5, sc, err, known));
+}
