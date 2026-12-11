@@ -816,3 +816,36 @@ owner); native and wasm rebuilt.
   bark short. With sound on, by day (or with the day cycle off) a
   desert bird sings every 7-19 s, sometimes answered from the other
   side; not in a storm, a pause or after the end.
+
+PASS 16b: mission 6 fords (Hank's priority, Dale's hook shape)
+- Hooks read: live RTS_LOCAL.fords ([{ id, x0, y0, x1, y1, name,
+  flooded, nextTick }] or null); replays "T <tick> flood <id> <0|1>
+  <x0> <y0> <x1> <y1> next=<tick> <name...>" -> rep.floods
+  (replay-parse.js; test in test_parse.js), folded to the play head
+  (fordsNow). Rects are taken as inclusive tile ranges.
+- Terrain: a dry ford's open tiles are art code 3, wet shallows (new
+  in Art.buildTerrain: dark wet sand under a grey-blue film with
+  ripple bands); flooded open tiles are water (code 2) in the picture
+  and in rep.terrain (so placement and the ground checks agree); '#'
+  stays rock. Pictures are cached per flooded-flags key (built once
+  each), and the ruins are painted back after a swap (terrainClean is
+  the cached pristine picture). updateFordTerrain() runs at the top
+  of draw(); it compares a key, so fordsVersion is not needed.
+- Animation (about 3.2 s, not with reduced motion, not on a replay
+  jump): the old picture fades out tile by tile, nearest the river
+  first when rising (BFS inside the rect from tiles next to standing
+  water), farthest first when draining, with a band of foam (rising)
+  or wet glint (draining) at the moving edge.
+- Warning: for the last 20 s before high water a dry ford pulses blue
+  (fill and dashed edge, faster in the last 6 s). Chip #ford-chip
+  (river blue, under the storm chip, brighter while warning): "High
+  water at <name> in N s / Anyone in the ford is swept away", else
+  "Low water in N s / <name> is under water". Hidden in photo mode
+  and under the end card.
+- Sound: tideRise (a swelling roar with gurgles), tideFall (a falling
+  hiss and drips), tideWarn (a low bell twice, when a ford enters the
+  20 s window). Hook: RtsViewer.fords() -> { fords, key, anim, chip }.
+- Checked on a lakes replay with injected flood lines (scratch
+  boom/fordrep.js, ford.sh): dry, warning, rising, flooded, draining,
+  and back; and live with a hand-set RTS_LOCAL.fords. Not yet on
+  Dale's engine (due in about 2 h).

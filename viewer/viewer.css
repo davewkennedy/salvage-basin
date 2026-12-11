@@ -788,3 +788,15 @@ canvas.orbiting { cursor: move; }
    date never split. */
 #title-daily .td-place { display: block; }
 .nowrap { white-space: nowrap; }
+/* Fords and the tide (mission 6): under the storm chip, river blue;
+   brighter while high water is coming. */
+#ford-chip { position: absolute; left: 50%; top: 46px; transform: translateX(-50%); z-index: 20;
+  pointer-events: none; padding: 5px 14px; border-radius: 4px; font-weight: bold; color: #cfe8f6;
+  background: var(--grain), linear-gradient(rgba(26,52,74,.95), rgba(14,28,40,.95));
+  border: 1px solid #4a86b0; box-shadow: 0 4px 14px rgba(0,0,0,.5); width: max-content; text-align: center;
+  max-width: max(240px, calc(100% - 680px)); }
+#ford-chip.warn { color: #ffffff; border-color: #8fd0ff; box-shadow: 0 0 0 2px rgba(143,208,255,.35), 0 4px 14px rgba(0,0,0,.5); }
+#ford-chip b { display: block; }
+#ford-chip span { display: block; font-weight: normal; font-size: 12px; color: #b9d3e3; }
+#ford-chip[hidden], #ford-chip span[hidden] { display: none; }
+body.photo #ford-chip, #stage:has(#endcard) #ford-chip { visibility: hidden !important; }
