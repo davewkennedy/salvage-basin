@@ -177,6 +177,12 @@ public:
     bool visible(int p, int x, int y) const;
     bool explored(int p, int x, int y) const;
     int winner() const { return winner_; }  // -1 none yet
+    // Free-for-all (3+ players): with a player left who owns no
+    // buildings and no damage dealt for this long (or for three times
+    // this long, whoever has buildings), the match ends
+    // (World::endStalemate). stalemate() says it ended that way.
+    static constexpr uint32_t STALEMATE_TICKS = 5 * 60 * TICKS_PER_SEC;
+    bool stalemate() const { return stalemate_; }
     // Dust storms (SDD 13): 0 calm, 1 warned (one is coming), 2 storm.
     // stormChange() = the tick the phase changes next (0: none due).
     int stormPhase() const { return stormPhase_; }
@@ -262,6 +268,7 @@ private:
     void removeDead();
     void updateFog();
     void checkVictory();
+    void endStalemate(bool anyway);
     // Scenario (src/scenario.cpp).
     bool resolveScenario(std::string& err);
     void runTriggers();
@@ -319,6 +326,8 @@ private:
     bool stormsOn_ = false, refill_ = false;
     uint8_t stormPhase_ = 0;
     uint32_t stormNext_ = 0, stormLen_ = 0;
+    uint32_t lastFight_ = 0;   // last tick any damage was dealt
+    bool stalemate_ = false;   // the match ended by the stalemate rule
     Rng weatherRng_;
 };
 
