@@ -1,7 +1,10 @@
 // The tutorial and campaign missions (maps/tutorial_*.txt,
 // maps/campaign_*.txt) load, and a scripted player following the
 // objectives wins each one (SRS-TUT-001..004).
+#include <cstdio>
+#include <cstdlib>
 #include <functional>
+#include <string>
 
 #include "rts/ai.h"
 #include "rts/scenario.h"
@@ -15,6 +18,12 @@ struct Bot {
     World w;
     uint32_t seq = 0;
     std::vector<std::string> said;  // every message, in order
+    // Computer players run each tick before the step, as a live match
+    // runs them (tools/live_match.cpp makeLiveAis).
+    std::vector<BasicAi> rivals;
+    // When set, every command as a live input line ("tick line"), for
+    // replaying the same game in the browser (modes_smoke.js).
+    std::string* log = nullptr;
 
     explicit Bot(const char* file, std::vector<std::string> flags = {}, uint64_t seed = 7) {
         MapDef m;
@@ -70,12 +79,21 @@ struct Bot {
         c.y = y;
         c.target = target;
         if (kind) c.kind = t::kind(kind);
+        if (log) {
+            std::string u;
+            for (EntityId id : c.units) u += (u.empty() ? "" : ",") + std::to_string(id);
+            *log += std::to_string(c.tick) + " cmd " + std::to_string(int(c.type)) + " " +
+                    (u.empty() ? "-" : u) + " " + std::to_string(c.x) + " " + std::to_string(c.y) +
+                    " " + std::to_string(c.target) + " " + std::to_string(c.kind) + " 0\n";
+        }
         w.submit(c);
     }
     // Runs until a winner or the limit; `act` is called once a second.
     int run(int seconds, const std::function<void()>& act) {
         for (int i = 0; i < seconds * TICKS_PER_SEC && w.winner() < 0; ++i) {
             if (i % TICKS_PER_SEC == 0) act();
+            for (auto& r : rivals)
+                for (auto& c : r.think(w)) w.submit(c);
             w.step();
             for (auto& l : w.story())
                 if (l.type == StoryType::Message) said.push_back(l.text);
@@ -221,21 +239,117 @@ TEST(campaign_1_story_storm_and_raids) {
     CHECK(raiders >= 1 || b.w.lost(2, t::kind("ranged_a")) >= 1);
 }
 
+// A plain player's plan for mission 1, as a script, against the easy
+// computer player the mission brings (as the browser runs it): five
+// people to the Hollow on water, the rest on scrap at home, a Lean-to
+// when housing is short, one trainer turning out soldiers that wait at
+// the Hollow, and once the cisterns are full and there are 18 of them,
+// a march on the Rust Gate's HQ. On the way it fights the nearest enemy
+// soldier (near the army or near home) before the HQ, and it falls back
+// below 8. (Marching straight at the HQ past their army loses: our HQ
+// falls about two minutes after the army does.) Returns the winner;
+// *when gets the second it ended.
+int playMission1(Bot& b, uint64_t seed, int limitSec, int* when = nullptr) {
+    b.rivals.emplace_back(2, seed, AiConfig{b.w.aiLevel(2)});  // easy
+    bool trainerOrdered = false;
+    bool attacking = false;
+    int lastShelter = -100, n = 0;
+    b.run(limitSec, [&] {
+        const int sec = int(b.w.tick() / TICKS_PER_SEC);
+        const Player& me = b.w.player(1);
+        auto wk = b.mine("worker");
+        auto hq = b.mine("hq");
+        if (sec == 0) b.cmd(CmdType::Move, wk, 30, 22);
+        if (sec % 10 == 0 && wk.size() < 14 && !hq.empty()) {
+            const Entity* h = b.w.find(hq[0]);
+            if (h && h->trainQ.empty()) b.cmd(CmdType::Train, {}, 0, 0, hq[0], "worker");
+        }
+        // Housing: a Lean-to near home when two from the cap.
+        if (me.pop + 2 >= me.popCap && me.stock[1] >= 30 && sec - lastShelter > 30 && wk.size() > 4) {
+            static const int spots[][2] = {{2, 41}, {13, 40}, {2, 34}, {8, 44}, {14, 43}, {11, 30}};
+            const int k = n++ % 6;
+            b.cmd(CmdType::Build, {wk.back()}, spots[k][0], spots[k][1], 0, "shelter");
+            lastShelter = sec;
+        }
+        if (!trainerOrdered && me.stock[1] >= 150 && wk.size() >= 6) {
+            b.cmd(CmdType::Build, {wk[5]}, 12, 36, 0, "trainer_a");
+            trainerOrdered = true;
+        }
+        for (auto t : b.mine("trainer_a")) {
+            const Entity* e = b.w.find(t);
+            if (e && e->built && e->trainQ.empty())
+                b.cmd(CmdType::Train, {}, 0, 0, t, sec % 20 < 10 ? "melee_a" : "ranged_a");
+        }
+        // Idle people: the first five fetch water, the rest scrap.
+        if (sec % 5 == 0)
+            for (size_t i = 0; i < wk.size(); ++i)
+                if (b.idle(wk[i]))
+                    b.cmd(CmdType::Gather, {wk[i]}, 0, 0, b.nearestNode(i < 5 ? "node_a" : "node_b", wk[i]));
+        auto army = b.mine("army");
+        if (!attacking && b.objective("water") == 1 && army.size() >= 18) attacking = true;
+        if (attacking && army.size() < 8) attacking = false;  // regroup
+        if (sec % 5 == 0 && !army.empty()) {
+            // Fight what is near first: the nearest enemy soldier within
+            // 8 tiles of the army's middle (or of our HQ, when raided),
+            // else the march goes on.
+            Vec2 mid{0, 0};
+            for (auto id : army) {
+                mid.x += b.w.find(id)->pos.x / int32_t(army.size());
+                mid.y += b.w.find(id)->pos.y / int32_t(army.size());
+            }
+            const Entity* home = hq.empty() ? nullptr : b.w.find(hq[0]);
+            const Entity *gate = nullptr, *near = nullptr;
+            int64_t bd = int64_t(8 * TILE_SUB) * (8 * TILE_SUB);
+            for (auto& e : b.w.entities()) {
+                if (!e.alive || e.owner != 2) continue;
+                if (e.kind == t::kind("hq")) gate = &e;
+                if (!b.w.data().kinds[e.kind].isUnit()) continue;
+                int64_t d = dist2(e.pos, mid);
+                if (home) d = std::min(d, dist2(e.pos, home->pos));
+                if (d < bd) {
+                    bd = d;
+                    near = &e;
+                }
+            }
+            if (near) b.cmd(CmdType::Attack, army, 0, 0, near->id);
+            else if (sec % 15 == 0 && attacking && gate) b.cmd(CmdType::Attack, army, 0, 0, gate->id);
+            else if (sec % 15 == 0 && !attacking) b.cmd(CmdType::Move, army, 30, 25);
+        }
+    });
+    if (when) *when = int(b.w.tick() / TICKS_PER_SEC);
+    return b.w.winner();
+}
+
 TEST(campaign_1_winnable) {
-    // A hard computer player in our seat wins it (by razing the Rust
-    // Gate's HQ; the objectives are not needed for that).
-    Bot b("campaign_1.txt");
-    AiConfig cfg;
-    cfg.level = 3;
-    BasicAi me(1, 7, cfg), rival(2, 7, AiConfig{1});
-    int win = -1;
-    for (int i = 0; i < 45 * 60 * TICKS_PER_SEC && b.w.winner() < 0; ++i) {
-        for (auto& c : me.think(b.w)) b.w.submit(c);
-        for (auto& c : rival.think(b.w)) b.w.submit(c);
-        b.w.step();
+    // The plain plan above wins, with all three objectives done, on five
+    // seeds (so one lucky game cannot carry it). It replaced a hard AI in
+    // our seat, which won with about one seed in ten (seed 7 was one).
+    std::string times;
+    for (uint64_t seed = 1; seed <= 5; ++seed) {
+        Bot b("campaign_1.txt", {}, seed);
+        int when = 0;
+        std::string script;
+        if (seed == 1) b.log = &script;
+        int win = playMission1(b, seed, 40 * 60, &when);
+        // RTS_M1_SCRIPT=<file>: write seed 1's commands for the browser
+        // chain check (tools/test_web_smoke.sh, modes_smoke.js).
+        if (seed == 1 && win == 1 && std::getenv("RTS_M1_SCRIPT"))
+            if (FILE* fp = std::fopen(std::getenv("RTS_M1_SCRIPT"), "w")) {
+                std::fputs(script.c_str(), fp);
+                std::fclose(fp);
+            }
+        CHECK_MSG(win == 1, "seed " + std::to_string(seed) + ": winner " + std::to_string(win) +
+                                " at " + std::to_string(when) + " s, water " +
+                                std::to_string(b.objective("water")) + " army " +
+                                std::to_string(b.mine("army").size()) + " pop " +
+                                std::to_string(b.w.player(1).pop) + "/" +
+                                std::to_string(b.w.player(1).popCap) + " scrap " +
+                                std::to_string(b.w.player(1).stock[1]));
+        CHECK(b.objective("hollow") == 1 && b.objective("water") == 1 && b.objective("gate") == 1);
+        times += " " + std::to_string(when / 60) + ":" + (when % 60 < 10 ? "0" : "") +
+                 std::to_string(when % 60);
     }
-    win = b.w.winner();
-    CHECK_MSG(win == 1, "winner " + std::to_string(win) + " at tick " + std::to_string(b.w.tick()));
+    std::printf("    plan won mission 1 at%s\n", times.c_str());
 }
 
 TEST(campaign_2_idle_player_loses) {
@@ -368,9 +482,11 @@ TEST(mission_marks_are_reachable) {
 }
 
 TEST(campaign_1_newcomer_pace) {
-    // Bill CHECK 7: a plain plan (walk to the Hollow, build a drop-off by
-    // the springs, gather water, train a few soldiers at home) fills the
-    // cisterns in about ten minutes, and raids do come meanwhile.
+    // Bill CHECK 7: a plain plan (walk to the Hollow, gather water, train
+    // a few soldiers at home) fills the cisterns in about ten minutes,
+    // and raids do come meanwhile. No computer player here: this checks
+    // the pace only (campaign_1_winnable plays the whole mission). The
+    // yard it builds takes no water; an old tip said it would.
     Bot b("campaign_1.txt");
     bool depotOrdered = false, trainerOrdered = false;
     int doneAt = -1;

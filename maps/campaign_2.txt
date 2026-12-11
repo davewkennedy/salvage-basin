@@ -84,7 +84,7 @@ victory none
 trigger intro
 do message The salt caravan is coming down the canyon. Our camp guards the west end of the Salt Road.
 do message Raiders have heard of it. Hold the camp until the caravan is through: eight minutes.
-do objective hold Keep your {hq} standing for 8 minutes
+do objective hold Keep your {hq} standing for 8 minutes {until 480}
 do mark gate 27 19 Canyon gate
 do reveal 1 30 6 55 33 8
 
