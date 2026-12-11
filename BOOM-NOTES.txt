@@ -670,3 +670,42 @@ PASS 14 (fresh session, 2026-12-11; Bill's PLAYTEST-2, my items)
   the title scene (a dark stone ring, posts, beam and bucket, water
   catching the light, green shoots swaying). drawTitleScene's fifth
   argument { well: true }; the intro card's scene is unchanged.
+
+PASS 15 (fresh session, 2026-12-11; Bill's PLAYTEST-3, mission 4)
+- 3-2, night that is night: Dale's hooks are RTS_LOCAL.night
+  ({ dawnTick } or null) live, and "T 0 night dawn=N" in replays
+  (replay-parse.js reads it as r.night). lightTick() in viewer.js maps
+  the match clock to the time of day: deep night (phase 0.75) until 2
+  minutes before dawnTick, then a ramp through grey and pink to dawn
+  (0.95) at dawnTick (mission 4: 10:00 to 12:00), then the day runs
+  on. dawnTick 0 = night all match. The sky, the tint, the photo
+  slider and the lamps all go through it. A night map is darker than
+  the day cycle's night (the tint plus 0.2) with a cool moon sheen
+  from the upper left, and player 1 carries light: each bearer a
+  lantern on a pole (a warm pool 2.4 tiles across and a flame), each
+  fighter a small torch (1.3 tiles). Raiders carry none. Drawn even
+  with Reduce effects (a few dozen gradients). Tilt view: a moon in
+  the sky. The intro card's picture is the title scene by moonlight
+  (Art.drawTitleScene(..., { night: true })): stars, a moon, cold
+  dunes with lit crests, six lanterns walking the middle ridge.
+- 3-3, halted bearers: Dale's RTS_LOCAL.convoy ({ ids, halted, since,
+  pressOnAt, reason } or null) live; replays fold the "T <tick>
+  convoy ids|halted|moving" lines up to the play head (convoyNow()).
+  Bearers are never in the Idle count or the "..." bubbles. While
+  halted each bearer wears a red octagon halt plate (pulsing) and a
+  chip under the storm chip says "Caravan halted: <reason> - pressing
+  on in N s" (#convoy-chip, live and in replays; hidden in photo mode
+  and under the end card).
+- 3-4: a mission with no hall and no room (mission 4): "Pop 17" only,
+  no "of 0 room" and no red full hint.
+- 3-5: lookHome() falls back to the middle of player 1's units. The
+  first-flag glide in local-engine.js (Dale's) still goes to the flag
+  when there is no hall; asked Dale (via Hank) for the same fallback
+  in homeTile().
+- 3-6: with the end card open, the story toasts, the objectives box,
+  the goal box, the story banner and the convoy chip are hidden (CSS
+  :has), and the canvas result plate is not drawn under the card.
+- 3-7: with the intro card open, the story banner, the place title and
+  the story toasts are hidden (the card lists the opening lines), and
+  the canvas PAUSED plate is not drawn under it.
+- Parser test: night and convoy T lines (test_parse.js).
