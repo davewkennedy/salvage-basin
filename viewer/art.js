@@ -1873,6 +1873,167 @@
     });
   }
 
+  // ===================================================== campaign done
+  // The campaign's last picture: the first rain over the basin, and the
+  // Long Well full again. Wet dunes under a breaking grey sky, a low
+  // gold light from the west, five lanterns on the far ridge (one per
+  // mission), rain streaks, and the well in front: a ring of stones, a
+  // timber frame with a windlass, a bucket on its rope, and water that
+  // takes the drops in rings. t in seconds.
+  var rainDrops = null;
+  function drawRainScene(ctx, w, h, t) {
+    var sky = ctx.createLinearGradient(0, 0, 0, h * 0.7);
+    sky.addColorStop(0, '#2a2d36');
+    sky.addColorStop(0.5, '#4d4f58');
+    sky.addColorStop(0.85, '#9a8068');
+    sky.addColorStop(1, '#d9a86a');
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, w, h);
+    // A break in the cloud, low in the west, where the sun comes through.
+    var gx = w * 0.18, gy = h * 0.56;
+    var gl = ctx.createRadialGradient(gx, gy, 0, gx, gy, w * 0.45);
+    gl.addColorStop(0, 'rgba(255,214,150,.6)');
+    gl.addColorStop(1, 'rgba(255,190,120,0)');
+    ctx.fillStyle = gl;
+    ctx.fillRect(0, 0, w, h);
+    // Cloud banks: long, soft dark bands drifting slowly (radial
+    // glows stretched four times wider than tall).
+    for (var c = 0; c < 12; c++) {
+      var cx = ((c * 0.293 + t * 0.003 * (1 + c % 3)) % 1.4 - 0.2) * w, cy = h * (0.04 + (c % 5) * 0.06);
+      var cr = h * (0.1 + (c % 3) * 0.04);
+      ctx.save();
+      ctx.translate(cx, cy); ctx.scale(4, 1);
+      var cg = ctx.createRadialGradient(0, 0, 0, 0, 0, cr);
+      cg.addColorStop(0, 'rgba(30,32,40,.35)');
+      cg.addColorStop(1, 'rgba(30,32,40,0)');
+      ctx.fillStyle = cg;
+      ctx.fillRect(-cr, -cr, cr * 2, cr * 2);
+      ctx.restore();
+    }
+    function ridge(base, amp, col, seed) {
+      ctx.fillStyle = col;
+      ctx.beginPath();
+      ctx.moveTo(0, h);
+      var pts = [];
+      for (var x = 0; x <= w + 8; x += 8) {
+        var u = x / w, y = base + Math.sin(u * 5.1 + seed) * amp * 0.5 + Math.sin(u * 2.3 + seed * 3) * amp;
+        pts.push(x, y); ctx.lineTo(x, y);
+      }
+      ctx.lineTo(w, h); ctx.closePath(); ctx.fill();
+      return pts;
+    }
+    var far = ridge(h * 0.62, h * 0.04, '#5b4a44', 1.7);
+    // Five lanterns along the far ridge, flickering a little.
+    for (var l = 0; l < 5; l++) {
+      var i = Math.round(w * (0.42 + l * 0.11) / 8) * 2, lx = far[i], ly = far[i + 1] - h * 0.012;
+      var f = 0.75 + 0.25 * Math.sin(t * (5 + l) + l * 2);
+      var lg = ctx.createRadialGradient(lx, ly, 0, lx, ly, h * 0.03);
+      lg.addColorStop(0, 'rgba(255,210,120,' + (0.8 * f).toFixed(3) + ')');
+      lg.addColorStop(1, 'rgba(255,170,80,0)');
+      ctx.fillStyle = lg;
+      ctx.fillRect(lx - h * 0.03, ly - h * 0.03, h * 0.06, h * 0.06);
+      ctx.fillStyle = '#ffe2a6';
+      ctx.fillRect(lx - 1, ly - 1, 2, 2);
+    }
+    ridge(h * 0.72, h * 0.05, '#4a3a33', 2.6);
+    // Wet sand in front, with a sheen where the low light falls.
+    var fg = ctx.createLinearGradient(0, h * 0.74, 0, h);
+    fg.addColorStop(0, '#3e3029');
+    fg.addColorStop(1, '#241b17');
+    ctx.fillStyle = fg;
+    ctx.fillRect(0, h * 0.78, w, h * 0.22);
+    ridge(h * 0.8, h * 0.025, '#3a2d27', 4.2);
+    var sh = ctx.createLinearGradient(0, 0, w, 0);
+    sh.addColorStop(0, 'rgba(255,200,140,.16)');
+    sh.addColorStop(0.5, 'rgba(255,200,140,0)');
+    ctx.fillStyle = sh;
+    ctx.fillRect(0, h * 0.8, w, h * 0.2);
+    // Puddles that hold the sky.
+    [[0.16, 0.9, 0.09], [0.8, 0.93, 0.07], [0.33, 0.97, 0.05]].forEach(function (p) {
+      ctx.fillStyle = 'rgba(150,140,150,.35)';
+      ctx.beginPath(); ctx.ellipse(p[0] * w, p[1] * h, p[2] * w, p[2] * h * 0.12, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = 'rgba(255,220,170,.25)'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo((p[0] - p[2] * 0.6) * w, p[1] * h); ctx.lineTo((p[0] + p[2] * 0.3) * w, p[1] * h); ctx.stroke();
+    });
+    // The well: a stone ring seen from a little above.
+    var wx = w * 0.56, wy = h * 0.88, rx = Math.min(w * 0.12, h * 0.26), ry = rx * 0.32, wall = rx * 0.42;
+    var top = wy - wall;
+    // Frame posts (behind the ring).
+    ctx.fillStyle = '#2a1c14';
+    ctx.fillRect(wx - rx * 0.86, top - rx * 0.95, rx * 0.1, rx * 0.95);
+    ctx.fillRect(wx + rx * 0.76, top - rx * 0.95, rx * 0.1, rx * 0.95);
+    // Water inside, with the rings of falling drops.
+    ctx.save();
+    ctx.beginPath(); ctx.ellipse(wx, top, rx * 0.86, ry * 0.86, 0, 0, Math.PI * 2); ctx.clip();
+    var wg = ctx.createLinearGradient(0, top - ry, 0, top + ry);
+    wg.addColorStop(0, '#6f7f8c'); wg.addColorStop(1, '#2f4652');
+    ctx.fillStyle = wg;
+    ctx.fillRect(wx - rx, top - ry, rx * 2, ry * 2);
+    ctx.strokeStyle = 'rgba(230,236,240,.5)'; ctx.lineWidth = 1;
+    for (var r = 0; r < 6; r++) {
+      var ph = (t * 0.9 + r * 0.37) % 1, ox = Math.sin(r * 12.9) * rx * 0.5, oy = Math.cos(r * 7.3) * ry * 0.4;
+      ctx.globalAlpha = 1 - ph;
+      ctx.beginPath(); ctx.ellipse(wx + ox, top + oy, rx * 0.25 * ph + 1, ry * 0.25 * ph + 0.5, 0, 0, Math.PI * 2); ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+    ctx.restore();
+    // Stone wall: the front half of the ring, in courses of stones.
+    ctx.fillStyle = '#6b5d52';
+    ctx.beginPath();
+    ctx.ellipse(wx, top, rx, ry, 0, 0, Math.PI);
+    ctx.ellipse(wx, wy, rx, ry, 0, Math.PI, 0, true);
+    ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = 'rgba(30,22,18,.55)'; ctx.lineWidth = 1;
+    for (var row = 0; row < 3; row++) {
+      var yy = top + (row + 1) * wall / 3;
+      ctx.beginPath(); ctx.ellipse(wx, yy, rx, ry, 0, 0, Math.PI); ctx.stroke();
+      for (var s = 0; s < 9; s++) {
+        var a = (s + (row % 2) * 0.5 + 0.25) / 9 * Math.PI, sx = wx + Math.cos(a) * rx, sy = yy + Math.sin(a) * ry;
+        ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(sx, sy - wall / 3); ctx.stroke();
+      }
+    }
+    // The rim, wet and catching the light.
+    ctx.strokeStyle = '#8f7f70'; ctx.lineWidth = Math.max(2, rx * 0.06);
+    ctx.beginPath(); ctx.ellipse(wx, top, rx, ry, 0, 0, Math.PI * 2); ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,220,170,.45)'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.ellipse(wx, top, rx, ry, 0, Math.PI * 1.05, Math.PI * 1.45); ctx.stroke();
+    // Beam, windlass with its crank, and the bucket on its rope.
+    var by = top - rx * 0.92;
+    ctx.fillStyle = '#3a271b';
+    ctx.fillRect(wx - rx * 0.95, by - rx * 0.06, rx * 1.9, rx * 0.12);
+    ctx.fillStyle = '#5a3d29';
+    ctx.fillRect(wx - rx * 0.25, by - rx * 0.1, rx * 0.5, rx * 0.2);
+    ctx.strokeStyle = '#2a1c14'; ctx.lineWidth = Math.max(2, rx * 0.04);
+    ctx.beginPath(); ctx.moveTo(wx + rx * 0.25, by); ctx.lineTo(wx + rx * 0.4, by + rx * 0.12); ctx.lineTo(wx + rx * 0.4, by + rx * 0.22); ctx.stroke();
+    var sw = Math.sin(t * 1.3) * rx * 0.03, bky = by + rx * 0.5;
+    ctx.strokeStyle = '#b89a72'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(wx, by); ctx.lineTo(wx + sw, bky); ctx.stroke();
+    ctx.fillStyle = '#6a4a32';
+    ctx.beginPath();
+    ctx.moveTo(wx + sw - rx * 0.1, bky); ctx.lineTo(wx + sw + rx * 0.1, bky);
+    ctx.lineTo(wx + sw + rx * 0.08, bky + rx * 0.16); ctx.lineTo(wx + sw - rx * 0.08, bky + rx * 0.16);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = 'rgba(200,220,230,.6)';
+    ctx.fillRect(wx + sw - rx * 0.08, bky + rx * 0.02, rx * 0.16, rx * 0.025);
+    // A drip from the bucket.
+    var dp = (t * 1.6) % 1;
+    ctx.fillStyle = 'rgba(210,225,235,.8)';
+    ctx.fillRect(wx + sw - 0.5, bky + rx * 0.18 + dp * rx * 0.25, 1.2, 2.5);
+    // Rain: slanted streaks over everything.
+    if (!rainDrops) {
+      rainDrops = [];
+      var R = rng(311);
+      for (var d = 0; d < 160; d++) rainDrops.push([R(), R(), 0.6 + R() * 0.8]);
+    }
+    ctx.strokeStyle = 'rgba(200,210,225,.28)'; ctx.lineWidth = 1;
+    ctx.beginPath();
+    rainDrops.forEach(function (q) {
+      var y = ((q[1] + t * 0.9 * q[2]) % 1) * h, x = ((q[0] + t * 0.12 * q[2]) % 1) * w, L = h * 0.035 * q[2];
+      ctx.moveTo(x, y); ctx.lineTo(x - L * 0.25, y + L);
+    });
+    ctx.stroke();
+  }
+
   // ======================================================== small art
   // A resource as a little emblem (HUD and map key), drawn in a box of
   // size px. Returns a data URL.
@@ -1893,7 +2054,7 @@
     PAL: PAL, shade: shade, mix: mix, hash2: hash2, rng: rng,
     buildTerrain: buildTerrain, drawWater: drawWater,
     drawNode: drawNode, drawBuilding: drawBuilding, drawUnit: drawUnit, drawPrism: drawPrism,
-    drawTitleScene: drawTitleScene, drawFigure: drawFigure, shadowEllipse: shadowEllipse,
+    drawTitleScene: drawTitleScene, drawRainScene: drawRainScene, drawFigure: drawFigure, shadowEllipse: shadowEllipse,
     resourceIcon: resourceIcon, roundRect: roundRect, ellipse: ellipse, circle: circle
   };
 })();
