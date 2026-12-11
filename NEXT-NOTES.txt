@@ -378,6 +378,37 @@ WHAT'S NEW
    I kept it in MISSIONS rather than a map line: the arcs, titles and
    play order already live there, and the engine has no use for it.
 
+28. Campaign mission 10: "The Drowned Works" (maps/campaign_10.txt),
+   the finale of the Wet Season. See THE SECOND ARC, item 10. Our camp
+   is west of the Old Channel (a hall, a yard, four lean-tos, eight
+   workers, seven soldiers); the Iron Ferry's hall is east, guarded;
+   the old sluice house is north-east, kept by the keepers of the
+   Works (player 3, "civil"). Three fords (Works, Mill, Low) are under
+   water until 1:30, then flood at 4:00 for 75 s and every 3:45 after
+   (a scripted tide per ford, warned 20 s ahead). Three Slingers and
+   three Breakers hold each sluice gate on the east bank; our first
+   soldier at a gate calls four riders from the hall. A gate held
+   alone for 20 s ("when held", "hold 20") drains its ford for good
+   ("do drain"; its tide triggers stop). The keepers join us at the
+   first gate ("do convert", player 3's crops count the gates). Riders
+   raid our hall every 75 s from 3:00. Win: all three gates and the
+   Iron Ferry's hall burnt; the win line closes the arc ("The Wet
+   Season is over."). Lose: our hall falls, or 35:00. Won mission 9:
+   three Rust Gate Breakers. MISSIONS has "arcEnd: true" for it, and
+   arcDone(2) is missions 6-10.
+   Engine: nothing new (fords, do flood/drain, held, convert, civil).
+   Rates (RTS_PLAN_SEEDS=20): the plain plan (gates Mill, Works, Low at
+   low water, then the hall) wins 20/20 fresh (7:33-19:01, most 8-10)
+   and 20/20 with mission 9 won. The rash plan (straight at the hall,
+   tide or not) loses 20/20 at 6:32 (our hall, left empty, falls to
+   the riders). Bots in our seat: 0/20 hard, normal and carried over.
+   Once across, the east bank joins the gates, so the tide matters for
+   the first crossing, the raids and reinforcements, not between gates.
+   New hook: RTS_LOCAL.arcName ("Long Well" / "Wet Season", '' off
+   the campaign). Boomhauer: the arc-end card says "The Long Well story
+   is complete" whenever arc 1 is done (viewer.js ~4876); mission 10
+   wants arcDone(2) and arcName there.
+
 THE SECOND ARC: "THE WET SEASON" (missions 6-10)
 ------------------------------------------------------------------------------
 Missions 1-5 close the Long Well story: the dry season ends and the well
@@ -429,7 +460,7 @@ Each mission has its own mechanic:
    kill.
    Engine: "do convert" for a whole player (built for 7), plus a
    "held by" condition (whose units stand alone in an area).
-10 THE DROWNED WORKS (finale). Push up the Old Channel to the sluice
+10 THE DROWNED WORKS (finale, built). Push up the Old Channel to the sluice
    house. The fords follow the tide. Each sluice gate we take and hold
    drains its stretch of river for good ("do drain"), so the player
    shapes the river as they go. The Works' old keepers join us once
@@ -459,7 +490,8 @@ HOW TO TRY IT
 
 TESTS
 ------------------------------------------------------------------------------
-124 unit tests, --skip-perf (mission 9 added 3: plain, rash and
+126 unit tests, --skip-perf (mission 10 added 2, plain and rash;
+mission 9 added 3: plain, rash and
 "held"; mission 8 added 2, a plain and a
 rash plan; playtest 4 added 2, the halt flicker and civil folk;
 missions 6 and 7 added 6: the fords and tide,
@@ -652,7 +684,7 @@ KNOWN GAPS / NEXT
   now fight on with soldiers when the hall and workers are gone, but
   frozen normal still has no mop-up (23 draws in 160 normal mirrors).
 - The unit counter proposal (JUDGEMENT CALLS) waits on David.
-- Mission 10 (THE SECOND ARC has the plan). 6 to 9 are built.
+- The second arc is built (6-10). Missions 8-10 want a hand-played try.
 - Mission 8 wants a hand-played try: whether a person can find the
   quiet way in the dark, and whether 5 s is fair for a watcher.
 - Missions 6 and 7 want a hand-played try (Bill). Mission 6: the

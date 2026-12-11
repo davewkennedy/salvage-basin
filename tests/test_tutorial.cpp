@@ -554,7 +554,7 @@ TEST(mission_marks_are_reachable) {
     const char* files[] = {"tutorial_1.txt", "tutorial_2.txt", "tutorial_3.txt", "tutorial_4.txt",
                            "campaign_1.txt", "campaign_2.txt", "campaign_3.txt", "campaign_4.txt",
                            "campaign_5.txt", "campaign_6.txt", "campaign_7.txt", "campaign_8.txt",
-                           "campaign_9.txt"};
+                           "campaign_9.txt", "campaign_10.txt"};
     for (const char* f : files) {
         MapDef m;
         std::string err;
@@ -649,7 +649,7 @@ TEST(mission_endings_have_their_own_words) {
     const char* files[] = {"tutorial_1.txt", "tutorial_2.txt", "tutorial_3.txt", "tutorial_4.txt",
                            "campaign_1.txt", "campaign_2.txt", "campaign_3.txt", "campaign_4.txt",
                            "campaign_5.txt", "campaign_6.txt", "campaign_7.txt", "campaign_8.txt",
-                           "campaign_9.txt"};
+                           "campaign_9.txt", "campaign_10.txt"};
     for (const char* f : files) {
         MapDef m;
         std::string err;
@@ -1684,4 +1684,122 @@ TEST(scenario_held_by) {
     check({{2, "ranged_a"}}, "001");
     check({{1, "melee_a"}, {2, "melee_a"}}, "100");
     check({{1, "worker"}}, "100");  // a worker alone does not hold it
+}
+
+namespace {
+
+// Mission 10 (The Drowned Works) as a person plays it: workers gather,
+// the yard trains foot soldiers and slingers in turn, and once the army
+// is 10 it takes the gates in turn (Mill, Works, Low), then burns the
+// Iron Ferry's hall. It crosses a ford only at low water with 40 s to
+// spare (the tide is fixed: high until 1:30, then at 4:00 for 75 s and
+// every 225 s), and waits at the west end otherwise. It fights whatever
+// comes within 9 tiles. `rash`: straight at the hall from the start,
+// tide or not.
+int playMission10(Bot& b, bool rash, int limitSec, int* when) {
+    struct Gate {
+        const char* obj;
+        int x, y;    // the gate
+        int wx, wy;  // the west end of its ford
+    };
+    const Gate gates[3] = {{"g_mill", 47, 24, 31, 24}, {"g_works", 47, 8, 31, 8}, {"g_low", 47, 40, 31, 40}};
+    b.run(limitSec, [&] {
+        const int sec = int(b.w.tick() / TICKS_PER_SEC);
+        auto wk = b.mine("worker");
+        if (sec % 5 == 0)
+            for (size_t i = 0; i < wk.size(); ++i)
+                if (b.idle(wk[i]) && tileOf(b.w.find(wk[i])->pos.x) < 34)
+                    b.cmd(CmdType::Gather, {wk[i]}, 0, 0, b.nearestNode(i % 2 ? "node_b" : "node_a", wk[i]));
+        for (auto t : b.mine("trainer_a")) {
+            const Entity* e = b.w.find(t);
+            if (e && e->built && e->trainQ.empty())
+                b.cmd(CmdType::Train, {}, 0, 0, t, sec % 40 < 20 ? "melee_a" : "ranged_a");
+        }
+        auto army = b.mine("army");
+        if (army.empty() || sec % 2) return;
+        Vec2 mid{0, 0};
+        for (auto id : army) {
+            mid.x += b.w.find(id)->pos.x / int32_t(army.size());
+            mid.y += b.w.find(id)->pos.y / int32_t(army.size());
+        }
+        const Entity *near = nullptr, *hall = nullptr;
+        int64_t bd = int64_t(9 * TILE_SUB) * (9 * TILE_SUB);
+        for (auto& e : b.w.entities()) {
+            if (!e.alive || e.owner != 2) continue;
+            if (e.kind == t::kind("hq")) hall = &e;
+            if (!b.w.data().kinds[e.kind].isUnit()) continue;
+            int64_t d = dist2(e.pos, mid);
+            if (d < bd) bd = d, near = &e;
+        }
+        int g = 0;
+        while (g < 3 && b.objective(gates[g].obj) == 1) ++g;
+        if (std::getenv("RTS_M10_DEBUG") && sec % 30 == 0)
+            std::printf("      %2d:%02d army %zu wk %zu at %d,%d gate %d\n", sec / 60, sec % 60, army.size(),
+                        wk.size(), tileOf(mid.x), tileOf(mid.y), g);
+        if (near) {
+            b.cmd(CmdType::Attack, army, 0, 0, near->id);
+            return;
+        }
+        if (sec % 4) return;
+        if (rash) {
+            if (hall) b.cmd(CmdType::Attack, army, 0, 0, hall->id);
+            return;
+        }
+        if (army.size() < 10 && tileOf(mid.x) < 34) return;
+        if (g == 3) {
+            if (hall) b.cmd(CmdType::Attack, army, 0, 0, hall->id);
+            return;
+        }
+        // Low water with 40 s to spare before the next high water.
+        const int ph = sec < 240 ? -1 : (sec - 240) % 225;
+        const bool safe = (sec >= 90 && sec < 200) || (ph >= 75 && ph < 185);
+        const Gate& G = gates[g];
+        if (tileOf(mid.x) >= 44 || safe) b.cmd(CmdType::Move, army, G.x, G.y);
+        else b.cmd(CmdType::Move, army, G.wx, G.wy);
+    });
+    if (when) *when = int(b.w.tick() / TICKS_PER_SEC);
+    return b.w.winner();
+}
+
+}  // namespace
+
+TEST(campaign_10_winnable) {
+    // The plain plan takes the three gates and burns the hall, fresh and
+    // with mission 9 won (three Rust Gate soldiers).
+    std::string out;
+    for (int carry = 0; carry <= 1; ++carry)
+        for (uint64_t seed = 1; seed <= planSeeds(); ++seed) {
+            std::vector<std::string> flags;
+            if (carry) flags = {"won_campaign_9"};
+            Bot b("campaign_10.txt", flags, seed);
+            int when = 0;
+            int win = playMission10(b, false, 35 * 60, &when);
+            std::string last = b.said.empty() ? "" : b.said.back();
+            CHECK_MSG(win == 1 && b.objective("hall") == 1 && b.objective("g_low") == 1,
+                      "carry " + std::to_string(carry) + " seed " + std::to_string(seed) + ": winner " +
+                          std::to_string(win) + " at " + mmss(when) + ", last: " + last);
+            if (std::getenv("RTS_M10_DEBUG") && seed == 1 && !carry)
+                for (auto& m : b.said) std::printf("      | %s\n", m.c_str());
+            out += std::string(carry ? " c" : " ") + (win == 1 ? "won " : "lost ") + mmss(when);
+        }
+    std::printf("    plain plan in mission 10 (c = mission 9 won):%s\n", out.c_str());
+}
+
+TEST(campaign_10_rash_ends_cleanly) {
+    // Straight at the hall, whatever the tide. It must end in a win or a
+    // loss that says why.
+    std::string ends;
+    for (uint64_t seed = 1; seed <= planSeeds(); ++seed) {
+        Bot b("campaign_10.txt", {}, seed);
+        int when = 0;
+        int win = playMission10(b, true, 36 * 60, &when);
+        std::string last = b.said.empty() ? "" : b.said.back();
+        // Three players: a loss ends the match with no winner (0).
+        CHECK_MSG(win == 1 || (win == 0 && (last.find("Our {hq} has fallen") != std::string::npos ||
+                                            last.find("The rains come back") != std::string::npos)),
+                  "seed " + std::to_string(seed) + ": winner " + std::to_string(win) + " at " + mmss(when) +
+                      ", last: " + last);
+        ends += std::string(" ") + (win == 1 ? "won " : "lost ") + mmss(when);
+    }
+    std::printf("    rash plan in mission 10:%s\n", ends.c_str());
 }
