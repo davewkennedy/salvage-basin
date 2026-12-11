@@ -2826,24 +2826,32 @@
     if (!paused) storm.t += dt;
     var W = canvas.width, H = canvas.height, L = storm.lvl, d = view.dpr;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
+    // At night the dust is lit by the moon, not the sun (Bill 4-9: a
+    // night storm turned the screen daytime brown): every colour leans
+    // to a grey-blue with the night, and the wash is thinner, so the
+    // night tint under it still shows.
+    var nt = opts.day && lastTint ? Math.max(0, Math.min(1, lastTint.night || 0)) : 0;
+    var nc = function (day, night) { return Math.round(day + (night - day) * nt); };
+    var rgb = function (a, b) { return nc(a[0], b[0]) + ',' + nc(a[1], b[1]) + ',' + nc(a[2], b[2]); };
     // Brown-out.
     if (L > 0.3) {
       var heavy = (L - 0.3) / 0.7;
       // One fill: a sandy wash (alpha a1) under a dark one (a2), merged
       // into the single colour they make together (software rendering
       // pays per full-screen fill).
-      var a1 = 0.42 * heavy, a2 = 0.16 * heavy, aa = a1 + a2 - a1 * a2;
+      var a1 = 0.42 * heavy * (1 - 0.3 * nt), a2 = 0.16 * heavy, aa = a1 + a2 - a1 * a2;
       var mix = function (c1, c2) { return Math.round((c2 * a2 + c1 * a1 * (1 - a2)) / aa); };
-      ctx.fillStyle = 'rgba(' + mix(150, 40) + ',' + mix(100, 24) + ',' + mix(52, 10) + ',' + aa.toFixed(3) + ')';
+      ctx.fillStyle = 'rgba(' + mix(nc(150, 78), nc(40, 12)) + ',' + mix(nc(100, 86), nc(24, 16)) + ',' + mix(nc(52, 104), nc(10, 28)) + ',' + aa.toFixed(3) + ')';
       ctx.fillRect(0, 0, W, H);
       // Sand bands sweeping across, skewed with the wind.
       for (var b = 0; b < (lowFx() ? 0 : 3); b++) {
         var span = W + H + 600 * d, x0 = ((storm.t * (140 + b * 55) * d + b * span / 3) % span) - 300 * d - H * 0.4;
         var bw = (180 + b * 90) * d;
         var g = ctx.createLinearGradient(x0, 0, x0 + bw, 0);
-        g.addColorStop(0, 'rgba(190,140,80,0)');
-        g.addColorStop(0.5, 'rgba(190,140,80,' + (0.22 * heavy).toFixed(3) + ')');
-        g.addColorStop(1, 'rgba(190,140,80,0)');
+        var band = rgb([190, 140, 80], [110, 122, 146]);
+        g.addColorStop(0, 'rgba(' + band + ',0)');
+        g.addColorStop(0.5, 'rgba(' + band + ',' + (0.22 * heavy).toFixed(3) + ')');
+        g.addColorStop(1, 'rgba(' + band + ',0)');
         ctx.save();
         ctx.setTransform(1, 0, -0.45, 1, H * 0.45, 0);
         ctx.fillStyle = g;
@@ -2860,7 +2868,7 @@
     if (storm.streaks.length > want) storm.streaks.length = want;
     ctx.lineCap = 'round';
     ctx.lineWidth = Math.max(1, 1.2 * d);
-    ctx.strokeStyle = 'rgba(235,205,160,' + (0.5 * Math.max(L, 0.4)).toFixed(3) + ')';
+    ctx.strokeStyle = 'rgba(' + rgb([235, 205, 160], [176, 188, 206]) + ',' + (0.5 * Math.max(L, 0.4) * (1 - 0.3 * nt)).toFixed(3) + ')';
     ctx.beginPath();
     storm.streaks.forEach(function (s) {
       if (!paused) {
@@ -2875,11 +2883,12 @@
     ctx.stroke();
     // Dark edges: you cannot see far.
     if (L > 0.3 && !lowFx()) {
-      if (!storm.vig || storm.vigW !== W || storm.vigH !== H) {
-        storm.vigW = W; storm.vigH = H;
+      var vc = rgb([60, 36, 16], [14, 18, 32]), nb = Math.round(nt * 10);
+      if (!storm.vig || storm.vigW !== W || storm.vigH !== H || storm.vigN !== nb) {
+        storm.vigW = W; storm.vigH = H; storm.vigN = nb;
         storm.vig = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.25, W / 2, H / 2, Math.hypot(W, H) * 0.55);
-        storm.vig.addColorStop(0, 'rgba(60,36,16,0)');
-        storm.vig.addColorStop(1, 'rgba(60,36,16,1)');
+        storm.vig.addColorStop(0, 'rgba(' + vc + ',0)');
+        storm.vig.addColorStop(1, 'rgba(' + vc + ',1)');
       }
       ctx.globalAlpha = 0.6 * (L - 0.3) / 0.7;
       ctx.fillStyle = storm.vig;
@@ -3471,7 +3480,7 @@
       // A mission (or a replay) with no hall and no room (mission 4, 3-4,
       // a no-build escort): just the head count, no red "full" hint.
       var noRoom = !hall && P.cap === 0 && (!live || !!missionInfo());
-      var full = live && p === 1 && !P.defeated && P.pop >= P.cap && !noRoom;
+      var full = live && p === 1 && !P.defeated && !rep.end && P.pop >= P.cap && !noRoom;  // no nag after the end (Bill 4-5)
       // More units than room (buildings lost, Bill 4): a quiet note,
       // not the red "full" nag.
       var over = full && P.pop > P.cap;
@@ -3960,12 +3969,20 @@
               ranged: ['Eyes open.', 'Sling ready.', 'Say where.'],
               fast: ['Saddled.', 'Restless.', 'Where to?'] }
   };
-  var bark = null, barkLast = '', barkAt = 0;
+  // Bill 4-7: a bark could come every 2 s (9-19 a minute for a busy
+  // player) and got samey. Now at least 6 s apart and at most 4 in any
+  // minute; a gather order (the commonest) barks one time in three.
+  // Story barks (folk joining, a side turning) always speak.
+  var bark = null, barkLast = '', barkAt = 0, barkTimes = [];
   function barkFor(units, order) {
     if (!live || !units.length) return;
-    var now = Date.now();
-    // An order may cut a select bark short.
-    if (now - barkAt < 2000 && !(bark && bark.sel && order !== 'select')) return;
+    var now = Date.now(), story = order === 'join' || order === 'turn';
+    while (barkTimes.length && now - barkTimes[0] > 60000) barkTimes.shift();
+    if (!story) {
+      if (now - barkAt < 6000 || barkTimes.length >= 4) return;
+      if (order === 'gather' && Math.random() > 0.34) return;
+    }
+    barkTimes.push(now);
     var u = units[Math.floor(Math.random() * units.length)], k = rep.kinds[u.kind] || {};
     var key = String(k.key || '').replace(/_.*$/, ''), set = BARKS[key] || BARKS.other;
     var lines = order === 'select' ? BARKS.select[key] : order === 'join' ? BARKS.join : order === 'turn' ? BARKS.turn : set[order] || set.move;
@@ -4222,12 +4239,13 @@
   var idleKey = '';
   function updateIdle() {
     if (!live || !rep) return;
-    var n = idleWorkers().length, key = String(n);
+    var n = idleWorkers().length, key = n + (rep.end ? 'e' : '');
     if (key === idleKey) return;
     idleKey = key;
     var b = $('idle');
     b.textContent = 'Idle ' + name('worker') + 's: ' + n;
-    b.classList.toggle('has', n > 0);
+    // No glow once the match is over (Bill 4-11).
+    b.classList.toggle('has', n > 0 && !rep.end);
   }
   // Select the next idle worker after the one selected now.
   function nextIdle() {
@@ -4593,7 +4611,17 @@
       if (best0) out.push(['veteran', 'A fighter with ' + best0 + ' kills']);
       return out;
     }
-    if (won && S[p].bLost === 0) out.push(['untouched', 'Won without losing a building']);
+    // Untouched needs someone who could have touched you (Bill 4-11: a
+    // lesson with no enemy gave it): a rival side, not civilians, that
+    // had units or buildings at some point.
+    var foe = others.some(function (q) {
+      if (civil(q)) return false;
+      if (S[q].trained + S[q].built + S[q].lost + S[q].bLost > 0) return true;
+      var any = false;
+      rep.frames[0].ents.forEach(function (e) { if (e.owner === q && rep.kinds[e.kind].cat !== 'n') any = true; });
+      return any;
+    });
+    if (won && foe && S[p].bLost === 0) out.push(['untouched', 'Won without losing a building']);
     if (S[p].gathered >= 3000 && others.every(function (q) { return S[p].gathered > S[q].gathered; }))
       out.push(['prospector', 'Gathered the most: ' + S[p].gathered]);
     if (mins >= 10 && !S[p].out && S[p].lost > 0 && others.every(function (q) { return S[p].lost * 2 <= S[q].lost; }))
@@ -5163,6 +5191,17 @@
   }
 
   var endCardShown = false, replayCardFor = null;
+  // The top bar at the end says what the card says. The end frame comes
+  // in just before the engine knows the mission's own end (won or lost;
+  // Bill 4-2: "Mission over - No winner" over MISSION FAILED), so this
+  // runs again on the next turn, at the card, and on later messages.
+  function endStatus() {
+    var st = $('live-status');
+    if (!live || !st || !rep || !rep.end) return;
+    var full = gameOverText(rep.end.winner);
+    st.textContent = missionInfo() ? result(rep.end.winner).title : full;
+    st.title = full;
+  }
   function showEndCard() {
     if (!rep || !rep.end || $('endcard')) return;
     var r = result(rep.end.winner), S = matchStats(), np = rep.meta.players || 2;
@@ -5171,10 +5210,7 @@
     // the mission's own end (won or lost) arrived: say the same as the
     // card. A mission's line is long, so just the title there (the top
     // bar would wrap to two rows).
-    if (live && $('live-status')) {
-      $('live-status').textContent = mi ? r.title : gameOverText(rep.end.winner);
-      $('live-status').title = gameOverText(rep.end.winner);
-    }
+    endStatus();
     // A mission: only your column (the other side is the script's).
     var cols = [];
     for (var c = 1; c <= (mi ? 1 : np); c++) cols.push(c);
@@ -5333,6 +5369,9 @@
   }
   function liveOver() {
     if ($('watching')) $('watching').remove();
+    endStatus();
+    setTimeout(endStatus, 0);
+    setTimeout(endStatus, 600);
     syncFogMenu();
     if (!endSounded && rep && rep.end) {
       endSounded = true;
@@ -5627,6 +5666,7 @@
     var t = toastList[toastList.length - 1];
     if (t) t.until = Date.now() + 9000;
   }
+  var sndCap = {}, SND_GAP = { gather: 1.5, deliver: 2 };
   function playFxSounds() {
     var ev = fx.events;
     if (!ev.length) return;
@@ -5640,12 +5680,19 @@
       });
     }
     if (Sfx.isOn() && (live || playing) && speed <= 8) {
+      var nowS = performance.now() / 1000;
       ev.forEach(function (e) {
+        // Gather and drop-off ticks, the most frequent sounds (Bill 4-7:
+        // 100-200 a minute with 12 workers), share a rate cap: about
+        // 40 gathers and 30 drop-offs a minute at most, on screen only.
+        var cap = /^gather/.test(e.type) ? 'gather' : e.type === 'deliver' ? 'deliver' : '';
+        if (cap && nowS - (sndCap[cap] || 0) < SND_GAP[cap]) return;
         var p = proj.toScreen(e.x, e.y, 0);
         var mx = canvas.width * 0.15, my = canvas.height * 0.15;
         if (p.x < -mx || p.y < -my || p.x > canvas.width + mx || p.y > canvas.height + my) return;
         var pan = (p.x / canvas.width) * 2 - 1;
         var gain = 0.35 + 0.65 * Math.min(1, (cam.zoom - 1) / 2 + 0.35);
+        if (cap) sndCap[cap] = nowS;
         Sfx.play(e.type, gain, pan * 0.7);
       });
     }

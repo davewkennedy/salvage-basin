@@ -992,3 +992,51 @@ PASS 17d: arc cards for M5, M9, M10 (next 5412db1 merged)
   opens once by itself (rts.camp2Seen). The Campaign picker groups
   its ten missions under "The Long Well" and "The Wet Season"
   (optgroups; values unchanged).
+
+PASS 18 (fresh session, 2026-12-11 day; Daily challenge, Bill round 4)
+Merged Dale's 5b21888 (Daily challenge engine); native and wasm
+rebuilt. Commits 5c2ec74, 4db8057, 71f431c.
+- Highlight prints with empty ground (fast clock; Bill 4-12), three
+  causes: the storm was logged at the play head, which lags the sim
+  on a fast clock (now the newest frame's tick); an escort has no
+  buildings, so its storm frame sat at the map's middle (now camp,
+  else people, else no storm frame); and army/camp spots were plain
+  averages, which for a split army is empty ground between the halves
+  (now bunchMiddle: the middle of the thickest bunch within 8 tiles).
+  A moment out of your sight (rivals fighting in fog) is drawn with
+  the fog lifted (m.reveal); the match is over. Hook:
+  RtsViewer.highlights() lists moments with near / seen counts.
+  Scratch: boom/hl.js, hl.sh (fast M4), fog1.js (ffa4 replay, fog 1).
+- Daily challenge (Dale: dailyChallenge(), mapMod, kind 'challenge',
+  ?map=challenge; the spec is today's map plus :<mod>):
+  - Title: a card beside Today's map (both 16 px in one row; the
+    postcard is 66 px tall there): a code-drawn badge per twist
+    (modIcon: squalls wind and grit, calm sun on a flat horizon,
+    drought cracked mud and a struck-out drop, lean a slumped sack,
+    rich rusty plates and salt, armed hammer and sling), the twist's
+    name and rules, today's best ("Won today in 14:32 (Hard)", "Tried
+    twice today, not won yet") and the streak.
+  - Map: #mod-chip at the top left (badge, name, "Daily challenge").
+  - End card: the twist's line, "Today's challenge: won/lost" with the
+    streak, and Copy link (the full spec plus &ai, so it is the same
+    map on any day; a toast shows the link if the clipboard says no).
+  - Journal: entries keep mod and challenge (the date); challenge days
+    in localStorage rts.challenge { date: { tries, won, best, ai, mod
+    } } (400 days); a "challenge streak" box. The streak counts days
+    won up to today, or up to yesterday while today is not won.
+    Tearing out the pages clears both.
+  - placeName() takes the 5th spec part. MOD_NAMES in viewer.js is a
+    copy of the engine's names, for replays opened without RTS_LOCAL.
+  - Checked on the real engine: ?map=challenge gave
+    random:lakes:20261211:rot:drought, chip, place name, a conceded
+    loss written to the journal and rts.challenge, the card's streak.
+    Scratch: boom/ch1.sh (J=ch2.json for the play-through).
+- Bill round 4: 4-3 the title over 820 px tall is 680 px wide with a
+  one-line heading (fits at 1920x1080); 4-2 endStatus() sets the top
+  bar again after the end (the end frame comes before missionEnd);
+  4-9 night storms lean grey-blue (by lastTint.night); 4-11 Untouched
+  needs a rival that existed, no idle glow after the end; 4-5 no
+  pop-full nag after the end; 4-7 barks 6 s apart, at most 4 a
+  minute, gather orders one in three; gather/deliver ticks capped
+  (1.5 s / 2 s apart).
+- Not done: the minimap's storm overlay stays brown at night.
