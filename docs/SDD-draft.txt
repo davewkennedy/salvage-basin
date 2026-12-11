@@ -17,6 +17,9 @@ Rev   Date        Author  Description
                           but not built yet.
 0.2   2026-12-07  Dale    Setting recorded; slot-bias fix (sections 7,
                           11); replay export (docs/REPLAY-FORMAT.txt).
+0.3   2026-12-10  Dale    Random maps (4a), AI levels (11), scenarios
+                          (12) and weather (13); old 12-14 are now
+                          14-16.
 
 
 APPROVAL (unsigned)
@@ -173,6 +176,32 @@ covered by building and node footprints. Passability for a movement
 class = terrain allows it AND not occupied. Any change to occupancy
 (building placed or destroyed, node exhausted) increments
 map.version, which invalidates path caches and connectivity labels.
+
+
+4a. RANDOM MAPS  (SRS-RMG-001..008; include/rts/mapgen.h, src/mapgen.cpp)
+------------------------------------------------------------------------------
+A map spec "random:<basin|canyon|lakes>[:<seed>][:rot|mirror]" is
+accepted wherever a map path is (MapDef::loadFile), so every tool,
+replay and replay check works with random maps; the spec is what the
+replay header stores. tools/rts_mapgen prints a map as text or runs
+--check N.
+
+Steps, all integer and from one PCG32 (seed, style):
+  1. Terrain for one half of the map by style: open basin (scattered
+     rock blobs and dunes), canyon (ridges with gaps), dry lakes
+     (water pans with rims).
+  2. Mirror that half onto the other: 180-degree rotation (corner
+     starts) or a left-right mirror (side starts). Everything after
+     this is placed in pairs, so both starts are images of each other.
+  3. Bases: clear a disk round each start, place the HQ, shelter and
+     workers, then resource clusters near each base and in the middle.
+  4. Check: flood fill from player 1's start; every start and every
+     node must be reached (a node counts when it touches a reached
+     tile or a reached node, so 3 x 3 clusters pass); pockets are
+     filled; trained-unit spawn tiles must be images too
+     (trainSpawnTile). A failing try re-rolls (12 tries, the basin
+     style after 8).
+Random maps turn on "weather storms" and "springs refill" (section 13).
 
 
 5. PATHFINDING  (SRS-MOV-001, 002, 005, 008)
@@ -456,7 +485,7 @@ HP are removed at the end of the tick (SRS-CBT-003). Idle combat units
 look for the nearest visible enemy within sight every 8 ticks.
 
 
-11. BASIC AI  (SRS-AI-001..003)
+11. BASIC AI  (SRS-AI-001..004, 007)
 ------------------------------------------------------------------------------
 The AI (BasicAi, src/ai.cpp, part of the library but outside World)
 reads a const World and returns Commands; the caller submits them. It
@@ -480,11 +509,83 @@ from the building's list); attack the nearest remembered enemy
 building when the idle army reaches a threshold (or when nothing more
 is affordable), else scout (the mirrored map point first, then random
 unseen tiles). A worker given an order in one think is not given a
-second one in the same think. Difficulty levels (not built) would
-change thresholds and reaction time, not the rules.
+second one in the same think.
+
+Levels (SRS-AI-004, 007; AiConfig.level). They change thresholds,
+reaction time and a few habits, never the rules or what the AI can
+see:
+  1 easy    thinks every 40 ticks, 7 workers, at most 6 soldiers, no
+            attack before 10 minutes.
+  2 normal  the behaviour above, byte for byte (the perf test hash and
+            every replay saved before levels existed still match).
+  3 hard    20 workers; a second trainer at 14 workers; up to three
+            drop-offs next to nodes its workers carry from more than
+            12 tiles; trains the counter to the enemy army class it
+            has seen most; first attack at 7 soldiers, then 10; skips
+            resources it holds 300 of and moves two surplus gatherers
+            every 30 s; scouts the 8 x 8-tile cell it saw longest ago
+            (it keeps a last-seen tick per cell); hunts visible enemy
+            units when it knows no buildings.
+The level is part of the match setup: rts_live --ai N writes "mode=live
+ai=N" in the replay meta line and verify reads it back; rts_headless
+--ai A,B; the wasm build takes rts_set_ai(N) before rts_start_map.
+tools/ai_levels.sh plays every pair over seeds, maps and swapped sides.
 
 
-12. PERFORMANCE BUDGET  (SRS-MOV-005)
+12. SCENARIOS AND TRIGGERS  (SRS-TRG-001..010, TUT, CMP-001)
+------------------------------------------------------------------------------
+A scenario lives in the map file after the entities (the full line
+list is at the top of include/rts/scenario.h): "title", "victory
+standard|none", then "trigger <id> [every <s>]" blocks of "when" lines
+(all must hold) and "do" lines. Names (kinds, resources, trigger ids)
+are resolved when the World is created, so a typo fails the load with
+its line number.
+
+Run order: each tick after removing the dead and before fog, every
+trigger in file order. A one-shot trigger fires once; "every N" fires
+again N seconds after its last firing while its conditions hold.
+"when fired <id> [s]" chains triggers. Actions change the World
+directly (spawn, give, reveal, send its army, win, lose, storm) or add
+StoryLines (message, objective, complete, fail, mark, unmark, title)
+for the view. Under "victory none" a player with nothing left is not
+defeated; only triggers end the match.
+
+State: fired ticks, objectives, markers, reveals with their end tick,
+lost counts. It is copied with the World (snapshots) and hashed only
+when the map has a scenario, so older maps hash as before.
+
+Output: LiveMatch prints the story as "@T" blocks (title, msg, obj,
+mark, unmark, storm, reset; docs/WASM.txt); keyframes carry the full
+state so a late joiner or a seek sees the same objectives. The web
+build (viewer/local-engine.js) draws them: title banner, objectives
+box, the last three messages, flags on the map, and replaces {key}
+with the display name from the header (data/names-*.txt).
+
+Missions: maps/tutorial_1..4.txt (tests/test_tutorial.cpp scripts a
+player through each one) and maps/campaign_1.txt.
+
+
+13. WEATHER AND WATER  (SRS-WTH-001..006; src/weather.cpp)
+------------------------------------------------------------------------------
+Map lines "weather storms" and "springs refill"; both off by default.
+
+Storms: a phase machine (0 calm, 1 warned, 2 storm) on its own PCG32
+stream (match seed, 0x5354524d), so they do not disturb any other
+random numbers. The first storm is 5-7 minutes in, warned 25 s ahead,
+lasts 40-60 s; the next comes 4-6 minutes after. "do storm <warn>
+<secs>" starts one now. In a storm, sight is max(min(sight, 2),
+sight * 2 / 5) tiles (fog and target picking both use it) and units
+move at 70% speed. A Weather StoryLine is emitted at each change
+("storm warn|on <s>", "storm off").
+
+Springs: every 10 s each living water node gains 1/120 of its full
+amount (5 for a 600 node), never above it.
+An empty node is still removed, so a fully worked spring is gone.
+
+Weather state is hashed only when either rule is on.
+
+
+14. PERFORMANCE BUDGET  (SRS-MOV-005)
 ------------------------------------------------------------------------------
 Target: 300 moving units on 128 x 128 at >= 200 ticks/s (10x real time)
 on the reference PC, single-threaded. The perf smoke test measures and
@@ -497,7 +598,7 @@ with walls); if that matters, the next steps are a smaller budget,
 JPS, or HPA* (section 5.1).
 
 
-13. TESTING
+15. TESTING
 ------------------------------------------------------------------------------
 tests/ builds one executable, rts_tests, with a minimal built-in check
 macro (no external framework to install). CTest runs it plus the float
@@ -513,7 +614,19 @@ checker. Each test names the SRS IDs it covers. Key tests:
     an army and deliveries;
   - perf smoke (separate CTest entry): 300 units, group move and 300
     individual moves; ticks/s, worst tick, all arrived, none in walls.
+  - random maps (test_mapgen): spec parsing, same seed same map,
+    symmetry, reach, fair resources, image spawn tiles; CTest also
+    runs rts_mapgen --check 60;
+  - scenarios (test_scenario): every line parses, bad lines name the
+    line, each condition and action, determinism over a snapshot;
+  - missions (test_tutorial): a scripted player wins each tutorial;
+    campaign 1's story, storm and raids, and a hard AI wins it;
+  - weather (test_weather): off by default, seeded and warned storms,
+    sight and speed cut, springs refill, scenario storms;
+  - AI levels: easy < normal < hard worker counts after 8 minutes.
 Outside CTest: tools/selfplay.sh (AI-vs-AI tally over seeds),
+tools/ai_levels.sh (every AI level pair, sides swapped),
+tools/mapgen_fair.sh (AI vs AI on random maps, tallied by side),
 tools/sidebias.sh (the same seeds with sides swapped, tallied by side
 and slot), build/mirror_check (first tick where mirrored starts stop
 mirroring) and tools/opt_level_check.sh (same hashes from -O0 and -O3
@@ -525,7 +638,7 @@ same after rotating the map 180 degrees (distances, side of a line,
 direction toward a goal), never tile index, scan order or entity ID.
 
 
-14. DESIGNED BUT NOT BUILT YET
+16. DESIGNED BUT NOT BUILT YET
 ------------------------------------------------------------------------------
 Known gaps:
 rally points, walls as their own kind, ages, train-queue cancel, save

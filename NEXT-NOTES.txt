@@ -1,0 +1,100 @@
+SALVAGE BASIN: DALE'S NOTES FOR THE "GO WILD" RUN (dale-next)
+==============================================================================
+Engine, data, maps, tools and the web-build glue (local-engine.js,
+local-worker.js). Boomhauer's notes on the viewer are in BOOM-NOTES.txt.
+Nothing here is deployed; Hank merges into `next`.
+
+WHAT'S NEW
+------------------------------------------------------------------------------
+1. Random maps.
+   Three styles: open basin, canyon and dry lakes. Starts are corners
+   (rotated) or sides (mirrored). Every map is symmetric, every start
+   and resource is reachable, and resources are equal. A spec such as
+   "random:canyon:42:mirror" works anywhere a map path does: tools,
+   replays and replay checks.
+2. Scenario triggers in map files.
+   Title, victory rule, and when/do lines: time, units, buildings,
+   area, stock, fired, lost; message, objective, spawn, reveal, give,
+   send, mark, win, lose, storm. They are deterministic and hashed only
+   where present, so old replays still verify.
+3. Tutorial: four missions.
+   (1) First steps, (2) Water and scrap, (3) Build a camp, (4) Hold the
+   line. The web build shows a title banner, an objectives box, the
+   last three messages and flags on the map.
+4. Campaign mission 1, "The Dry Season".
+   Race the Rust Gate clan to the springs of the Green Hollow. A
+   scripted dust storm at 1:40, store 600 water while raids come every
+   3 minutes, then raze their HQ. You lose if your HQ falls.
+5. Dust storms and water.
+   A storm is warned 25 s ahead. For 40-60 s, sight drops to 2/5 and
+   units move at 70%. The first storm comes 5-7 minutes in, then one
+   every 4-6 minutes, all from the match seed. Springs refill 5 every
+   10 s. Random maps and campaign 1 have both. The web build shows a
+   countdown chip and a moving dust haze.
+6. AI levels: easy, normal (exactly the old AI) and hard.
+   Hard keeps more workers, builds a second trainer and forward
+   drop-offs, counters what it sees, gathers what it is short of,
+   scouts systematically and hunts units. Over 48 matches per pair:
+   hard beat normal 29-15 and normal beat easy 15-4.
+7. Web Map menu (top-bar "Map: ..." button).
+   Pick random (style, layout, seed, Roll, share link), skirmish or a
+   tutorial/campaign mission, plus the Opponent level. Links:
+   ?map=random:basin:42:rot. The title-screen hooks are
+   RTS_LOCAL.startMatch({kind, style, sym, seed, mission, ai}) and
+   RTS_LOCAL.tutorials().
+
+HOW TO TRY IT
+------------------------------------------------------------------------------
+  Web:      tools/build_web.sh, open the page, use the Map button (or
+            Boomhauer's title screen). Try "Mission 1: The Dry Season".
+  Headless: build/rts_headless --map random:lakes:7 --ai 1,3
+            build/rts_live --map maps/campaign_1.txt --ai 3
+            build/rts_mapgen random:canyon:42:mirror     (prints the map)
+            build/rts_mapgen --check 100                 (fairness sweep)
+            bash tools/ai_levels.sh 6 40                 (level vs level)
+            bash tools/mapgen_fair.sh                    (side bias)
+
+TESTS
+------------------------------------------------------------------------------
+84 unit tests, plus CTest 8/8 (mapgen_check is new). Wasm parity
+passes. Web smoke and modes smoke pass; modes smoke covers the Map
+menu, tutorial 1 to its first objective, a hard AI on a random map, and
+the campaign start. check_no_float is green. The perf hash is unchanged
+(a3477cae2c731791). The 12 saved replays in rts-game/matches verify as
+before: 6 match, and 6 older ones mismatched before this run too
+(the 12-08 build gives the same split).
+
+JUDGEMENT CALLS (David: change any of these)
+------------------------------------------------------------------------------
+- The default map is still the hand-made skirmish on a first visit.
+  After that, the last choice is remembered.
+- A random map's seed is the match seed, so "New match" gives a new
+  map. Type a seed in the Map menu to keep one.
+- Random maps always have storms and refilling springs. I could make
+  that a menu option.
+- Springs refill slowly (30 a minute) and an empty spring still
+  disappears. Water stays scarce, but it's worth holding a spring.
+- Storm effect: sight drops to 2/5 (at least 2 tiles) and speed to 70%.
+  Strong enough to feel, short of blind.
+- Missions stay in the tab (sessionStorage), so "New match" replays the
+  mission. A fresh tab goes back to your saved map choice.
+- Mission text uses {key} placeholders, which the display names fill
+  in, so a rename in data/names-*.txt carries through.
+- An "area" trigger counts building centres as well as units, so "build
+  a camp here" works.
+- The AI level rides in the replay meta line ("mode=live ai=N"), and
+  verify reads it. Normal is byte-for-byte the old AI.
+- Campaign raids only come while the Rust Gate army is 5 or less. That
+  stops the rival snowballing, and hard-AI-as-player wins it.
+- Easy may be too easy and hard isn't brutal. No level cleans up the
+  last few stragglers well, so many AI-vs-AI games end with no winner.
+  A human finishes them fine.
+- Server-mode play (live_server.js) ignores @T story lines. Only the
+  wasm build shows them.
+
+KNOWN GAPS / NEXT
+------------------------------------------------------------------------------
+- The campaign doesn't remember completed missions (SRS-CMP-002).
+- The AI ignores storms and has no "mop-up" phase.
+- The storm haze is a CSS overlay. Boomhauer may want to do it in the
+  renderer (RTS_LOCAL.storm says 'off' | 'warn' | 'on').

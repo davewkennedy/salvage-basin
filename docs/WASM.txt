@@ -37,8 +37,9 @@ DATA FILES: --embed-file
   the in-memory file system), so they are inside rts.wasm itself: no
   .data file and no fetch beyond rts.js and rts.wasm. The default paths
   (maps/skirmish_01.txt, data/kinds.txt, data/names-salvage-basin.txt)
-  are relative to the module's working folder, "/". Rebuild the module
-  after changing anything in data/ or maps/.
+  are relative to the module's working folder, "/". The build relinks
+  the module when anything in data/ or maps/ changes (a new file needs
+  build_wasm.sh, which re-runs cmake).
 
 INTERFACE (extern "C", all exported)
   int rts_start(unsigned seed)
@@ -47,6 +48,15 @@ INTERFACE (extern "C", all exported)
       progress. Starts paused (waits for "go"). 0 = ok, nonzero = error
       (1: data or map did not load; 2: replay file not made). Its @H and
       first @K blocks come out of the next rts_tick().
+  int rts_start_map(unsigned seed, const char* map)    (added 12-10)
+      rts_start with another map: a path inside the module
+      ("maps/tutorial_1.txt") or a random map spec
+      ("random:canyon:42:mirror", SDD 4a). NULL or "" = the default.
+  void rts_set_ai(int level)    (added 12-10)
+      The skill of the computer players in the next rts_start or
+      rts_start_map: 1 easy, 2 normal, 3 hard, 0 = as the map says
+      (its "ai" player lines, else normal). Recorded in the replay
+      ("mode=live ai=N").
   void rts_input(const char* line)
       One line of the rts_live stdin language: cmd ..., full, go, pause,
       quit. A trailing \n or \r is dropped. "go" and "pause" print a @P
@@ -58,7 +68,8 @@ INTERFACE (extern "C", all exported)
       One pass of the rts_live loop: if the clock runs (after "go"),
       one sim step; if paused, no step (only a keyframe asked for by
       "full"). Returns all output since the last rts_tick/rts_start
-      (blocks @H @K @D @P @V @E, each ended by "@."), or "" if there is
+      (blocks @H @K @D @P @V @E @T, each ended by "@."; @T is the
+      story of a mission or the weather, see below), or "" if there is
       none. The match ends after the step that makes a winner, or at
       the rts_tick after "quit": that call's text ends with the @E
       block. Later calls return "".
@@ -74,6 +85,17 @@ INTERFACE (extern "C", all exported)
       wasm stack (64 KB), which a replay overflows.
   Each returned pointer stays valid until the next call of the same
   function. cwrap with return type 'string' copies it at once.
+
+  @T lines (only on maps with a scenario or weather; one per line):
+      title <text>              the mission title
+      msg <text>                a message for player 1
+      obj <id> <0|1|2> <text>   an objective: open, done, failed
+      mark <id> <x> <y> <text>  a map marker (tiles)  |  unmark <id>
+      storm warn|on <seconds>   a storm coming in / lasting <seconds>
+      storm off                 calm again
+      reset                     (keyframes) forget the story so far;
+                                the full state follows
+  Text may hold {key} placeholders for display names (data/names-*).
 
   There are no threads: the caller keeps the clock, calling rts_tick()
   20 times a second (TICKS_PER_SEC). Commands are stamped with the
