@@ -277,7 +277,7 @@
     //                not finished yet a line for the win card: "More of
     //                the Wet Season is coming."
     //   night        null on a day map, else { dawnTick } (sim ticks,
-    //                20 a second; 0 = no dawn given). Mission 4: 14400.
+    //                20 a second; 0 = no dawn given). Mission 4: 9600.
     //   playerNames  a mission's clan names by player number, from the
     //                header's "pname" lines ({ 2: 'Ash Wind' }); {} if none
     //   civilSides   players that are townsfolk (header "pcivil <p>", map

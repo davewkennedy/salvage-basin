@@ -354,17 +354,38 @@ when time >= 420
 do message The old ones say this is the last great storm of the dry season.
 do storm 25 50
 
+// Who burned a hall (Bill, playtest 4): ours if our soldiers are near
+// it when it falls, else the other clan did. Either way the objective
+// is done; the line says who did it.
+trigger ashfell_us
+when buildings 2 hq == 0
+when area 1 army 71 51 87 69 >= 1
+do message The hall of the Ash Wind burns. Their riders scatter back into the dunes.
+
+trigger ashfell_rg
+when buildings 2 hq == 0
+when fired !ashfell_us
+do message The Rust Gate burned the hall of the Ash Wind. Their riders scatter back into the dunes.
+
 trigger ashfell
 when buildings 2 hq == 0
 do complete ash
 do unmark ash
-do message The hall of the Ash Wind burns. Their riders scatter back into the dunes.
+
+trigger rustfell_us
+when buildings 3 hq == 0
+when area 1 army 71 2 87 20 >= 1
+do message The hall of the Rust Gate falls. Their young chiefs lay down their arms.
+
+trigger rustfell_aw
+when buildings 3 hq == 0
+when fired !rustfell_us
+do message The Ash Wind burned the hall of the Rust Gate. Its young chiefs lay down their arms.
 
 trigger rustfell
 when buildings 3 hq == 0
 do complete rust
 do unmark rust
-do message The hall of the Rust Gate falls. Their young chiefs lay down their arms.
 
 trigger won
 when fired ashfell
