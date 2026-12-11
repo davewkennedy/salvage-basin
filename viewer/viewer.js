@@ -1204,7 +1204,7 @@
     });
     if (fogView) drawFog(frame);
     lap('memory+fog');
-    drawRings(byId, frame);
+    if (!photo) drawRings(byId, frame);
     lap('rings');
     // Back to front: top-down, buildings first, then units by row;
     // tilted, by depth into the screen.
@@ -1238,11 +1238,13 @@
     lap('daytint');
     drawStorm();
     lap('storm');
-    things.forEach(function (d) { if (!d.mem) drawBar(d, rep.kinds[d.e.kind]); });
-    drawOrders(byId);
-    if (live) drawIdleMarks(byId);
-    drawRallies(byId, frame);
-    drawMarks();
+    if (!photo) {  // photo mode: just the world
+      things.forEach(function (d) { if (!d.mem) drawBar(d, rep.kinds[d.e.kind]); });
+      drawOrders(byId);
+      if (live) drawIdleMarks(byId);
+      drawRallies(byId, frame);
+      drawMarks();
+    }
     lap('bars+orders+marks');
     if (placing >= 0 && mouse.in) drawGhost();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -1258,6 +1260,7 @@
     miniWait -= drawDt;
     if (miniWait <= 0 || !spritesOn) { miniWait = 1 / 15; drawMinimap(frame, cur.list); }
     lap('minimap');
+    if (photo) return;
     if (rep.end && Math.floor(headTick) >= rep.end.tick) drawBanner(result(rep.end.winner));
     else if (live && livePaused) drawPaused();
   }
@@ -2909,6 +2912,7 @@
     var t0 = performance.now();
     draw();
     perf.push(performance.now() - t0);
+    drawPhotoFrame(false);
     playFxSounds();
     updateShake();
     requestAnimationFrame(tick);
@@ -3069,6 +3073,9 @@
       applyTeamColours();
       resize();
     });
+    var pb = el('button', { id: 'photo-btn', role: 'menuitem', 'class': 'mi' }, '<span class="box cam"></span>Photo mode<kbd>P</kbd>');
+    pb.onclick = function (ev) { ev.stopPropagation(); menu.hidden = true; togglePhoto(); };
+    menu.appendChild(pb);
     var pre = el('div', { 'class': 'turn preset' }, '<span>Camera</span>');
     [['top', 'Overhead'], ['tilted', 'Tilted'], ['low', 'Low']].forEach(function (p) {
       var b = el('button', { 'data-p': p[0], title: p[1] + ' view' }, p[1]);
@@ -3089,9 +3096,105 @@
     box.appendChild(menu);
     viewMenuState();
   }
+  // ------------------------------------------------------- photo mode
+  // For screenshots worth keeping: every panel and message steps
+  // aside, the match holds still (live: paused; it resumes on leaving
+  // if it was running), and a small bar gives a rule-of-thirds grid, a
+  // time-of-day slider, an optional film border, and Save picture (the
+  // map as a PNG, framing included). Pan, zoom, tilt and turn as usual.
+  var photo = null;
+  function togglePhoto() {
+    if (!rep) return;
+    if (photo) { leavePhoto(); return; }
+    photo = { wasPaused: live ? livePaused : !playing, grid: false, border: false, phase: phaseTest };
+    if (live && !livePaused) { post('pause'); setLivePaused(true); }
+    if (!live && playing) togglePlay();
+    document.body.classList.add('photo');
+    var dayNow = Fx.dayTint(Math.floor(headTick)).phase;
+    var bar = el('div', { id: 'photo-bar' },
+      '<b>Photo mode</b>' +
+      '<label title="Time of day">Light <input type="range" id="photo-light" min="0" max="1000" value="' + Math.round(dayNow * 1000) + '"></label>' +
+      '<button id="photo-grid" title="Rule-of-thirds grid (not saved)">Grid</button>' +
+      '<button id="photo-border" title="A film border, saved with the picture">Border</button>' +
+      '<button id="photo-save" class="primary">Save picture</button>' +
+      '<button id="photo-exit" title="Leave photo mode (P or Esc)">Done</button>');
+    document.body.appendChild(bar);
+    $('photo-light').oninput = function () { phaseTest = +this.value / 1000; if (!opts.day) { opts.day = true; viewMenuState(); } };
+    $('photo-grid').onclick = function () { photo.grid = !photo.grid; this.classList.toggle('on', photo.grid); };
+    $('photo-border').onclick = function () { photo.border = !photo.border; this.classList.toggle('on', photo.border); };
+    $('photo-save').onclick = savePhoto;
+    $('photo-exit').onclick = leavePhoto;
+    resize();
+  }
+  function leavePhoto() {
+    if (!photo) return;
+    var p = photo;
+    photo = null;
+    phaseTest = p.phase;
+    document.body.classList.remove('photo');
+    if ($('photo-bar')) $('photo-bar').remove();
+    if (live && !p.wasPaused && !(rep && rep.end)) { post('go'); setLivePaused(false); }
+    if (!live && !p.wasPaused) togglePlay();
+    resize();
+  }
+  // Drawn over the map in photo mode: the film border (saved) and the
+  // grid (screen only: the PNG is taken from a frame drawn without it).
+  function drawPhotoFrame(forSave) {
+    if (!photo) return;
+    var W = canvas.width, H = canvas.height, d = view.dpr;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    if (photo.border) {
+      var bw = Math.round(Math.min(W, H) * 0.035);
+      ctx.fillStyle = '#16100b';
+      ctx.fillRect(0, 0, W, bw); ctx.fillRect(0, H - bw, W, bw);
+      ctx.fillRect(0, 0, bw, H); ctx.fillRect(W - bw, 0, bw, H);
+      ctx.strokeStyle = 'rgba(240,200,120,.55)';
+      ctx.lineWidth = Math.max(1, d);
+      ctx.strokeRect(bw + 0.5, bw + 0.5, W - 2 * bw - 1, H - 2 * bw - 1);
+      ctx.font = Math.round(bw * 0.42) + 'px Bahnschrift, "Segoe UI", sans-serif';
+      ctx.fillStyle = 'rgba(240,200,120,.75)';
+      ctx.textBaseline = 'middle';
+      ctx.textAlign = 'left';
+      ctx.fillText('SALVAGE BASIN', bw * 1.2, H - bw / 2);
+      ctx.textAlign = 'right';
+      ctx.fillText(fmtTime(Math.floor(headTick)), W - bw * 1.2, H - bw / 2);
+    }
+    if (photo.grid && !forSave) {
+      ctx.strokeStyle = 'rgba(255,240,210,.35)';
+      ctx.lineWidth = Math.max(1, d);
+      ctx.beginPath();
+      [1, 2].forEach(function (i) {
+        ctx.moveTo(W * i / 3, 0); ctx.lineTo(W * i / 3, H);
+        ctx.moveTo(0, H * i / 3); ctx.lineTo(W, H * i / 3);
+      });
+      ctx.stroke();
+    }
+  }
+  function savePhoto() {
+    // One clean frame (no grid, no hover, no selection marks), then the
+    // canvas as a PNG.
+    var keepSel = selected, keepIn = mouse.in;
+    selected = []; mouse.in = false;
+    draw();
+    drawPhotoFrame(true);
+    selected = keepSel; mouse.in = keepIn;
+    var name = 'salvage-basin-' + new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-') + '.png';
+    canvas.toBlob(function (b) {
+      if (!b) { toast('Could not make the picture', 'info'); return; }
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(b);
+      a.download = name;
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+      Sfx.play('ui');
+    }, 'image/png');
+  }
   window.addEventListener('keydown', function (ev) {
     if (ev.target.tagName === 'INPUT' || ev.target.tagName === 'SELECT' || ev.ctrlKey || ev.altKey || ev.metaKey) return;
     if (titleOpen) return;
+    if (ev.key === 'p' || ev.key === 'P') togglePhoto();
+    if (photo && ev.key === 'Escape') leavePhoto();
     if (ev.key === 'm' || ev.key === 'M') toggleSound();
     if (ev.key === 'n' || ev.key === 'N') toggleDay();
     if (ev.key === 'l' || ev.key === 'L') toggleLife();
@@ -3412,6 +3515,9 @@
       if (o.life !== undefined) opts.life = !!o.life;
       if (o.phase !== undefined) phaseTest = o.phase;
       if (o.fx !== undefined) opts.fx = o.fx;
+      if (o.photo !== undefined && !!o.photo !== !!photo) togglePhoto();
+      if (o.photoGrid !== undefined && photo) photo.grid = !!o.photoGrid;
+      if (o.photoBorder !== undefined && photo) photo.border = !!o.photoBorder;
       if (o.sprites !== undefined) { spritesOn = !!o.sprites; sprites.clear(); rockKey = ''; }
       if (o.prof !== undefined) prof = o.prof ? { frames: 0, ms: {} } : null;
       if (o.cb !== undefined) { opts.cb = !!o.cb; applyTeamColours(); }
