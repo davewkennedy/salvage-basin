@@ -42,13 +42,19 @@ WHAT'S NEW
    Hard keeps more workers, builds a second trainer and forward
    drop-offs, counters what it sees, gathers what it is short of,
    scouts systematically and hunts units. Over 48 matches per pair:
-   hard beat normal 29-15 and normal beat easy 15-4.
+   hard beat normal 32-12 and normal beat easy 15-4. Hard waits until
+   it outnumbers the biggest army it has seen, and attacks under the
+   cover of a dust storm.
 7. Web Map menu (top-bar "Map: ..." button).
    Pick random (style, layout, seed, Roll, share link), skirmish or a
    tutorial/campaign mission, plus the Opponent level. Links:
    ?map=random:basin:42:rot. The title-screen hooks are
    RTS_LOCAL.startMatch({kind, style, sym, seed, mission, ai}) and
    RTS_LOCAL.tutorials().
+8. Today's map: ?map=daily (or the Map menu radio) is one random map
+   for everyone on a UTC day. The seed is the date (20261210), and the
+   style and layout turn with the days. RTS_LOCAL.dailyMap() and
+   startMatch({kind: 'daily'}) let a title screen offer it.
 
 HOW TO TRY IT
 ------------------------------------------------------------------------------
