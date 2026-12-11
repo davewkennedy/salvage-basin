@@ -3539,7 +3539,7 @@
         (live && p === 1 ? ' (you)' : '') + (out ? (civil(p) ? ' <span class="kv">none left out there</span>' : ' <span class="defeated">defeated</span>') : '') + '</div>';
       // The rival's plan (AI personality) and its one-line hint.
       var sty = !out && !(live && p === 1) && aiStyleOf(p);
-      var styHtml = !sty ? '' : '<div class="aistyle"><img alt="" src="' + modIcon('st-' + sty.id) + '"><span>' +
+      var styHtml = !sty ? '' : '<div class="aistyle" data-tip="' + esc(sty.text) + '"><img alt="" src="' + modIcon('st-' + sty.id) + '"><span>' +
         esc(styleLine(p, sty)) + '<small>' + esc(sty.text) + '</small></span></div>';
       if (fogView && p !== fogView) {
         if (out) { html += '</div>'; continue; }

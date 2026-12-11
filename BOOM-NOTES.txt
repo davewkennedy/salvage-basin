@@ -1099,3 +1099,7 @@ wasm rebuilt. Commits a164dcd (Bill r5), then the AI styles commit.
   RTS_LOCAL.objectives (Dale's {gathered} tag); a line naming the
   weir gives a "Scrap for the weir 412 of 800" row (green when met),
   above Objectives done.
+- Merged Dale's 1fa0606 (attackmove in both TYPES maps). Checked live:
+  A, hover (sight ring and plate), left-click: the unit went to order
+  6. Short screens (820 px tall or less): the plan's hint moves to the
+  tooltip, so the side panel needs no scrollbar at 1366x768.
