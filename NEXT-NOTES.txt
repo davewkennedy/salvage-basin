@@ -293,6 +293,56 @@ WHAT'S NEW
    A first version needed 12 with every field open from the start, and
    the plan won in 2:00. The windows and 14 make it a real triage.
 
+25. Bill's playtest 4, first batch (from Hank), and a check from
+   Boomhauer:
+   - MED: the mission 4 halt flickered at night (four halts in 12 s at
+     the Bend, each a new message and a new 75 s countdown): raiders
+     popped in and out of sight. Now "go" waits until it has been
+     clear for 4 s ("every 2 hold 4"), and a halt within 10 s of the
+     last "go" takes up the old countdown silently (World keeps the
+     last since/press; hashed on convoy maps only). The press-on is
+     "when convoy due" (new: halted, and its countdown is up) instead
+     of 75 s of raiders in sight without a break, which flicker also
+     broke. Cost: each leg after the Narrows starts 4 s later. The
+     escort plan still wins 10/10 (5:35-6:06). Test
+     scenario_convoy_halt_flicker.
+   - LOW: mission 5's home scrap runs out (about 14:00). A tip at 3:00
+     points at the old heaps in the middle and a {depot} beside them.
+   - Boomhauer: yes, our idle soldiers did attack mission 7's field
+     folk: with the folk as plain player 3, a soldier at the Reed Field
+     killed all four in 12 s in a test. New map line "player <id>
+     civil": player 1's idle units do not pick that side's units as
+     targets (a direct attack order still works). Iron Ferry raiders
+     may still attack them, by design: the "rafts got there first"
+     lines need it. Constant map rule, not hashed. Replay/@H header
+     line "pcivil <p>"; RTS_LOCAL.civilSides ([3] in mission 7, else
+     []). Test campaign_7_folk_are_civil.
+
+26. Campaign mission 8: "The Pump House" (maps/campaign_8.txt). See
+   THE SECOND ARC, item 8. Night, dawn at 10:00. Nine of us (four
+   Breakers, three Slingers, two Outriders) start on the west shore.
+   Two crossings reach the Iron Ferry's island: the causeway (three
+   watchers at its end, marked by their fire) and the Reed Bank to the
+   north (one watcher). Every watch post is a zone; a watcher that has
+   one of ours in its zone for 5 s without a break sounds the horn
+   (first a warning message). Silencing a lone watcher fast is quiet;
+   three at a post take too long. Two riders patrol the island north
+   and south. The horn brings eight Breakers and two Outriders from
+   the pump house to that post, and fails the optional "quiet"
+   objective. Burn the three rafts (lean-tos at the east landing):
+   the fire wakes four more, who run for the causeway. Win: three or
+   more of us back on the west shore. Lose: fewer than three left, or
+   first light (the crossings flood). Won mission 7: the Old Mill folk
+   mark every post, show the island for 20 s, and add a Slinger.
+   Engine: nothing new (night, leash, area, hold, do flood).
+   Rates (RTS_PLAN_SEEDS=20): the plain plan (Reed Bank, rafts north
+   to south, home the same way) wins 20/20 fresh in 4:05-4:08 and 20/20
+   with mission 7 won (4:20-9:53); the patrol makes it sound the horn
+   in about half. The rash plan (straight over the causeway) loses
+   18/20 (1:14-5:16), wins 2. Bots in our seat: 0/20 hard, 0/20 normal,
+   0/20 hard with carry-overs (no hall: they stand still). Judge it by
+   the scripts.
+
 THE SECOND ARC: "THE WET SEASON" (missions 6-10)
 ------------------------------------------------------------------------------
 Missions 1-5 close the Long Well story: the dry season ends and the well
@@ -330,12 +380,13 @@ Each mission has its own mechanic:
    Engine: "do convert <from> <to> <x0> <y0> <x1> <y1> [<what>]" (a
    group changes sides) and "do flood <ford>" / "do drain <ford>"
    (scripted water with no tide).
-8  THE PUMP HOUSE. A night raid with a fixed band: no hall and no
+8  THE PUMP HOUSE (built). A night raid with a fixed band: no hall and no
    training. Burn the three rafts tied up at the Iron Ferry's island
-   camp and get out. The guards are leashed to their posts. If a guard
-   sees us, a horn calls the camp out, so it plays as stealth by
-   "seen" triggers. Lose: the band falls below three.
-   Engine: nothing new (night, leash, seen, hold).
+   camp and get out. The watchers stay on the island (leash). If one
+   has us in its post for 5 s, a horn calls the camp out, so it plays
+   as stealth ("area" + "hold" per post; item 26). Lose: the band
+   falls below three, or first light.
+   Engine: nothing new (night, leash, area, hold, do flood).
 9  TURNCOATS. Three camps. The Rust Gate cannot decide between us and
    the Iron Ferry. Whoever holds the Market Stones at the third of
    three watches wins the Rust Gate over: their units and buildings
@@ -373,7 +424,9 @@ HOW TO TRY IT
 
 TESTS
 ------------------------------------------------------------------------------
-119 unit tests (missions 6 and 7 added 6: the fords and tide,
+121 unit tests, --skip-perf (mission 8 added 2, a plain and a
+rash plan; playtest 4 added 2, the halt flicker and civil folk;
+missions 6 and 7 added 6: the fords and tide,
 convert/flood/drain, and a plain plan and a rash plan for each;
 missions 4 and 5 added 7: a scripted win and a rash plan for each, the
 ai-none leash, the new scenario lines, night; the FFA
@@ -537,6 +590,12 @@ JUDGEMENT CALLS (David: change any of these)
   the card to read as an ending. The alternative was a separate
   "second campaign" menu entry, but one list is simpler and a player
   can start mission 6 fresh.
+- Mission 8: the horn is "once", kept as player 2's crops (stock
+  res_d): each horn trigger gives one, and every horn and patrol
+  trigger needs it at 0. No new engine state for a flag.
+- Mission 8's horn is close to a loss for a band caught in the open
+  (ten fresh soldiers). It is the point of a stealth mission; the
+  plain plan survives one when it is caught late.
 - Mission 6 counts scrap gathered, not scrap in store. With "store
   600" a player who spent scrap on soldiers or a forward yard went
   backwards, and the forward yard is the point of the mission.
@@ -557,7 +616,9 @@ KNOWN GAPS / NEXT
   now fight on with soldiers when the hall and workers are gone, but
   frozen normal still has no mop-up (23 draws in 160 normal mirrors).
 - The unit counter proposal (JUDGEMENT CALLS) waits on David.
-- Missions 8-10 (THE SECOND ARC has the plan). 6 and 7 are built.
+- Missions 9-10 (THE SECOND ARC has the plan). 6, 7 and 8 are built.
+- Mission 8 wants a hand-played try: whether a person can find the
+  quiet way in the dark, and whether 5 s is fair for a watcher.
 - Missions 6 and 7 want a hand-played try (Bill). Mission 6: the
   tide's timing, the 20 s warning and whether 800 scrap by 20:00 is
   fair for a person. Mission 7: whether the windows read clearly from

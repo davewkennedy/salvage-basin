@@ -713,6 +713,21 @@ Mission 7 added (2026-12-11):
 - "do flood <ford>" / "do drain <ford>": setFord by trigger, said as
   a Flood line (next=0 with no tide); a repeat does nothing. A map
   should not mix them with "tide", which moves every ford at once.
+Bill's playtest 4 (2026-12-11):
+- A "do halt" within 10 s of the "do go" that ended the last halt
+  takes up that halt's since and press ticks and says no message
+  (World keeps convoyGoneAt_, convoyLastSince_, convoyLastPress_,
+  hashed on convoy maps only). Mission 4's "go" triggers are "every 2
+  hold 4", so raiders flickering in and out of sight at night no
+  longer restart the halt.
+- "when convoy due": the convoy is halted and its press tick has come.
+  Mission 4 presses on with it (it was 75 s of raiders in sight
+  without a break, which a flicker also broke).
+- "player <id> civil" (map, id 2+): townsfolk. Player 1's idle units
+  skip that side's units when they pick a target (Idle in
+  World::step); orders and other sides are unchanged. Constant, not
+  hashed. Header line "pcivil <p>" (replay and @H);
+  RTS_LOCAL.civilSides. Mission 7's field folk.
  (tests/test_tutorial.cpp scripts a
 player through each one) and maps/campaign_1..7.txt.
 

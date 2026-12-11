@@ -82,7 +82,8 @@
     { id: 'campaign_4', arc: 1, title: 'Mission 4: The Night Caravan', blurb: 'Escort six water bearers to Lantern Rock by night. The Ash Wind waits along the road.' },
     { id: 'campaign_5', arc: 1, title: 'Mission 5: The Long Well', blurb: 'The finale. The Ash Wind and the Rust Gate both march for the springs, and fight each other too.' },
     { id: 'campaign_6', arc: 2, title: 'Mission 6: High Water', blurb: 'The rains came. Fetch scrap from the Drowned Market across the Old Channel, whose fords flood with the tide.' },
-    { id: 'campaign_7', arc: 2, title: 'Mission 7: The Drowned Fields', blurb: 'Twenty field folk are stranded on knolls in the flood. Fetch them home before the water and the Iron Ferry take them.' }
+    { id: 'campaign_7', arc: 2, title: 'Mission 7: The Drowned Fields', blurb: 'Twenty field folk are stranded on knolls in the flood. Fetch them home before the water and the Iron Ferry take them.' },
+    { id: 'campaign_8', arc: 2, title: 'Mission 8: The Pump House', blurb: "A night raid with nine. Burn the Iron Ferry's three rafts at their island camp and get home before first light. Do not wake the watchers." }
   ];
   var MISSION_KEY = 'rts.mission';
   // Missions won in this browser: { id: 1 }.
@@ -231,6 +232,9 @@
     //                20 a second; 0 = no dawn given). Mission 4: 14400.
     //   playerNames  a mission's clan names by player number, from the
     //                header's "pname" lines ({ 2: 'Ash Wind' }); {} if none
+    //   civilSides   players that are townsfolk (header "pcivil <p>", map
+    //                "player <p> civil"): our units do not attack them on
+    //                their own. Mission 7: [3]. [] if none
     //   convoy       null with no scripted convoy, else { ids: [living
     //                members], halted, since, pressOnAt, reason }
     //                (since/pressOnAt are ticks, 0 while moving; reason
@@ -246,6 +250,7 @@
     fords: null,
     fordsVersion: 0,
     playerNames: {},
+    civilSides: [],
     endHow: '',
     campaignDone: function () { return arcDone(1); },
     arcDone: arcDone,
@@ -387,9 +392,12 @@
       // Mission clan names (header "pname <p> <text>", map "player <p>
       // name"): { 2: 'Ash Wind', 3: 'Rust Gate' }; {} on other maps.
       api.playerNames = {};
+      api.civilSides = [];
       text.split('\n').forEach(function (l) {
         var pm = /^pname (\d+) (.+)$/.exec(l);
         if (pm) api.playerNames[+pm[1]] = pm[2];
+        var pc = /^pcivil (\d+)$/.exec(l);
+        if (pc) api.civilSides.push(+pc[1]);
       });
       if (urlNotice) {
         var note = urlNotice + mapLabel(mapSpec) + ' instead.';

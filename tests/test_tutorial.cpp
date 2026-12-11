@@ -553,7 +553,7 @@ TEST(mission_marks_are_reachable) {
     // it (Bill, CHECK 5: flags on the walled-in centre of a 3x3 heap).
     const char* files[] = {"tutorial_1.txt", "tutorial_2.txt", "tutorial_3.txt", "tutorial_4.txt",
                            "campaign_1.txt", "campaign_2.txt", "campaign_3.txt", "campaign_4.txt",
-                           "campaign_5.txt", "campaign_6.txt", "campaign_7.txt"};
+                           "campaign_5.txt", "campaign_6.txt", "campaign_7.txt", "campaign_8.txt"};
     for (const char* f : files) {
         MapDef m;
         std::string err;
@@ -647,7 +647,7 @@ TEST(mission_endings_have_their_own_words) {
     // (Hank: a quick loss showed the opening briefing.)
     const char* files[] = {"tutorial_1.txt", "tutorial_2.txt", "tutorial_3.txt", "tutorial_4.txt",
                            "campaign_1.txt", "campaign_2.txt", "campaign_3.txt", "campaign_4.txt",
-                           "campaign_5.txt", "campaign_6.txt", "campaign_7.txt"};
+                           "campaign_5.txt", "campaign_6.txt", "campaign_7.txt", "campaign_8.txt"};
     for (const char* f : files) {
         MapDef m;
         std::string err;
@@ -1394,3 +1394,149 @@ TEST(campaign_7_rash_ends_cleanly) {
     }
     std::printf("    rash plan in mission 7:%s\n", ends.c_str());
 }
+
+namespace {
+
+// Mission 8 (The Pump House) as a person plays it: the band keeps
+// together. Every second it fights any Iron Ferry soldier within 6
+// tiles; else it burns the raft at its stop, else it walks on. The plain
+// plan crosses by the Reed Bank (one watcher), burns the rafts north to
+// south and goes home the same way. `rash`: straight over the causeway
+// (three watchers) and past the pump house, home the same way.
+int playMission8(Bot& b, bool rash, int limitSec, int* when) {
+    struct Stop {
+        int x, y;
+        bool raft;
+    };
+    std::vector<Stop> plan = {{17, 7, false},  {31, 7, false},  {52, 10, false}, {67, 12, true},
+                              {66, 18, false}, {67, 25, true},  {66, 31, false}, {67, 38, true},
+                              {66, 31, false}, {66, 18, false}, {52, 10, false}, {33, 7, false},
+                              {10, 7, false}};
+    if (rash)
+        plan = {{31, 25, false}, {67, 25, true},  {67, 12, true}, {67, 38, true},
+                {50, 32, false}, {31, 25, false}, {10, 25, false}};
+    size_t at = 0;
+    b.run(limitSec, [&] {
+        const int sec = int(b.w.tick() / TICKS_PER_SEC);
+        auto g = b.mine("army");
+        if (g.empty()) return;
+        Vec2 mid{0, 0};
+        for (auto id : g) {
+            mid.x += b.w.find(id)->pos.x / int32_t(g.size());
+            mid.y += b.w.find(id)->pos.y / int32_t(g.size());
+        }
+        const Entity* near = nullptr;
+        const Entity* raft = nullptr;
+        int64_t bd = int64_t(6 * TILE_SUB) * (6 * TILE_SUB);
+        const Stop& s = plan[at];
+        for (auto& e : b.w.entities()) {
+            if (!e.alive || e.owner != 2) continue;
+            const KindDef& k = b.w.data().kinds[e.kind];
+            if (k.isUnit()) {
+                int64_t d = dist2(e.pos, mid);
+                if (d < bd) bd = d, near = &e;
+            } else if (s.raft && e.kind == t::kind("shelter") &&
+                       std::abs(tileOf(e.pos.x) - s.x) <= 4 && std::abs(tileOf(e.pos.y) - s.y) <= 4) {
+                raft = &e;
+            }
+        }
+        const bool there = std::abs(tileOf(mid.x) - s.x) <= 2 && std::abs(tileOf(mid.y) - s.y) <= 2;
+        if (std::getenv("RTS_M8_DEBUG") && sec % 15 == 0)
+            std::printf("      %2d:%02d band %zu at %d,%d stop %zu\n", sec / 60, sec % 60, g.size(),
+                        tileOf(mid.x), tileOf(mid.y), at);
+        if (near) b.cmd(CmdType::Attack, g, 0, 0, near->id);
+        else if (raft && there) b.cmd(CmdType::Attack, g, 0, 0, raft->id);
+        else if (there && !raft && at + 1 < plan.size()) ++at;
+        else if (sec % 3 == 0) b.cmd(CmdType::Move, g, s.x, s.y);
+    });
+    if (when) *when = int(b.w.tick() / TICKS_PER_SEC);
+    return b.w.winner();
+}
+
+// Seeds for a plan test: 5, or RTS_PLAN_SEEDS (for the rates in NEXT-NOTES).
+uint64_t planSeeds() {
+    const char* v = std::getenv("RTS_PLAN_SEEDS");
+    return v && std::atoi(v) > 0 ? uint64_t(std::atoi(v)) : 5;
+}
+
+bool saidAny(const Bot& b, const char* what) {
+    for (auto& m : b.said)
+        if (m.find(what) != std::string::npos) return true;
+    return false;
+}
+
+}  // namespace
+
+TEST(campaign_8_winnable) {
+    // The plain plan burns the three rafts and gets home before first
+    // light on five seeds, fresh and with mission 7 won (the posts are
+    // marked, one more slinger).
+    std::string out;
+    for (int carry = 0; carry <= 1; ++carry)
+        for (uint64_t seed = 1; seed <= planSeeds(); ++seed) {
+            std::vector<std::string> flags;
+            if (carry) flags = {"won_campaign_7"};
+            Bot b("campaign_8.txt", flags, seed);
+            CHECK(b.w.night());
+            int when = 0;
+            int win = playMission8(b, false, 12 * 60, &when);
+            std::string last = b.said.empty() ? "" : b.said.back();
+            CHECK_MSG(win == 1 && b.objective("rafts") == 1 && b.objective("out") == 1,
+                      "carry " + std::to_string(carry) + " seed " + std::to_string(seed) + ": winner " +
+                          std::to_string(win) + " at " + mmss(when) + ", last: " + last);
+            if (std::getenv("RTS_M8_DEBUG") && seed == 1 && !carry)
+                for (auto& m : b.said) std::printf("      | %s\n", m.c_str());
+            out += std::string(carry ? " c" : " ") + (win == 1 ? "won " : "lost ") + mmss(when) + "/" +
+                   std::to_string(b.mine("army").size()) + (saidAny(b, "A horn at") ? "h" : "");
+        }
+    std::printf("    plain plan in mission 8 (c = mission 7 won; time/band left, h = horn):%s\n",
+                out.c_str());
+}
+
+TEST(campaign_8_rash_ends_cleanly) {
+    // Straight over the causeway: the watchers there sound the horn. It
+    // must end in a win or a loss that says why, by first light.
+    std::string ends;
+    for (uint64_t seed = 1; seed <= planSeeds(); ++seed) {
+        Bot b("campaign_8.txt", {}, seed);
+        int when = 0;
+        int win = playMission8(b, true, 12 * 60, &when);
+        std::string last = b.said.empty() ? "" : b.said.back();
+        CHECK_MSG(saidAny(b, "A horn at the causeway's end") && b.objective("quiet") == 2,
+                  "seed " + std::to_string(seed) + ": no horn at the causeway");
+        CHECK_MSG(win == 1 || (win == 2 && (last.find("Too few of the band") != std::string::npos ||
+                                            last.find("First light") != std::string::npos)),
+                  "seed " + std::to_string(seed) + ": winner " + std::to_string(win) + " at " + mmss(when) +
+                      ", last: " + last);
+        ends += std::string(" ") + (win == 1 ? "won " : "lost ") + mmss(when);
+    }
+    std::printf("    rash plan in mission 8:%s\n", ends.c_str());
+}
+
+TEST(campaign_7_folk_are_civil) {
+    // "player 3 civil": our idle soldiers near the field folk leave them
+    // alone (Boomhauer: they could kill the people they rescue). The Iron
+    // Ferry's raiders may still attack them (the "rafts got there first").
+    Bot b("campaign_7.txt");
+    CHECK(b.w.civil(3) && !b.w.civil(2) && !b.w.civil(1));
+    EntityId s = b.w.spawnForSetup(t::kind("melee_a"), 1, 52, 10);
+    EntityId r = b.w.spawnForSetup(t::kind("melee_a"), 2, 32, 7);
+    b.run(12, [] {});
+    // Reed Field folk (by our soldier) and Willow Bottom folk (by the
+    // raider): alive, and their hit points.
+    int reed = 0, reedHp = 0, willow = 0;
+    for (auto& e : b.w.entities())
+        if (e.alive && e.owner == 3 && tileOf(e.pos.y) <= 8) {
+            if (tileOf(e.pos.x) > 40) ++reed, reedHp += e.hp;
+            else ++willow;
+        }
+    const Entity* me = b.w.find(s);
+    REQUIRE(me);
+    CHECK_MSG(me->order.type != OrderType::Attack, "our soldier attacks the folk");
+    CHECK_MSG(reed == 4 && reedHp == 4 * b.w.data().kinds[t::kind("worker")].hp,
+              std::to_string(reed) + " Reed Field folk, hp " + std::to_string(reedHp));
+    // The raider at the Willow Bottom does go for them.
+    const Entity* rd = b.w.find(r);
+    CHECK(rd && (rd->order.type == OrderType::Attack || willow < 4));
+}
+
