@@ -96,6 +96,7 @@
     clang:    [0.05, function (t, o) { tone('triangle', 820, 780, t, 0.18, 0.16, o); tone('triangle', 1234, 1200, t, 0.14, 0.1, o); noise('bandpass', 3000, 2000, 4, t, 0.05, 0.25, o); }],
     throw:    [0.05, function (t, o) { noise('bandpass', 500, 1800, 3, t, 0.14, 0.28, o); }],
     die:      [0.08, function (t, o) { noise('lowpass', 600, 150, 1, t, 0.25, 0.4, o); tone('sine', 220, 55, t, 0.25, 0.25, o); }],
+    thunder:  [1.0,  function (t, o) { noise('lowpass', 420, 60, 0.7, t, 2.6, 0.55, o); noise('lowpass', 900, 120, 1, t + 0.05, 0.5, 0.25, o); tone('sine', 48, 32, t, 2.2, 0.3, o); }],
     collapse: [0.3,  function (t, o) { noise('lowpass', 500, 80, 1, t, 1.1, 0.7, o); tone('sine', 70, 35, t, 0.9, 0.5, o); noise('bandpass', 2500, 900, 2, t + 0.05, 0.4, 0.15, o); }],
     place:    [0.1,  function (t, o) { tone('sine', 160, 90, t, 0.12, 0.4, o); noise('lowpass', 700, 200, 1, t, 0.15, 0.25, o); }],
     hammer:   [0.09, function (t, o) { noise('highpass', 2500, 2500, 1, t, 0.03, 0.25, o); tone('triangle', 1050, 980, t, 0.07, 0.12, o); }],
@@ -125,12 +126,66 @@
     s[1](now + 0.005, { gain: gain === undefined ? 1 : gain, pan: pan || 0 });
   }
 
+  // ------------------------------------------------------- ambience
+  // A quiet bed under the effects: desert wind (filtered noise whose
+  // pitch wanders), a dust storm's roar and hiss over it, and at night
+  // insects chirping in short pulse trains. ambience({ wind, storm,
+  // night }) is called by the viewer a few times a second with levels
+  // 0..1; the nodes are made on the first call with sound on, and
+  // every level glides, so nothing clicks.
+  var amb = null;
+  function makeAmbience() {
+    var src = ac.createBufferSource();
+    src.buffer = noiseBuf; src.loop = true;
+    var bed = ac.createGain(); bed.gain.value = 0;
+    var wind = ac.createBiquadFilter(); wind.type = 'bandpass'; wind.frequency.value = 380; wind.Q.value = 0.8;
+    var windG = ac.createGain(); windG.gain.value = 0;
+    var roar = ac.createBiquadFilter(); roar.type = 'lowpass'; roar.frequency.value = 260;
+    var roarG = ac.createGain(); roarG.gain.value = 0;
+    var hiss = ac.createBiquadFilter(); hiss.type = 'highpass'; hiss.frequency.value = 3200;
+    var hissG = ac.createGain(); hissG.gain.value = 0;
+    src.connect(wind); wind.connect(windG); windG.connect(bed);
+    src.connect(roar); roar.connect(roarG); roarG.connect(bed);
+    src.connect(hiss); hiss.connect(hissG); hissG.connect(bed);
+    bed.connect(master);
+    // The wind's pitch and strength wander on two slow LFOs.
+    var lfo = ac.createOscillator(); lfo.frequency.value = 0.07;
+    var lfoG = ac.createGain(); lfoG.gain.value = 160;
+    lfo.connect(lfoG); lfoG.connect(wind.frequency);
+    var lfo2 = ac.createOscillator(); lfo2.frequency.value = 0.113;
+    var lfo2G = ac.createGain(); lfo2G.gain.value = 0.012;
+    lfo2.connect(lfo2G); lfo2G.connect(windG.gain);
+    src.start(); lfo.start(); lfo2.start();
+    bed.gain.setTargetAtTime(1, ac.currentTime, 1.5);
+    return { windG: windG, roarG: roarG, hissG: hissG, night: 0, nextChirp: 0 };
+  }
+  function chirp(t, pan) {
+    // One insect: a train of 3-5 short high pulses.
+    var n = 3 + Math.floor(Math.random() * 3), f = 4200 + Math.random() * 900;
+    for (var i = 0; i < n; i++) tone('sine', f, f * 0.98, t + i * 0.055, 0.03, 0.035, { pan: pan, gain: 1 });
+  }
+  function ambience(o) {
+    if (!on || !ac || ac.state !== 'running') return;
+    if (!amb) amb = makeAmbience();
+    var now = ac.currentTime, storm = o.storm || 0;
+    amb.windG.gain.setTargetAtTime(0.025 + 0.035 * (o.wind || 0) + 0.05 * storm, now, 1.2);
+    amb.roarG.gain.setTargetAtTime(0.16 * storm, now, 1.5);
+    amb.hissG.gain.setTargetAtTime(0.03 * storm, now, 1.5);
+    amb.night = o.night || 0;
+    if (amb.night > 0.3 && storm < 0.2 && now > amb.nextChirp) {
+      chirp(now + 0.02, Math.random() * 1.6 - 0.8);
+      amb.nextChirp = now + 0.6 + Math.random() * 2.2 / amb.night;
+    }
+  }
+
   function setOn(b) {
     on = !!b;
     try { localStorage.setItem('rts.sound', on ? '1' : '0'); } catch (e) { /* */ }
     if (on && ensure()) {
       if (ac.state === 'suspended') ac.resume();
       play('ui');
+    } else if (!on && ac && ac.state === 'running') {
+      ac.suspend();  // the ambience bed stops with everything else
     }
     return on;
   }
@@ -146,7 +201,7 @@
   window.addEventListener('keydown', wake, true);
 
   window.RtsSfx = {
-    play: play, setOn: setOn, isOn: function () { return on; },
+    play: play, setOn: setOn, isOn: function () { return on; }, ambience: ambience,
     setVolume: setVolume, volume: function () { return volume; },
     names: Object.keys(SOUNDS)
   };

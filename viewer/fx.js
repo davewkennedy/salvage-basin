@@ -12,12 +12,17 @@
   'use strict';
 
   var TAU = Math.PI * 2;
-  var MAX_PARTS = 900, MAX_DECALS = 90;
+  var MAX_PARTS = 900, MAX_DECALS = 90, MAX_TRACKS = 1400, TRACK_LIFE = 40;
   var RES_COL = ['#6cc4ee', '#d08a52', '#ffffff', '#a6d050'];
 
   function Fx() {
     this.parts = [];
     this.decals = [];
+    // Tracks in the sand: a ring of [x, y, dx, dy, born, hoof] (map
+    // units), drawn as paired prints that fade over TRACK_LIFE s.
+    this.tracks = new Float32Array(MAX_TRACKS * 6);
+    this.trackN = 0;
+    this.trackAt = 0;
     this.shots = [];
     this.anim = new Map();   // entity id -> { facing, walk, x, y, swing, seen, moving }
     this.events = [];        // for sound: { type, x, y }
@@ -41,7 +46,7 @@
     this.parts.length = 0;
     this.shots.length = 0;
     this.events.length = 0;
-    if (!keepDecals) this.decals.length = 0;
+    if (!keepDecals) { this.decals.length = 0; this.trackN = 0; this.trackAt = 0; }
     this.devils.length = 0;
     this.carrion.length = 0;
     this.anim.forEach(function (a) { a.swing = 0; });
@@ -368,6 +373,14 @@
       a.walk += d * (fast ? 9 : 14);
       turnToward(a, Math.atan2(dy, dx), dt * 10);
       a.dust += d;
+      a.step = (a.step || 0) + d;
+      if (visible && !this.low && a.step > (fast ? 0.5 : 0.32)) {
+        a.step = 0;
+        var o = this.trackAt * 6, T = this.tracks;
+        T[o] = x; T[o + 1] = y; T[o + 2] = dx / d; T[o + 3] = dy / d; T[o + 4] = this.time; T[o + 5] = fast ? 1 : 0;
+        this.trackAt = (this.trackAt + 1) % MAX_TRACKS;
+        if (this.trackN < MAX_TRACKS) this.trackN++;
+      }
       if (visible && a.dust > (fast ? 0.35 : 0.8)) {
         a.dust = 0;
         this.add({ k: 'dust', x: x - Math.cos(a.facing) * 0.15, y: y - Math.sin(a.facing) * 0.15, z: 0.02,
@@ -434,7 +447,34 @@
 
   // ----------------------------------------------------------- drawing
   // Decals lie on the ground: under the units and buildings.
+  // Tracks: four alpha steps, one path each, so a thousand prints cost
+  // four fills. Feet leave two small staggered prints, a strider two
+  // wide hoof marks. Kept flat on the ground (map units).
+  Fx.prototype.drawTracks = function (ctx, proj) {
+    if (!this.trackN) return;
+    var T = this.tracks, now = this.time, paths = [[], [], [], []];
+    for (var i = 0; i < this.trackN; i++) {
+      var o = i * 6, age = now - T[o + 4];
+      if (age > TRACK_LIFE || age < 0) continue;
+      paths[Math.min(3, Math.floor(age / TRACK_LIFE * 4))].push(o);
+    }
+    proj.ground(ctx);
+    for (var b = 0; b < 4; b++) {
+      if (!paths[b].length) continue;
+      ctx.fillStyle = 'rgba(92,64,38,' + (0.4 * (1 - b / 4)).toFixed(3) + ')';
+      ctx.beginPath();
+      for (var j = 0; j < paths[b].length; j++) {
+        var q = paths[b][j], x = T[q], y = T[q + 1], ux = T[q + 2], uy = T[q + 3], px = -uy, py = ux;
+        var w = T[q + 5] ? 0.11 : 0.06, sz = T[q + 5] ? 0.08 : 0.05;
+        ctx.rect(x + px * w - sz / 2, y + py * w - sz / 2, sz, sz);
+        ctx.rect(x - px * w + ux * 0.12 - sz / 2, y - py * w + uy * 0.12 - sz / 2, sz, sz);
+      }
+      ctx.fill();
+    }
+  };
+
   Fx.prototype.drawGround = function (ctx, proj) {
+    this.drawTracks(ctx, proj);
     for (var i = 0; i < this.decals.length; i++) {
       var d = this.decals[i], f = Math.min(1, (d.life - d.age) / 5);
       proj.at(ctx, d.x, d.y, 0);
