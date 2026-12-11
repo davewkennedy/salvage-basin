@@ -763,6 +763,17 @@
       mctx.restore();
     }
     var warn = window.RTS_STORM_TEST || (window.RTS_LOCAL && window.RTS_LOCAL.storm);
+    if (warn === 'warn' || warn === 'on') {
+      var lab = warn === 'on' ? 'DUST STORM' : 'STORM COMING';
+      mctx.font = 'bold ' + Math.round(9 * md) + 'px Bahnschrift, "Segoe UI", sans-serif';
+      mctx.textBaseline = 'bottom';
+      mctx.textAlign = 'left';
+      var lw = mctx.measureText(lab).width + 8 * md;
+      mctx.fillStyle = 'rgba(30,18,8,.8)';
+      mctx.fillRect(3 * md, H - 15 * md, lw, 12 * md);
+      mctx.fillStyle = '#f0c878';
+      mctx.fillText(lab, 7 * md, H - 4 * md);
+    }
     if (warn === 'warn') {
       var pulse = 0.5 + 0.5 * Math.sin(Date.now() / 250);
       mctx.strokeStyle = 'rgba(224,164,88,' + (0.4 + 0.5 * pulse).toFixed(3) + ')';
@@ -1264,10 +1275,7 @@
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     // Brown-out.
     if (L > 0.3) {
-      // If the engine's CSS haze (#storm-haze) is also up, do not brown
-      // out twice: keep only a little of this wash.
-      var hz = document.getElementById('storm-haze');
-      var heavy = (L - 0.3) / 0.7 * (hz && hz.style.opacity === '1' ? 0.3 : 1);
+      var heavy = (L - 0.3) / 0.7;
       ctx.fillStyle = 'rgba(150,100,52,' + (0.42 * heavy).toFixed(3) + ')';
       ctx.fillRect(0, 0, W, H);
       ctx.fillStyle = 'rgba(40,24,10,' + (0.16 * heavy).toFixed(3) + ')';
@@ -1396,7 +1404,7 @@
       var k = rep.kinds[u.e.kind], p = scr(u.x, u.y);
       var up = proj.isTop() || unitDrawR(k) < 6 * d ? unitDrawR(k) * 1.1 : figureH(k) * view.tile + 2 * d;
       var bob = Math.sin(animT * 3 + id) * 2 * d;
-      var x = p.x, y = p.y - up - 9 * d + bob, w = 18 * d, h = 11 * d;
+      var x = p.x, y = p.y - up - 10 * d + bob, w = 22 * d, h = 13 * d;
       if (x < -20 || y < -20 || x > canvas.width + 20 || y > canvas.height + 20) return;
       ctx.globalAlpha = 0.75 + 0.25 * Math.sin(animT * 4 + id);
       ctx.fillStyle = 'rgba(40,28,16,.85)';
@@ -1414,7 +1422,7 @@
       for (var i = -1; i <= 1; i++) {
         var a = Math.max(0, Math.sin(animT * 5 - i * 0.9 + id));
         ctx.beginPath();
-        ctx.arc(x + i * 4.5 * d, y - a * 1.2 * d, 1.4 * d, 0, Math.PI * 2);
+        ctx.arc(x + i * 5.5 * d, y - a * 1.4 * d, 1.7 * d, 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.globalAlpha = 1;
@@ -1513,6 +1521,39 @@
   function kindName(i) { return rep.kinds[i] ? name(rep.kinds[i].key) : '?'; }
   function resName(i) { return name(rep.res[i] || ('res ' + i)); }
 
+  // What a resource is for, from the data: who gives it, what costs it.
+  var resTipCache = { rep: null, tips: [] };
+  function resTip(r) {
+    if (resTipCache.rep !== rep) {
+      resTipCache = { rep: rep, tips: [] };
+      for (var i = 0; i < 4; i++) {
+        var from = [], uses = [];
+        rep.kinds.forEach(function (k, ki) {
+          if (k.cat === 'n' && k.resource === i && from.indexOf(kindName(ki)) < 0) from.push(kindName(ki));
+          if (k.cat !== 'n' && k.cost && k.cost[i] > 0) uses.push(kindName(ki) + ' ' + k.cost[i]);
+        });
+        resTipCache.tips[i] = resName(i) + (from.length ? ': gathered at ' + from.join(', ') + '.' : '.') +
+          (uses.length ? ' Pays for: ' + uses.join(', ') + '.' : '');
+      }
+    }
+    return resTipCache.tips[r] || '';
+  }
+  // One floating tip for every [data-tip] in the HUD (the panel is
+  // redrawn often, so the target is found from the pointer each move).
+  var hudTip = null;
+  document.addEventListener('mousemove', function (ev) {
+    var t = ev.target && ev.target.closest ? ev.target.closest('[data-tip]') : null;
+    if (!t) { if (hudTip) hudTip.hidden = true; return; }
+    if (!hudTip) { hudTip = document.createElement('div'); hudTip.id = 'hud-tip'; document.body.appendChild(hudTip); }
+    if (hudTip.textContent !== t.dataset.tip) hudTip.textContent = t.dataset.tip;
+    hudTip.hidden = false;
+    var w = hudTip.offsetWidth, h = hudTip.offsetHeight;
+    var x = Math.min(innerWidth - w - 8, ev.clientX + 12), y = ev.clientY + 16;
+    if (y + h > innerHeight - 4) y = ev.clientY - h - 10;
+    hudTip.style.left = Math.max(4, x) + 'px';
+    hudTip.style.top = y + 'px';
+  });
+
   function fmtTime(ticks) {
     var s = Math.floor(ticks / (rep.meta.tps || 20));
     return Math.floor(s / 60) + ':' + ('0' + (s % 60)).slice(-2);
@@ -1544,7 +1585,7 @@
         continue;
       }
       html += '<div class="res">';
-      for (var r = 0; r < 4; r++) html += '<span><img class="ri" alt="" src="' + Art.resourceIcon(r, 32) + '"><span class="kv">' + esc(resName(r)) + '</span> ' + P.stock[r] + '</span>';
+      for (var r = 0; r < 4; r++) html += '<span data-tip="' + esc(resTip(r)) + '"><img class="ri" alt="" src="' + Art.resourceIcon(r, 32) + '"><span class="kv">' + esc(resName(r)) + '</span> ' + P.stock[r] + '</span>';
       html += '</div>';
       // Pop: units / room (round 3, Peggy N6: "Pop 12/0" was hard to
       // read). Full: say what adds room.
@@ -1552,9 +1593,9 @@
       html += '<div><span class="kv" title="Units you have / room for units. ' + esc(name('shelter')) +
         's and the ' + esc(name('hq')) + ' add room.">Pop</span> ' + P.pop + ' of ' + P.cap + ' room' +
         (full ? ' <span class="popfull">(' + esc(popFullHint(fr)) + ')</span>' : '') +
-        ' &nbsp;<span class="kv">' + esc(name('worker')) + 's</span> ' + wk +
-        ' &nbsp;<span class="kv">Army</span> ' + army +
-        ' &nbsp;<span class="kv">Bldg</span> ' + bld + '</div></div>';
+        ' &nbsp;<span class="kv" data-tip="' + esc(name('worker')) + 's gather resources and build. Idle ones wear a ... bubble; the Idle button or . picks the next.">' + esc(name('worker')) + 's</span> ' + wk +
+        ' &nbsp;<span class="kv" data-tip="Fighters: every unit that does not gather.">Army</span> ' + army +
+        ' &nbsp;<span class="kv" data-tip="Buildings standing, finished or not.">Bldg</span> ' + bld + '</div></div>';
     }
     var t = Math.floor(headTick);
     html += '<div class="kv">' + esc(String(rep.meta.map || '')) + ', seed ' + esc(String(rep.meta.seed)) +
@@ -1735,7 +1776,7 @@
 
   function drawGhost() {
     var k = rep.kinds[placing], g = ghostTile();
-    var ok = !placeProblem(g);
+    var why = placeProblem(g), ok = !why;
     // The building itself, see-through, then a green or red footprint.
     proj.at(ctx, g.x + k.size / 2, g.y + k.size / 2, 0);
     ctx.globalAlpha = 0.5;
@@ -1751,6 +1792,23 @@
     ctx.strokeRect(g.x, g.y, k.size, k.size);
     ctx.setLineDash([]);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
+    // Why not, said right under the footprint.
+    if (why && typeof why === 'string') {
+      var d = view.dpr, p = proj.toScreen(g.x + k.size / 2, g.y + k.size, 0);
+      ctx.font = Math.round(12 * d) + 'px Bahnschrift, "Segoe UI", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      why = why.charAt(0).toUpperCase() + why.slice(1);
+      var tw = ctx.measureText(why).width + 14 * d, ty = p.y + 14 * d;
+      ctx.fillStyle = 'rgba(40,16,10,.85)';
+      Art.roundRect(ctx, p.x - tw / 2, ty - 9 * d, tw, 18 * d, 3 * d);
+      ctx.fill();
+      ctx.strokeStyle = '#ff7a6a';
+      ctx.lineWidth = Math.max(1, d);
+      ctx.stroke();
+      ctx.fillStyle = '#ffd2c8';
+      ctx.fillText(why, p.x, ty);
+    }
   }
 
   // ------------------------------------------------------------ picking
@@ -2286,6 +2344,7 @@
     }
     var info = {
       kinds: rep.kinds, sub: sub(), team: team, roleOf: roleOf,
+      nameOf: kindName, mine: function (e) { return live ? e.owner === 1 : (speed <= 4 && (!fogView || e.owner === fogView)); },
       see: null
     };
     for (var i = observedIdx; i < fi; i++) {
@@ -2468,7 +2527,7 @@
         '<option value="canyon">Canyon</option><option value="lakes">Dry lakes</option></select></div>' : '') +
       (tuts.length ? '<div class="row"><button id="title-tutorial" class="big">Tutorial<small id="title-tut-blurb"></small></button>' +
         '<select id="title-mission" title="Lesson">' + tuts.map(function (m, i) {
-          return '<option value="' + i + '">' + esc(m.title || m.id) + '</option>';
+          return '<option value="' + i + '">' + (m.done ? '✓ ' : '') + esc(m.title || m.id) + '</option>';
         }).join('') + '</select></div>' : '') +
       (hasAi ? '<div class="row ai-pick" role="radiogroup" aria-label="Opponent"><span>Opponent</span>' +
         [[1, 'Easy'], [2, 'Normal'], [3, 'Hard']].map(function (a) {
@@ -2528,6 +2587,9 @@
     };
     if ($('title-tutorial')) {
       var tutBlurb = function () { $('title-tut-blurb').textContent = tuts[+$('title-mission').value].blurb || 'Learn the basics'; };
+      // Start on the first lesson not finished yet.
+      var firstOpen = tuts.findIndex(function (m) { return !m.done; });
+      if (firstOpen > 0) $('title-mission').value = String(firstOpen);
       $('title-mission').onchange = tutBlurb;
       tutBlurb();
       $('title-tutorial').onclick = function () {

@@ -140,6 +140,7 @@
           self.dust(tx(e), ty(e), 5, 0.6);
           self.ring(tx(e), ty(e), 0.7, '255,233,168', 0.6);
           self.event('spawn', tx(e), ty(e));
+          if (info.nameOf && info.mine && info.mine(e)) self.text(tx(e), ty(e) - 0.3, '+ ' + info.nameOf(e.kind), '#ffe9a8');
         }
         return;
       }
@@ -179,6 +180,7 @@
           self.ring(tx(e), ty(e), k.size * 0.9, '255,233,168', 0.8);
           self.sparks(tx(e), ty(e), 1, 10, '#fff2c0', 1.2);
           self.event('built', tx(e), ty(e));
+          if (info.nameOf && info.mine && info.mine(e)) self.text(tx(e), ty(e) - k.size * 0.3, info.nameOf(e.kind) + ' ready', '#bfe8a0');
         } else if (!e.built && e.progress > p.progress) {
           var last = self.lastHammer.get(e.id) || 0;
           if (self.time - last > 0.45) {

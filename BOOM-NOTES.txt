@@ -234,3 +234,32 @@ PASS 6 (dust storms on the canvas; opponent skill)
   it (Dale's engine runs missions without the skirmish AI).
 - Tests (after rebuilding the wasm for Dale's campaign map): parser
   13/13, viewer smoke, web smoke, modes smoke all pass.
+
+PASS 7 (polish list)
+--------------------
+- Alerts: an "under attack" toast is clickable (and shows a J key):
+  click it or press J and the camera glides to the spot (about half a
+  second, eased). Any other camera move cancels the glide.
+- Minimap: a brass-edged instrument window with corner rivets; units
+  as outlined dots on top, buildings as outlined blocks (faded while
+  unfinished), resources as diamonds, a soft vignette, the area
+  outside the view dimmed, the view outline in brass. Dust storms
+  brown it out with drifting bands and a DUST STORM / STORM COMING
+  label; the frame pulses during the warning.
+- Idle salvagers wear a small bobbing "..." bubble on the map.
+- Rally flag: a rippling swallowtail banner with a stripe, a pole with
+  a brass knob, and a ring pulsing outward on the ground.
+- HUD tooltips: hover a resource in a player panel for where it comes
+  from and what it pays for (built from the game data, so it stays
+  right when Dale changes costs); Salvagers / Army / Bldg explain
+  themselves too. One styled floating tip.
+- Placing a building on a bad spot says why under the footprint
+  ("Not explored yet", "Rock or water in the way", ...).
+- Floating labels: "+ Salvager" when your unit is trained, "Lean-to
+  ready" when your building finishes (replays: the fog player's, or
+  everyone's with no fog; off above 4x).
+- Title screen: finished lessons get a tick (tutorials() .done) and
+  the picker starts on the first unfinished one.
+- Removed the #storm-haze fallback (Dale dropped the haze).
+- Tests: parser 13/13, viewer smoke (ports 8477/8478; 8474 was busy),
+  web smoke and modes smoke (8472/8473) all pass.
