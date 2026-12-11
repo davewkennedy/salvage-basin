@@ -43,7 +43,9 @@ const LATEST = `(() => {
     const cdp = B.cdp;
     await cdp('Page.navigate', { url: 'http://localhost:' + port + '/' });
     let st = null;
-    for (let i = 0; i < 50; i++) {
+    // Waits are on conditions with generous limits (Hank: a busy
+    // machine, three builds at once, made a fixed wait run out).
+    for (const t0 = Date.now(); Date.now() - t0 < 40000;) {
       await sleep(200);
       st = await evalJs(LATEST).catch(() => null);
       if (st && st.ents.length) break;
@@ -56,8 +58,11 @@ const LATEST = `(() => {
     // units read on any map size.
     check(camL.zoom >= 2 && Math.abs(camL.tile - 44) < 1.5, 'live play starts zoomed in on the base (zoom ' + camL.zoom + ', tile ' + camL.tile + ' px)');
     const t0 = st.tick;
-    await sleep(1500);
-    st = await evalJs(LATEST);
+    for (const w0 = Date.now(); Date.now() - w0 < 15000;) {
+      await sleep(250);
+      st = await evalJs(LATEST);
+      if (st.tick > t0 + 10) break;
+    }
     check(st.tick > t0 + 10, 'the sim clock runs (tick ' + t0 + ' -> ' + st.tick + ')');
     await shot('live-1-start.png');
 
@@ -224,7 +229,7 @@ const LATEST = `(() => {
       const near = await evalJs(`RtsViewer.toPage(${(mx - 3) * 256 + 128}, ${my * 256 + 128})`);
       await click(near.x, near.y, 'right');
       let seen = false;
-      for (let i = 0; i < 60 && !seen; i++) {
+      for (const w0 = Date.now(); Date.now() - w0 < 40000 && !seen;) {
         await sleep(250);
         seen = await evalJs(`(() => { const s = RtsViewer.state(), r = s.rep; return r.frames[RtsReplay.frameAt(r, Math.floor(s.headTick))].exp[1][${my} * r.w + ${mx}] === 1; })()`);  // the frame on screen
       }
@@ -232,15 +237,19 @@ const LATEST = `(() => {
       const mp = await evalJs(`RtsViewer.toPage(${mid.x}, ${mid.y})`);
       await click(mp.x, mp.y, 'right');
       let said = false;
-      for (let i = 0; i < 40 && !said; i++) {
+      for (const w0 = Date.now(); Date.now() - w0 < 20000 && !said;) {
         await sleep(250);
         said = (await toasts()).some((t) => t.indexOf('no way to reach') >= 0);
       }
       await shot('live-5-feedback.png');
       check(said, 'right-click on the middle heap says it will gather the nearest one');
-      await sleep(4000);
-      st = await evalJs(LATEST);
-      const w1n = st.ents.find((e) => e.id === wid);
+      let w1n = null;
+      for (const w0 = Date.now(); Date.now() - w0 < 20000;) {
+        await sleep(250);
+        st = await evalJs(LATEST);
+        w1n = st.ents.find((e) => e.id === wid);
+        if (w1n && (w1n.order === 2 || w1n.order === 3) && w1n.target !== mid.id) break;
+      }
       check(w1n && (w1n.order === 2 || w1n.order === 3) && w1n.target !== mid.id,
         'the worker gathers another heap (order ' + (w1n && w1n.order) + ', target ' + (w1n && w1n.target) + ')');
     }
@@ -310,7 +319,7 @@ const LATEST = `(() => {
     await sleep(400);
     await B.cdp('Page.reload', {});
     let ok = false;
-    for (let i = 0; i < 50 && !ok; i++) {
+    for (const w0 = Date.now(); Date.now() - w0 < 30000 && !ok;) {
       await sleep(200);
       ok = await evalJs('!!(window.RtsViewer && RtsViewer.state().rep && RtsViewer.state().paused)').catch(() => false);
     }

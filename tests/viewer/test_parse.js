@@ -233,6 +233,15 @@ test('pcivil lines list the townsfolk sides', () => {
   eq(r.pcivil[0], 3);
 });
 
+test('pstyle lines give the AI personalities', () => {
+  eq(Object.keys(R.parse(tiny()).pstyles).length, 0);
+  const r = R.parse(tiny().replace('\nF 0\n', '\npstyle 2 turtle Wall-keepers|They wall in and ride out late.\nF 0\n'));
+  eq(r.pstyles[2].id, 'turtle');
+  eq(r.pstyles[2].name, 'Wall-keepers');
+  eq(r.pstyles[2].text, 'They wall in and ride out late.');
+  eq(r.warnings.length, 0);
+});
+
 // Optional: a real replay from rts_headless.
 const [realPath, wantEnts, wantHash] = process.argv.slice(2);
 if (realPath) {

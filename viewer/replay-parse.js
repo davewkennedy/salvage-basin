@@ -4,8 +4,9 @@
 (function (root) {
   'use strict';
 
-  var ORDER_NAMES = ['Idle', 'Move', 'Gather', 'Return', 'Attack', 'Construct'];
-  var CMD_NAMES = ['Move', 'Stop', 'Gather', 'Attack', 'Build', 'Train', 'Rally', 'Concede'];
+  // 6: attack-move, walking (fighting on the way shows as Attack).
+  var ORDER_NAMES = ['Idle', 'Move', 'Gather', 'Return', 'Attack', 'Construct', 'Attack-move'];
+  var CMD_NAMES = ['Move', 'Stop', 'Gather', 'Attack', 'Build', 'Train', 'Rally', 'Concede', 'AttackMove'];
 
   function toInt(s, line, what) {
     var n = parseInt(s, 10);
@@ -87,6 +88,9 @@
       pnames: {},
       // Townsfolk sides, not enemies ("pcivil <n>", M7's field folk).
       pcivil: [],
+      // Computer players' personalities ("pstyle <p> <id> <name>|<text>",
+      // SRS-AI-008): { 2: { id, name, text } }.
+      pstyles: {},
       // Things this reader could not use, e.g. a command type from a
       // newer build (round 3: old builds skipped them silently).
       warnings: []
@@ -155,6 +159,12 @@
       case 'pname':
         r.pnames[toInt(f[1], n, 'player')] = f.slice(2).join(' ');
         break;
+      case 'pstyle': {
+        var rest = f.slice(3).join(' '), bar = rest.indexOf('|');
+        r.pstyles[toInt(f[1], n, 'player')] = { id: f[2] || '', name: bar < 0 ? rest : rest.slice(0, bar),
+          text: bar < 0 ? '' : rest.slice(bar + 1) };
+        break;
+      }
       case 'pcivil':
         r.pcivil.push(toInt(f[1], n, 'player'));
         break;
