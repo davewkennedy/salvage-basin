@@ -1,6 +1,10 @@
 #!/bin/bash
 # Start playable mode (WSL side). tools/play.ps1 calls this from Windows.
-#   bash tools/play.sh [port] [seed] [token]
+#   bash tools/play.sh [port] [seed] [token] [--ai hard] [--style rusher]
+#                      [--mopup]
+# Anything after the token goes to live_server.js (and on to rts_live):
+# --ai 1|2|3|easy|normal|hard, --style plain|rusher|boomer|turtle|auto,
+# --mopup. Use - for an empty seed or token.
 # Builds if needed, then runs the live server until Ctrl+C. Exits with
 # code 3 if the port is busy (checked before building, and again by the
 # server when it binds). BUILD_DIR=dir builds there (default build).
@@ -11,6 +15,8 @@ port="${1:-8342}"
 seed="${2:-}"
 [ "$seed" = "-" ] && seed=""
 token="${3:-}"
+[ "$token" = "-" ] && token=""
+shift $(( $# < 3 ? $# : 3 ))
 B="${BUILD_DIR:-build}"
 command -v node > /dev/null || { echo "node is not installed in WSL"; exit 1; }
 if (exec 3<> "/dev/tcp/127.0.0.1/$port") 2> /dev/null; then
@@ -26,4 +32,4 @@ bash tools/build.sh --no-test > "$B/play-build.log" 2>&1 || {
 args=(--port "$port" --sim "$B/rts_live")
 [ -n "$seed" ] && args+=(--seed "$seed")
 [ -n "$token" ] && args+=(--token "$token")
-exec node tools/live_server.js "${args[@]}"
+exec node tools/live_server.js "${args[@]}" "$@"

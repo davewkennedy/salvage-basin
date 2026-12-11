@@ -2,7 +2,8 @@
 # From PowerShell, in the rts-game folder:
 #   powershell -ExecutionPolicy Bypass -File tools\play.ps1
 # Options: -Port 8342 (1024-65535; the team uses 8300-8399) -Seed 7
-#          -NoBrowser
+#          -NoBrowser -Ai hard (easy, normal, hard or 1-3)
+#          -Style rusher (plain, rusher, boomer, turtle, auto) -MopUp
 # Starts the sim server in WSL and opens http://localhost:<port>/ in
 # the default browser once THIS server answers. Press Ctrl+C in this
 # window to stop the server.
@@ -11,7 +12,10 @@
 param(
     [int]$Port = 8342,
     [int]$Seed = -1,
-    [switch]$NoBrowser
+    [switch]$NoBrowser,
+    [string]$Ai = "",
+    [string]$Style = "",
+    [switch]$MopUp
 )
 if ($Port -lt 1024 -or $Port -gt 65535) {
     Write-Host "Port $Port is out of range: use 1024-65535 (e.g. 8342)."
@@ -74,6 +78,9 @@ if (-not $NoBrowser) {
 # (PowerShell 5.1 drops empty arguments, so "no seed" is "-".)
 $seedArg = if ($Seed -ge 0) { "$Seed" } else { '-' }
 $wslArgs = @('-e', 'bash', "$wslRoot/tools/play.sh", "$Port", $seedArg, $token)
+if ($Ai) { $wslArgs += @('--ai', $Ai) }
+if ($Style) { $wslArgs += @('--style', $Style) }
+if ($MopUp) { $wslArgs += '--mopup' }
 & wsl @wslArgs
 $code = $LASTEXITCODE
 if ($job) {

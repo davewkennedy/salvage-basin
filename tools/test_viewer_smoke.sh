@@ -49,6 +49,23 @@ done
 timeout 60 node tests/viewer/stuck_smoke.js $port "$shots" || fail=1
 kill -INT $srv
 wait $srv
+
+# Skill, plan and mop-up reach rts_live (Bill CHECK 6-6): the stream's
+# meta and pstyle lines say so. A bad --ai is refused before a match.
+node tools/live_server.js --port $port --seed 3 --sim "$bin/rts_live" --out-dir "$bin/smoke-live" --ai hard --style turtle --mopup >> "$bin/smoke-server.log" 2>&1 &
+srv=$!
+for i in $(seq 1 50); do
+    curl -s -m 1 -o /dev/null "http://127.0.0.1:$port/samples.js" && break
+    sleep 0.2
+done
+head=$(curl -s -m 2 "http://127.0.0.1:$port/events" | head -c 4000)
+kill -INT $srv
+wait $srv
+echo "$head" | grep -q "mode=live ai=3 style=turtle mopup=1" || { echo "FAIL live_server --ai/--style/--mopup meta"; fail=1; }
+echo "$head" | grep -q "pstyle 2 turtle Wall-keepers" || { echo "FAIL live_server --style pstyle"; fail=1; }
+if node tools/live_server.js --port $port --sim "$bin/rts_live" --ai super > /dev/null 2>&1; then
+    echo "FAIL live_server took --ai super"; fail=1
+fi
 rm -rf "$bin/smoke-live"
 [ $fail = 0 ] || cat "$bin/smoke-server.log"
 exit $fail

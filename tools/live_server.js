@@ -3,7 +3,13 @@
 // client. Player 1 is you; player 2 is the basic AI.
 //   node tools/live_server.js [--port 8342] [--seed N] [--map F]
 //                             [--out-dir matches] [--sim build/rts_live]
-//                             [--token T]
+//                             [--token T] [--ai 1|2|3|easy|normal|hard]
+//                             [--style plain|rusher|boomer|turtle|auto]
+//                             [--mopup]
+// --ai, --style and --mopup go to rts_live as they are (words become
+// 1-3): the computer player's skill (none: the map's, normal on the
+// skirmish map), its plan (easy and hard only) and whether a beaten AI
+// ends the match. They ride in the replay's meta; New match keeps them.
 // If the port is busy it says so and exits with code 3 before starting
 // a match (no stray replay is written).
 // Then open http://localhost:8342/ in a browser (Windows browsers reach
@@ -42,6 +48,15 @@ const host = arg('--host', '127.0.0.1');
 const outDir = arg('--out-dir', 'matches');
 const simPath = path.resolve(root, arg('--sim', 'build/rts_live'));
 const token = arg('--token', '');
+const LEVELS = { easy: '1', normal: '2', hard: '3' };
+const aiArg = String(arg('--ai', '')).toLowerCase().split(',')
+  .map((v) => LEVELS[v] || v).join(',');
+const styleArg = String(arg('--style', '')).toLowerCase();
+const mopUp = args.includes('--mopup');
+if (aiArg && !/^[1-3](,[1-3])*$/.test(aiArg)) throw new Error('bad --ai (1-3, easy, normal, hard)');
+if (styleArg && !/^(plain|rusher|boomer|turtle|auto)(,(plain|rusher|boomer|turtle|auto))*$/.test(styleArg))
+  throw new Error('bad --style (plain, rusher, boomer, turtle, auto)');
+const simExtra = [].concat(aiArg ? ['--ai', aiArg] : [], styleArg ? ['--style', styleArg] : [], mopUp ? ['--mopup'] : []);
 if (!(port >= 1024 && port < 65536)) throw new Error('bad --port');
 
 // ------------------------------------------------------------- the game
@@ -54,7 +69,7 @@ function startGame() {
   fs.mkdirSync(path.resolve(root, outDir), { recursive: true });
   const out = path.join(outDir, 'live-' + new Date().toISOString().replace(/[:.]/g, '-') + '.rtsr');
   const proc = spawn(simPath,
-    ['--seed', String(seed), '--map', mapPath, '--out', out], { cwd: root });
+    ['--seed', String(seed), '--map', mapPath, '--out', out].concat(simExtra), { cwd: root });
   const g = { proc, header: null, ended: false, endLine: null, out, seed, paused: false };
   game = g;
   let buf = '', cur = null;
@@ -75,7 +90,7 @@ function startGame() {
     if (!g.ended) console.log('rts_live exited (' + code + ')');
     g.ended = true;
   });
-  console.log('match started: seed ' + seed + ', replay ' + out);
+  console.log('match started: seed ' + seed + ', ' + (simExtra.join(' ') || 'map defaults') + ', replay ' + out);
 }
 
 function onBlock(g, b) {
