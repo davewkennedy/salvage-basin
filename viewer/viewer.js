@@ -3427,6 +3427,9 @@
       if (ev.shiftKey && e) {
         var i = selected.indexOf(e.id);
         if (i >= 0) selected.splice(i, 1); else selected.push(e.id);
+      } else if (ev.detail >= 2 && e && live && e.owner === 1 && rep.kinds[e.kind].cat === 'u') {
+        // A double-click on your unit: every one of that kind on screen.
+        selected = sameKindOnScreen(e);
       } else {
         selected = e ? [e.id] : [];
       }
@@ -3443,9 +3446,49 @@
       });
       selected = ev.shiftKey ? selected.concat(picked.filter(function (id) { return selected.indexOf(id) < 0; })) : picked;
     }
-    if (selected.length && selected.join() !== before) Sfx.play('select');
+    if (selected.length && selected.join() !== before) { Sfx.play('select'); selectPop(before); }
     updateBuildPanel();
   });
+  // Your units of e's kind that are on screen (double-click).
+  function sameKindOnScreen(e) {
+    var out = [], W = canvas.width, H = canvas.height;
+    currentEntities().list.forEach(function (dd) {
+      if (dd.e.owner !== 1 || dd.e.kind !== e.kind) return;
+      var p = scr(dd.x, dd.y);
+      if (p.x >= 0 && p.y >= 0 && p.x <= W && p.y <= H) out.push(dd.e.id);
+    });
+    return out.length ? out : [e.id];
+  }
+  // Every fighting unit of yours, anywhere (the , key).
+  function selectArmy() {
+    if (!live || !rep) return;
+    var before = selected.join(), fr = rep.frames[rep.frames.length - 1], bear = bearerSet(), out = [];
+    fr.ents.forEach(function (e) {
+      var k = rep.kinds[e.kind];
+      if (e.owner === 1 && k.cat === 'u' && !(k.carry > 0) && !bear[e.id]) out.push(e.id);
+    });
+    if (!out.length) { toast('No army to select', 'info'); return; }
+    selected = out;
+    if (selected.join() !== before) { Sfx.play('select'); selectPop(before); }
+    updateBuildPanel();
+  }
+  // Newly selected units flash a small ring that spreads and fades
+  // (up to 16 of them), so a selection is felt as well as seen.
+  function selectPop(before) {
+    if (lowFx()) return;
+    var was = {}, n = 0;
+    String(before || '').split(',').forEach(function (id) { was[id] = true; });
+    var cur = currentEntities(), by = new Map();
+    cur.list.forEach(function (dd) { by.set(dd.e.id, dd); });
+    selected.forEach(function (id) {
+      if (was[id] || n >= 16) return;
+      var dd = by.get(id);
+      if (!dd) return;
+      var k = rep.kinds[dd.e.kind];
+      fx.ring(dd.x / sub(), dd.y / sub(), k.cat === 'b' ? k.size * 0.7 : 0.55, '255,225,77', 0.3);
+      n++;
+    });
+  }
 
   function ownSelected() {
     var fr = rep.frames[frameIndex()];
@@ -3594,6 +3637,7 @@
     if (ev.key === ' ') { togglePlay(); ev.preventDefault(); }
     if (ev.key === 'Escape') { placing = -1; selected = []; updateBuildPanel(); }
     if (live && ev.key === '.') nextIdle();
+    if (live && ev.key === ',') selectArmy();
     // Train / Build hotkeys: a selected building's Train buttons first,
     // else the Build buttons of a selected worker.
     if (live && !ev.ctrlKey && !ev.altKey && !ev.metaKey && /^[a-zA-Z]$/.test(ev.key)) {
@@ -4856,7 +4900,7 @@
     try { localStorage.setItem('rts.helpOpen', helpBox.open ? '1' : '0'); } catch (e) { /* no storage */ }
   });
   $('help').innerHTML = window.RTS_LIVE
-    ? '<b>Goal:</b> destroy every enemy unit and building.<br>Hover over anything on the map for its name.<br><b>Play:</b> left-click or drag to select your units; right-click ground to move, a resource to gather, an enemy to attack, your unfinished building to help build. Shift queues. S stops. "." or the Idle button picks the next idle worker. Click again on a crowd for the next unit in it. Wheel or +/- zooms; arrow keys, the middle mouse button, the screen edges or the minimap move around; H goes home. Q W E R T: the Train or Build buttons (the letter is on each button). Ctrl+1-9 (or Alt+1-9) stores the selection as a group, Shift+number adds to it, the number selects it, twice looks at it. With a building selected, right-click sets its rally point. With a worker selected, pick a building on the right and click to place it. Select a building to train units. <b>View:</b> V tilts the board, [ and ] turn it; Alt+drag (or Shift+middle-drag) swings the camera around freely, Alt+wheel turns. P is photo mode.'
+    ? '<b>Goal:</b> destroy every enemy unit and building.<br>Hover over anything on the map for its name.<br><b>Play:</b> left-click or drag to select your units; right-click ground to move, a resource to gather, an enemy to attack, your unfinished building to help build. Shift queues. S stops. "." or the Idle button picks the next idle worker; "," selects your whole army. Double-click a unit for all of its kind on screen. Click again on a crowd for the next unit in it. Wheel or +/- zooms; arrow keys, the middle mouse button, the screen edges or the minimap move around; H goes home. Q W E R T: the Train or Build buttons (the letter is on each button). Ctrl+1-9 (or Alt+1-9) stores the selection as a group, Shift+number adds to it, the number selects it, twice looks at it. With a building selected, right-click sets its rally point. With a worker selected, pick a building on the right and click to place it. Select a building to train units. <b>View:</b> V tilts the board, [ and ] turn it; Alt+drag (or Shift+middle-drag) swings the camera around freely, Alt+wheel turns. P is photo mode.'
     : 'Hover over anything on the map for its name.<br><b>Keys:</b> space plays or pauses. Click to select; shift-click adds. Fog shows what one player could see. Wheel or +/- zooms; arrow keys, the middle mouse button or the minimap move around. <b>View:</b> V tilts the board, [ and ] turn it; Alt+drag (or Shift+middle-drag) swings the camera around freely, Alt+wheel turns. P is photo mode.';
 
   // ---------------------------------------------------------- view tools

@@ -784,3 +784,8 @@ owner); native and wasm rebuilt.
 - Clan flags: a mission mark whose owner (Dale's getter, nearest
   building within 3 tiles) is a side fly that side's colour (pennant,
   edge arrow, minimap pip); others stay brass. Seen on M5's two halls.
+- Selection: a double-click on one of your units selects every unit of
+  that kind on screen; "," selects your whole army (fighters, not
+  workers or bearers; "No army to select" otherwise). Newly selected
+  units flash a small spreading ring (up to 16; not with Reduce
+  effects). How to play lists both.
