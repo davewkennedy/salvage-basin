@@ -252,6 +252,12 @@
     var k = rep.kinds[e.kind], t = esc(kindName(e.kind));
     if (k.cat === 'n') return t + ' <span class="kv">' + esc(resName(k.resource)) + ', ' + e.amount + ' left</span>';
     var who = e.owner === 1 && live ? 'yours' : pName(e.owner);
+    // Folk (a civil side's, or rescued with no hall) are not Salvagers
+    // (Bill r5: "Salvager - Field folk").
+    if (k.cat === 'u' && (civil(e.owner) || folkSet(e.owner, frameIndex())[e.id])) {
+      t = esc(folkName());
+      if (civil(e.owner)) who = 'waiting for help';
+    }
     var extra = [who];
     if (k.cat === 'u') {
       extra.push(R.ORDER_NAMES[e.order] || '');
@@ -1758,21 +1764,26 @@
   var fordChip = null;
   function updateFordChip() {
     var fs = fordsNow(), head = '', why = '';
-    var t = Math.floor(headTick), tps = rep.meta.tps || 20, warn = null, low = null;
+    var t = Math.floor(headTick), tps = rep.meta.tps || 20, warn = null, low = null, next = null;
     if (fs && !(rep.end && t >= rep.end.tick)) fs.forEach(function (f) {
       if (!(f.nextTick > 0)) return;
       var left = Math.max(0, Math.ceil((f.nextTick - t) / tps));
       if (!f.flooded && left <= FORD_WARN && (!warn || left < warn.left)) warn = { f: f, left: left };
+      if (!f.flooded && (!next || left < next.left)) next = { f: f, left: left };
       if (f.flooded && (!low || left < low.left)) low = { f: f, left: left };
     });
     if (warn) { head = 'High water at ' + warn.f.name + ' in ' + warn.left + ' s'; why = 'Anyone in the ford is swept away'; }
     else if (low) { head = 'Low water in ' + low.left + ' s'; why = low.f.name + ' is under water'; }
+    // Low water, no warning yet (Bill r5): a quiet clock, one line.
+    else if (next) head = 'Next high water in ' + Math.floor(next.left / 60) + ':' + ('0' + next.left % 60).slice(-2);
+    var quiet = !warn && !low && !!next;
     if (!fordChip) {
       if (!head) return;
       fordChip = el('div', { id: 'ford-chip', role: 'status' }, '<b></b><span></span>');
       document.getElementById('stage').appendChild(fordChip);
     }
     fordChip.classList.toggle('warn', !!warn);
+    fordChip.classList.toggle('quiet', quiet);
     var b = fordChip.firstChild, sp = fordChip.lastChild;
     if (b.textContent !== head) b.textContent = head;
     if (sp.textContent !== why) { sp.textContent = why; sp.hidden = !why; }
@@ -3448,7 +3459,7 @@
   var sideSeen = { rep: null };
   function updateHud() {
     if (!rep) return;
-    var fr = rep.frames[frameIndex()];
+    var fi = frameIndex(), fr = rep.frames[fi];
     var html = '';
     var np = rep.meta.players || 0;
     namesCheck();
@@ -3457,20 +3468,21 @@
     for (var p = 1; p <= np; p++) {
       var P = fr.players[p];
       if (!P) continue;
-      var wk = 0, army = 0, bld = 0, hall = false;
+      var wk = 0, army = 0, bld = 0, hall = false, folk = civil(p) ? null : folkSet(p, fi), nfolk = 0;
       fr.ents.forEach(function (e) {
         if (e.owner !== p) return;
         var k = rep.kinds[e.kind];
         if (k.cat === 'b') { bld++; if (k.key === 'hq') hall = true; }
+        else if (!folk || folk[e.id]) nfolk++;  // a civil side's people are all folk
         else if (k.carry > 0) wk++;
         else army++;
       });
-      if (wk + army + bld > 0) sideSeen[p] = true;
+      if (wk + army + bld + nfolk > 0) sideSeen[p] = true;
       if (quietSides && p !== 1 && !sideSeen[p]) continue;
       // A side seen once that has nothing left is out (Bill 4: a clan
       // wiped out in M5 still said "hidden by fog"), even if the sim
       // has not flagged it.
-      var out = P.defeated || (p !== 1 && sideSeen[p] && wk + army + bld === 0);
+      var out = P.defeated || (p !== 1 && sideSeen[p] && wk + army + bld + nfolk === 0);
       html += '<div class="pl' + (fogView && p !== fogView ? ' slim' : '') + ' p' + p + '"><div class="name">' + esc(pName(p)) +
         (live && p === 1 ? ' (you)' : '') + (out ? (civil(p) ? ' <span class="kv">none left out there</span>' : ' <span class="defeated">defeated</span>') : '') + '</div>';
       if (fogView && p !== fogView) {
@@ -3496,7 +3508,8 @@
         's and the ' + esc(name('hq')) + ' add room.">Pop</span> ' + P.pop + (noRoom ? '' : ' of ' + P.cap + ' room') + '</span>' +
         (over ? ' <span class="poplost" data-tip="Buildings that gave room were lost. Your units stay; build more room to train again.">(room lost)</span>'
           : full ? ' <span class="popfull">(' + esc(popFullHint(fr)) + ')</span>' : '') +
-        ' <span class="st"><span class="kv" data-tip="' + esc(name('worker')) + 's gather resources and build. Idle ones wear a ... bubble; the Idle button or . picks the next.">' + esc(name('worker')) + 's</span> ' + wk + '</span>' +
+        (nfolk && !wk ? '' : ' <span class="st"><span class="kv" data-tip="' + esc(name('worker')) + 's gather resources and build. Idle ones wear a ... bubble; the Idle button or . picks the next.">' + esc(name('worker')) + 's</span> ' + wk + '</span>') +
+        (nfolk ? ' <span class="st"><span class="kv" data-tip="Folk who came over to this side. They walk with it but do not gather or build.">' + esc(folkName()) + '</span> ' + nfolk + '</span>' : '') +
         ' <span class="st"><span class="kv" data-tip="Fighters: every unit that does not gather.">Army</span> ' + army + '</span>' +
         ' <span class="st"><span class="kv" data-tip="Buildings standing, finished or not.">Bldg</span> ' + bld + '</span></div></div>';
     }
@@ -3527,20 +3540,24 @@
     if (!selected.length) {
       html = live ? 'Click or drag to select your units. Right-click to act.' : 'Click a unit, building or resource.';
     } else if (selected.length > 1) {
-      var counts = {};
+      var counts = {}, fs = folkSet(1, frameIndex());
       selected.forEach(function (id) {
         var e = fr.ents.get(id);
-        if (e) counts[e.kind] = (counts[e.kind] || 0) + 1;
+        if (!e) return;
+        // Rescued folk read as folk, not Salvagers (Bill r5).
+        var key = fs[id] || civil(e.owner) ? 'folk' : e.kind;
+        counts[key] = (counts[key] || 0) + 1;
       });
       html = '<table>' + Object.keys(counts).map(function (k) {
-        return '<tr><td>' + esc(kindName(+k)) + '</td><td>' + counts[k] + '</td></tr>';
+        return '<tr><td>' + esc(k === 'folk' ? folkName() : kindName(+k)) + '</td><td>' + counts[k] + '</td></tr>';
       }).join('') + '</table>';
     } else {
       var e = fr.ents.get(selected[0]);
       if (!e) { html = 'Gone.'; }
       else {
         var k = rep.kinds[e.kind];
-        var rows = [['Name', esc(name(k.key)) + ' <span class="kv">(' + esc(k.key) + ')</span>']];
+        var isFolk = k.cat === 'u' && (civil(e.owner) || folkSet(e.owner, frameIndex())[e.id]);
+        var rows = [['Name', isFolk ? esc(folkName()) : esc(name(k.key)) + ' <span class="kv">(' + esc(k.key) + ')</span>']];
         if (k.cat !== 'n') rows.push(['Owner', pName(e.owner), 'minor']);
         if (k.cat !== 'n') rows.push(['HP', e.hp + ' / ' + k.hp]);
         if (k.cat === 'u') {
@@ -4236,24 +4253,27 @@
 
   // -------------------------------------------------------- idle workers
   // The convoy's bearers walk on their own (Dale's script): never idle.
+  // Rescued folk (M7, no hall) are not Salvagers: never idle (Bill r5).
   function idleWorkers() {
-    var fr = rep.frames[rep.frames.length - 1], out = [], bear = bearerSet();
+    var fr = rep.frames[rep.frames.length - 1], out = [], bear = bearerSet(), folk = folkSet(1);
     fr.ents.forEach(function (e) {
       var k = rep.kinds[e.kind];
-      if (e.owner === 1 && k.cat === 'u' && k.carry > 0 && e.order === 0 && !e.queued && !bear[e.id]) out.push(e.id);
+      if (e.owner === 1 && k.cat === 'u' && k.carry > 0 && e.order === 0 && !e.queued && !bear[e.id] && !folk[e.id]) out.push(e.id);
     });
     return out.sort(function (a, b) { return a - b; });
   }
   var idleKey = '';
   function updateIdle() {
     if (!live || !rep) return;
-    var n = idleWorkers().length, key = n + (rep.end ? 'e' : '');
+    // Over once the sim ends, the mission ends or the card is up.
+    var L = window.RTS_LOCAL, over = !!rep.end || !!(L && L.missionEnd) || !!document.getElementById('endcard');
+    var n = idleWorkers().length, key = n + (over ? 'e' : '');
     if (key === idleKey) return;
     idleKey = key;
     var b = $('idle');
     b.textContent = 'Idle ' + name('worker') + 's: ' + n;
     // No glow once the match is over (Bill 4-11).
-    b.classList.toggle('has', n > 0 && !rep.end);
+    b.classList.toggle('has', n > 0 && !over);
   }
   // Select the next idle worker after the one selected now.
   function nextIdle() {
@@ -4324,11 +4344,13 @@
       var n = aliveIds(groups[g]).length;
       if (n) parts.push('<b>' + g + '</b>:' + n);
     });
-    var html = parts.length ? 'Groups ' + parts.join(' ') : '';
+    // "Groups" drops on narrow screens (CSS), so the bar stays one row.
+    var html = parts.length ? '<span class="gl">Groups </span>' + parts.join(' ') : '';
     if (html !== groupsKey) {
       groupsKey = html;
       $('groups').innerHTML = html;
       $('groups').hidden = !html;
+      $('groups').title = parts.length ? 'Control groups (Ctrl+number sets, number recalls): ' + parts.join(' ').replace(/<\/?b>/g, '') : '';
     }
   }
 
@@ -4629,7 +4651,10 @@
       rep.frames[0].ents.forEach(function (e) { if (e.owner === q && rep.kinds[e.kind].cat !== 'n') any = true; });
       return any;
     });
-    if (won && foe && S[p].bLost === 0) out.push(['untouched', 'Won without losing a building']);
+    // ... and a building of yours to keep (Bill r5: M7 has none).
+    var hadB = S[p].built > 0;
+    if (!hadB) rep.frames[0].ents.forEach(function (e) { if (e.owner === p && rep.kinds[e.kind].cat === 'b') hadB = true; });
+    if (won && foe && hadB && S[p].bLost === 0) out.push(['untouched', 'Won without losing a building']);
     if (S[p].gathered >= 3000 && others.every(function (q) { return S[p].gathered > S[q].gathered; }))
       out.push(['prospector', 'Gathered the most: ' + S[p].gathered]);
     if (mins >= 10 && !S[p].out && S[p].lost > 0 && others.every(function (q) { return S[p].lost * 2 <= S[q].lost; }))
@@ -5566,6 +5591,34 @@
       rescueScan = { rep: rep, R: R };
     }
     return rescueScan.R;
+  }
+  // Folk that came over to side p and cannot work (p has no hall, as in
+  // M7): { id: true }, else {}. They read "Field folk", not Salvagers,
+  // and are never idle workers (Bill r5). The ledger lags a frame, so
+  // the newest change is looked at directly too.
+  function folkSet(p, i) {
+    var set = {};
+    if (!rep || !rep.frames.length) return set;
+    if (i === undefined) i = rep.frames.length - 1;
+    var fr = rep.frames[i];
+    var hall = false;
+    fr.ents.forEach(function (e) { if (e.owner === p && rep.kinds[e.kind] && rep.kinds[e.kind].key === 'hq') hall = true; });
+    if (hall) return set;
+    var civ = false;
+    for (var q = 2; q <= (rep.meta.players || 0); q++) if (civil(q)) civ = true;
+    if (!civ) return set;
+    var R = rescueTally();
+    (p === 1 ? R.joined : R.taken).forEach(function (id) { set[id] = true; });
+    var a = i > 0 ? rep.frames[i - 1] : null;
+    if (a) fr.ents.forEach(function (e) {
+      var o = a.ents.get(e.id);
+      if (e.owner === p && o && o.owner !== p && civil(o.owner)) set[e.id] = true;
+    });
+    return set;
+  }
+  function folkName() {
+    for (var q = 2; q <= (rep.meta.players || 0); q++) if (civil(q)) return pName(q);
+    return 'Field folk';
   }
   function convertsIn(a, b) {
     var S = sub(), groups = [];
