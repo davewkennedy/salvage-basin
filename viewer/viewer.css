@@ -180,7 +180,16 @@ kbd {
   border: 1px solid #7a6a55; border-bottom-width: 2px; border-radius: 3px; font: 11px/14px Consolas, monospace;
   text-align: center; color: var(--accent); background: rgba(0,0,0,.35);
 }
-#groups { color: var(--muted); font-size: 12px; }
+#groups { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1 auto; }
+/* The top bar keeps to one row on a laptop (Bill r5, 1366: the Map
+   button dropped to a second line): the status and the groups give
+   way (ellipsis; full text in their tooltips). */
+@media (min-width: 1000px) {
+  header#top { flex-wrap: nowrap; }
+  header#top > * { flex-shrink: 0; }
+  header#top > #live-status, header#top > #groups { flex-shrink: 1; }
+}
+@media (max-width: 1500px) { #groups .gl { display: none; } }
 #groups b { color: var(--ink); }
 button.short .cost { color: #ff9a85; }
 button.short { opacity: .75; }
@@ -803,6 +812,9 @@ canvas.orbiting { cursor: move; }
   border: 1px solid #4a86b0; box-shadow: 0 4px 14px rgba(0,0,0,.5); width: max-content; text-align: center;
   max-width: max(240px, calc(100% - 680px)); }
 #ford-chip.warn { color: #ffffff; border-color: #8fd0ff; box-shadow: 0 0 0 2px rgba(143,208,255,.35), 0 4px 14px rgba(0,0,0,.5); }
+/* Low water with no warning yet: a quiet clock (Bill r5). */
+#ford-chip.quiet { padding: 3px 10px; font-size: 12px; color: #a9c8dc; opacity: .82;
+  background: linear-gradient(rgba(26,52,74,.72), rgba(14,28,40,.72)); border-color: rgba(74,134,176,.55); box-shadow: none; }
 #ford-chip b { display: block; }
 #ford-chip span { display: block; font-weight: normal; font-size: 12px; color: #b9d3e3; }
 #ford-chip[hidden], #ford-chip span[hidden] { display: none; }
