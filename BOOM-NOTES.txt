@@ -593,3 +593,17 @@ JUDGEMENT CALLS (pass 13, continued)
   totals, runs and records (they are not matches against an AI).
 - Alt+left drag orbits; on Linux desktops that move windows with
   Alt+drag, Shift+middle-drag does the same.
+- End card medals for one side (you live; the winner or Player 1 in a
+  replay, labelled): Swift (won under 12 min), Untouched (won, no
+  building lost), Prospector (gathered the most, 3000+), Iron Wall
+  (10+ min, lost half as many units as anyone), Warlord (army of 20+),
+  Comeback (won after being under half the strongest rival's army
+  with that rival at 6+, after 5 min), Giant Killer (beat the Hard
+  AI), Veteran (a unit with 9+ kills over the match). Discs and
+  ribbons drawn in code, dropping in one by one; the journal keeps
+  each match's medals. Hook: RtsViewer.medals(p, { all }).
+- Title: a tip line above the footer, a new tip every 8 s (hidden
+  under 700 px tall).
+- Perf: the new building builds add a few paths per building (the
+  windpump rotor is 12 small fills); timeline, medals and the journal
+  run once at the end of a match, not per frame. Not re-measured.
