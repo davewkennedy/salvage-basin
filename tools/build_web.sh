@@ -38,7 +38,8 @@ rm -rf "$out"
 mkdir -p "$out"
 cp viewer/viewer.js viewer/viewer.css viewer/replay-parse.js \
    viewer/local-engine.js viewer/local-worker.js viewer/samples.js \
-   viewer/phone-check.js viewer/mobile.html "$out/"
+   viewer/phone-check.js viewer/mobile.html \
+   viewer/art.js viewer/fx.js viewer/sfx.js viewer/proj.js "$out/"
 if [ $standin = 1 ]; then
     cp viewer/local-standin.js "$out/rts.js"
     mkdir -p "$out/replays"
