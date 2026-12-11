@@ -695,6 +695,12 @@
   // Tilt mode (2.5D): the board turned by cam.angle and tipped back by
   // cam.pitch. Rotation eases toward cam.angleTo.
   cam.angle = 0; cam.angleTo = 0; cam.pitch = 0.82;
+  // Presets (View menu): how far the board tips back when tilted.
+  var PITCH = { tilted: 0.82, low: 1.05 };
+  cam.pitchTo = PITCH.tilted;
+  try { if (localStorage.getItem('rts.pitch') === 'low') cam.pitchTo = PITCH.low; } catch (e) { /* */ }
+  cam.pitch = cam.pitchTo;
+  var leavingTilt = false;  // easing back to top-down
   function applyCam() {
     var fit = Math.max(1e-3, Math.min(canvas.width / rep.w, canvas.height / rep.h));
     cam.zoom = Math.max(1, Math.min(ZOOM_MAX, cam.zoom));
@@ -765,12 +771,35 @@
     applyCam();
   }
   // Camera mode: top-down (default) or tilted. Turning eases.
-  function setTilt(on) {
-    opts.tilt = !!on;
-    try { localStorage.setItem('rts.tilt', opts.tilt ? '1' : '0'); } catch (e) { /* */ }
-    if (!opts.tilt) { cam.angle = cam.angleTo = 0; }
-    if ($('tilt-btn')) $('tilt-btn').classList.toggle('on', opts.tilt);
+  // The board tips back (and flattens again) over about half a second;
+  // instant for tests and with prefers-reduced-motion.
+  function setTilt(on, instant) {
+    on = !!on;
+    try { localStorage.setItem('rts.tilt', on ? '1' : '0'); } catch (e) { /* */ }
+    var calm = instant || !rep || (typeof reduceMotion !== 'undefined' && reduceMotion);
+    if (on) {
+      if (!opts.tilt && !calm) cam.pitch = 0.02;
+      opts.tilt = true;
+      leavingTilt = false;
+      if (calm) cam.pitch = cam.pitchTo;
+    } else if (opts.tilt) {
+      if (calm) {
+        opts.tilt = false; leavingTilt = false;
+        cam.angle = cam.angleTo = 0; cam.pitch = cam.pitchTo;
+      } else {
+        leavingTilt = true;
+        cam.angleTo = Math.round(cam.angle / (2 * Math.PI)) * 2 * Math.PI;
+      }
+    }
+    if ($('tilt-btn')) $('tilt-btn').classList.toggle('on', opts.tilt && !leavingTilt);
     if (rep) applyCam();
+  }
+  // A camera preset: 'top', 'tilted' or 'low'.
+  function cameraPreset(p) {
+    if (p === 'top') { setTilt(false); return; }
+    cam.pitchTo = PITCH[p] || PITCH.tilted;
+    try { localStorage.setItem('rts.pitch', p); } catch (e) { /* */ }
+    setTilt(true);
   }
   function turnBy(steps) {
     if (!opts.tilt) setTilt(true);
@@ -778,6 +807,18 @@
   }
   function updateTurn(dt) {
     if (!rep) return;
+    if (opts.tilt) {
+      var goal = leavingTilt ? 0 : cam.pitchTo, dp = goal - cam.pitch;
+      if (Math.abs(dp) > 1e-3) { cam.pitch += dp * Math.min(1, dt * 7); applyCam(); }
+      else if (dp) { cam.pitch = goal; applyCam(); }
+      if (leavingTilt && Math.abs(cam.pitch) < 0.01 && Math.abs(cam.angleTo - cam.angle) < 1e-3) {
+        opts.tilt = false; leavingTilt = false;
+        cam.angle = cam.angleTo = 0; cam.pitch = cam.pitchTo;
+        applyCam();
+        viewMenuState();
+        return;
+      }
+    }
     var d = cam.angleTo - cam.angle;
     if (Math.abs(d) < 1e-4) { if (d) { cam.angle = cam.angleTo; applyCam(); } return; }
     cam.angle += d * Math.min(1, dt * 7);
@@ -1163,7 +1204,7 @@
     });
     if (fogView) drawFog(frame);
     lap('memory+fog');
-    drawRings(byId, frame);
+    if (!photo) drawRings(byId, frame);
     lap('rings');
     // Back to front: top-down, buildings first, then units by row;
     // tilted, by depth into the screen.
@@ -1197,11 +1238,13 @@
     lap('daytint');
     drawStorm();
     lap('storm');
-    things.forEach(function (d) { if (!d.mem) drawBar(d, rep.kinds[d.e.kind]); });
-    drawOrders(byId);
-    if (live) drawIdleMarks(byId);
-    drawRallies(byId, frame);
-    drawMarks();
+    if (!photo) {  // photo mode: just the world
+      things.forEach(function (d) { if (!d.mem) drawBar(d, rep.kinds[d.e.kind]); });
+      drawOrders(byId);
+      if (live) drawIdleMarks(byId);
+      drawRallies(byId, frame);
+      drawMarks();
+    }
     lap('bars+orders+marks');
     if (placing >= 0 && mouse.in) drawGhost();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -1217,6 +1260,7 @@
     miniWait -= drawDt;
     if (miniWait <= 0 || !spritesOn) { miniWait = 1 / 15; drawMinimap(frame, cur.list); }
     lap('minimap');
+    if (photo) return;
     if (rep.end && Math.floor(headTick) >= rep.end.tick) drawBanner(result(rep.end.winner));
     else if (live && livePaused) drawPaused();
   }
@@ -2868,6 +2912,7 @@
     var t0 = performance.now();
     draw();
     perf.push(performance.now() - t0);
+    drawPhotoFrame(false);
     playFxSounds();
     updateShake();
     requestAnimationFrame(tick);
@@ -2984,7 +3029,11 @@
   function viewMenuState() {
     if ($('life-btn')) $('life-btn').setAttribute('aria-checked', opts.life ? 'true' : 'false');
     if ($('day-btn')) $('day-btn').setAttribute('aria-checked', opts.day ? 'true' : 'false');
-    if ($('tilt-btn')) $('tilt-btn').setAttribute('aria-checked', opts.tilt ? 'true' : 'false');
+    if ($('tilt-btn')) $('tilt-btn').setAttribute('aria-checked', opts.tilt && !leavingTilt ? 'true' : 'false');
+    var preset = !opts.tilt || leavingTilt ? 'top' : cam.pitchTo === PITCH.low ? 'low' : 'tilted';
+    Array.prototype.forEach.call(document.querySelectorAll('#view-menu .preset button'), function (b) {
+      b.classList.toggle('on', b.dataset.p === preset);
+    });
     if ($('fx-btn')) $('fx-btn').setAttribute('aria-checked', lowFx() ? 'true' : 'false');
     if ($('cb-btn')) $('cb-btn').setAttribute('aria-checked', opts.cb ? 'true' : 'false');
     if ($('big-btn')) $('big-btn').setAttribute('aria-checked', opts.big ? 'true' : 'false');
@@ -3024,6 +3073,16 @@
       applyTeamColours();
       resize();
     });
+    var pb = el('button', { id: 'photo-btn', role: 'menuitem', 'class': 'mi' }, '<span class="box cam"></span>Photo mode<kbd>P</kbd>');
+    pb.onclick = function (ev) { ev.stopPropagation(); menu.hidden = true; togglePhoto(); };
+    menu.appendChild(pb);
+    var pre = el('div', { 'class': 'turn preset' }, '<span>Camera</span>');
+    [['top', 'Overhead'], ['tilted', 'Tilted'], ['low', 'Low']].forEach(function (p) {
+      var b = el('button', { 'data-p': p[0], title: p[1] + ' view' }, p[1]);
+      b.onclick = function (ev) { ev.stopPropagation(); cameraPreset(p[0]); viewMenuState(); };
+      pre.appendChild(b);
+    });
+    menu.appendChild(pre);
     var turn = el('div', { 'class': 'turn' }, '<span>Turn the board</span>');
     [['turn-l', '&#x27F2;', -1, '['], ['turn-r', '&#x27F3;', 1, ']']].forEach(function (t) {
       var b = el('button', { id: t[0], title: 'Turn ' + (t[2] < 0 ? 'left' : 'right') + ' (' + t[3] + ')' }, t[1]);
@@ -3037,9 +3096,105 @@
     box.appendChild(menu);
     viewMenuState();
   }
+  // ------------------------------------------------------- photo mode
+  // For screenshots worth keeping: every panel and message steps
+  // aside, the match holds still (live: paused; it resumes on leaving
+  // if it was running), and a small bar gives a rule-of-thirds grid, a
+  // time-of-day slider, an optional film border, and Save picture (the
+  // map as a PNG, framing included). Pan, zoom, tilt and turn as usual.
+  var photo = null;
+  function togglePhoto() {
+    if (!rep) return;
+    if (photo) { leavePhoto(); return; }
+    photo = { wasPaused: live ? livePaused : !playing, grid: false, border: false, phase: phaseTest };
+    if (live && !livePaused) { post('pause'); setLivePaused(true); }
+    if (!live && playing) togglePlay();
+    document.body.classList.add('photo');
+    var dayNow = Fx.dayTint(Math.floor(headTick)).phase;
+    var bar = el('div', { id: 'photo-bar' },
+      '<b>Photo mode</b>' +
+      '<label title="Time of day">Light <input type="range" id="photo-light" min="0" max="1000" value="' + Math.round(dayNow * 1000) + '"></label>' +
+      '<button id="photo-grid" title="Rule-of-thirds grid (not saved)">Grid</button>' +
+      '<button id="photo-border" title="A film border, saved with the picture">Border</button>' +
+      '<button id="photo-save" class="primary">Save picture</button>' +
+      '<button id="photo-exit" title="Leave photo mode (P or Esc)">Done</button>');
+    document.body.appendChild(bar);
+    $('photo-light').oninput = function () { phaseTest = +this.value / 1000; if (!opts.day) { opts.day = true; viewMenuState(); } };
+    $('photo-grid').onclick = function () { photo.grid = !photo.grid; this.classList.toggle('on', photo.grid); };
+    $('photo-border').onclick = function () { photo.border = !photo.border; this.classList.toggle('on', photo.border); };
+    $('photo-save').onclick = savePhoto;
+    $('photo-exit').onclick = leavePhoto;
+    resize();
+  }
+  function leavePhoto() {
+    if (!photo) return;
+    var p = photo;
+    photo = null;
+    phaseTest = p.phase;
+    document.body.classList.remove('photo');
+    if ($('photo-bar')) $('photo-bar').remove();
+    if (live && !p.wasPaused && !(rep && rep.end)) { post('go'); setLivePaused(false); }
+    if (!live && !p.wasPaused) togglePlay();
+    resize();
+  }
+  // Drawn over the map in photo mode: the film border (saved) and the
+  // grid (screen only: the PNG is taken from a frame drawn without it).
+  function drawPhotoFrame(forSave) {
+    if (!photo) return;
+    var W = canvas.width, H = canvas.height, d = view.dpr;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    if (photo.border) {
+      var bw = Math.round(Math.min(W, H) * 0.035);
+      ctx.fillStyle = '#16100b';
+      ctx.fillRect(0, 0, W, bw); ctx.fillRect(0, H - bw, W, bw);
+      ctx.fillRect(0, 0, bw, H); ctx.fillRect(W - bw, 0, bw, H);
+      ctx.strokeStyle = 'rgba(240,200,120,.55)';
+      ctx.lineWidth = Math.max(1, d);
+      ctx.strokeRect(bw + 0.5, bw + 0.5, W - 2 * bw - 1, H - 2 * bw - 1);
+      ctx.font = Math.round(bw * 0.42) + 'px Bahnschrift, "Segoe UI", sans-serif';
+      ctx.fillStyle = 'rgba(240,200,120,.75)';
+      ctx.textBaseline = 'middle';
+      ctx.textAlign = 'left';
+      ctx.fillText('SALVAGE BASIN', bw * 1.2, H - bw / 2);
+      ctx.textAlign = 'right';
+      ctx.fillText(fmtTime(Math.floor(headTick)), W - bw * 1.2, H - bw / 2);
+    }
+    if (photo.grid && !forSave) {
+      ctx.strokeStyle = 'rgba(255,240,210,.35)';
+      ctx.lineWidth = Math.max(1, d);
+      ctx.beginPath();
+      [1, 2].forEach(function (i) {
+        ctx.moveTo(W * i / 3, 0); ctx.lineTo(W * i / 3, H);
+        ctx.moveTo(0, H * i / 3); ctx.lineTo(W, H * i / 3);
+      });
+      ctx.stroke();
+    }
+  }
+  function savePhoto() {
+    // One clean frame (no grid, no hover, no selection marks), then the
+    // canvas as a PNG.
+    var keepSel = selected, keepIn = mouse.in;
+    selected = []; mouse.in = false;
+    draw();
+    drawPhotoFrame(true);
+    selected = keepSel; mouse.in = keepIn;
+    var name = 'salvage-basin-' + new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-') + '.png';
+    canvas.toBlob(function (b) {
+      if (!b) { toast('Could not make the picture', 'info'); return; }
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(b);
+      a.download = name;
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+      Sfx.play('ui');
+    }, 'image/png');
+  }
   window.addEventListener('keydown', function (ev) {
     if (ev.target.tagName === 'INPUT' || ev.target.tagName === 'SELECT' || ev.ctrlKey || ev.altKey || ev.metaKey) return;
     if (titleOpen) return;
+    if (ev.key === 'p' || ev.key === 'P') togglePhoto();
+    if (photo && ev.key === 'Escape') leavePhoto();
     if (ev.key === 'm' || ev.key === 'M') toggleSound();
     if (ev.key === 'n' || ev.key === 'N') toggleDay();
     if (ev.key === 'l' || ev.key === 'L') toggleLife();
@@ -3353,13 +3508,16 @@
     // tilt, angle } in tiles / radians), the last draw times in ms, and
     // the effect counts.
     camera: function (o) {
-      if (o.tilt !== undefined) setTilt(o.tilt);
+      if (o.tilt !== undefined) setTilt(o.tilt, true);
       if (o.angle !== undefined) { cam.angle = cam.angleTo = o.angle; }
       if (o.zoom !== undefined) cam.zoom = o.zoom;
       if (o.day !== undefined) opts.day = !!o.day;
       if (o.life !== undefined) opts.life = !!o.life;
       if (o.phase !== undefined) phaseTest = o.phase;
       if (o.fx !== undefined) opts.fx = o.fx;
+      if (o.photo !== undefined && !!o.photo !== !!photo) togglePhoto();
+      if (o.photoGrid !== undefined && photo) photo.grid = !!o.photoGrid;
+      if (o.photoBorder !== undefined && photo) photo.border = !!o.photoBorder;
       if (o.sprites !== undefined) { spritesOn = !!o.sprites; sprites.clear(); rockKey = ''; }
       if (o.prof !== undefined) prof = o.prof ? { frames: 0, ms: {} } : null;
       if (o.cb !== undefined) { opts.cb = !!o.cb; applyTeamColours(); }

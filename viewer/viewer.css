@@ -489,3 +489,22 @@ button.short { opacity: .75; }
 html.big-ui #side, html.big-ui header, html.big-ui footer, html.big-ui #toasts, html.big-ui #goal,
 html.big-ui #endcard .ec-inner, html.big-ui #intro .in-inner, html.big-ui #watching, html.big-ui #tip { zoom: 1.18; }
 #view-menu .mi kbd:empty { display: none; }
+#view-menu .preset button { font-size: 12px; padding: 2px 8px; }
+#view-menu .preset { border-top: 1px solid rgba(255,235,205,.08); }
+
+/* Photo mode: only the map, and a small bar. */
+body.photo header, body.photo footer, body.photo #side, body.photo #toasts, body.photo #goal,
+body.photo #zoom-box, body.photo #tip, body.photo #story-objectives, body.photo #story-log,
+body.photo #story-banner, body.photo #storm-chip, body.photo #watching, body.photo #stage::after { display: none !important; }
+#photo-bar {
+  position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 70;
+  display: flex; align-items: center; gap: 10px; padding: 7px 12px; border-radius: 5px;
+  background: var(--grain), linear-gradient(rgba(58,46,36,.92), rgba(28,21,16,.92));
+  border: 1px solid #6b5a47; box-shadow: 0 6px 20px rgba(0,0,0,.55); opacity: .35; transition: opacity .25s;
+}
+#photo-bar:hover, #photo-bar:focus-within { opacity: 1; }
+#photo-bar b { color: var(--accent); letter-spacing: .12em; text-transform: uppercase; font-size: 12px; }
+#photo-bar label { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; }
+#photo-bar input[type=range] { width: 140px; accent-color: var(--accent); }
+#photo-bar button.primary { border-color: var(--accent); color: #fff3dc; }
+#view-menu .box.cam { border-radius: 50%; }

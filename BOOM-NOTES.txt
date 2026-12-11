@@ -414,3 +414,18 @@ JUDGEMENT CALLS (pass 10)
 - Units drawn top-down while tilted and zoomed far out (the "lod"
   discs) go through the same cache; the ground transform stretches
   the stamp exactly as it did the paths.
+
+PASS 11 (own ideas: camera and photo mode)
+------------------------------------------
+- Camera presets: V and the View menu now ease the board from
+  top-down to tilted and back over about half a second (it turns back
+  to north on the way down). View > Camera: Overhead, Tilted, Low;
+  the pitch choice is remembered. Instant in tests and with
+  prefers-reduced-motion.
+- Photo mode (P, or View > Photo mode): panels, toasts and messages
+  step aside and the match holds still. A small bar, faint until
+  hovered, has Light (time of day), Grid (thirds, screen only),
+  Border (film frame with name and match time, saved) and Save
+  picture (a clean PNG: no selection, bars, orders or marks). P or
+  Esc leaves; a live match resumes if it was running.
+- Test hooks: camera({ photo, photoGrid, photoBorder }).
