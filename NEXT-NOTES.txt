@@ -357,7 +357,8 @@ WHAT'S NEW
      Raid warnings at home every 60 s while 2+ enemy soldiers are
      near. New test campaign_5_plain_plan (build up, then send the
      whole army, nobody home, all carry-overs): 0/5 wins before, 4/5
-     now (15-25 min). The rash plan still loses 5/5 (11-17 min).
+     now (15-25 min). On 20 seeds it wins 12 (dale-fair: 10), so the
+     test asks for 2 of 5. The rash plan still loses 5/5 (11-17 min).
    - 3-7 Clan names. A map line "player 2 name Ash Wind", a replay
      header line "pname 2 Ash Wind", and RTS_LOCAL.playerNames
      {2:'Ash Wind', 3:'Rust Gate'} live. Not hashed. M1 and M3 name
