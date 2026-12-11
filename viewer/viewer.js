@@ -5727,6 +5727,8 @@
       }
       if (live && /^https?:$/.test(location.protocol)) btns += '<button id="ec-share" title="A link to this map and its twist, for anyone">Copy link</button>';
     }
+    // A postcard of the match to keep (any live match but a mission).
+    if (live && !mi) btns += '<button id="ec-card" title="A postcard of this match, saved as a picture">Save card</button>';
     // The rivals' plans (AI personalities): "Their plan: Raiders".
     for (var sp = 1; sp <= (rep.meta.players || 2); sp++) {
       var sst = !(live && sp === 1) && aiStyleOf(sp);
@@ -5755,6 +5757,7 @@
     if ($('ec-title')) $('ec-title').onclick = function () { card.remove(); showTitle(); };
     if ($('ec-story')) $('ec-story').onclick = function () { showCampaignEnd(arcOfMission(mi.id)); };
     if ($('ec-random')) $('ec-random').onclick = function () { L.startMatch({ kind: 'random', style: 'any', sym: 'any' }); };
+    if ($('ec-card')) $('ec-card').onclick = function () { saveShareCard($('ec-card')); };
     if ($('ec-share')) $('ec-share').onclick = function () {
       // The whole spec: it plays this map and twist on any day (a
       // ?map=challenge link would be a different one tomorrow).
@@ -5771,6 +5774,290 @@
     if (fb) { try { fb.focus({ preventScroll: true }); } catch (e) { fb.focus(); } }
     var inner = card.querySelector('.ec-inner');
     if (inner) inner.scrollTop = 0;
+  }
+  // ------------------------------------------------------- share card
+  // A postcard of a finished live match, drawn in code, to save as a
+  // PNG (3:2, like a 6x4 print): on the left a taped print of the basin
+  // as it stood at the end (every side's buildings and people, no fog:
+  // the match is over), on the right the stamp (the day's twist, or a
+  // crop of the basin), a postmark with the date, and the result
+  // written on the lines: where, what, how long, against whom, the
+  // challenge streak and the medals. Resolves to the canvas.
+  var SC_W = 1500, SC_H = 1000;
+  var SC_HAND = '"Segoe Print", "Bradley Hand", "Comic Sans MS", cursive';
+  var SC_TYPE = 'Bahnschrift, "Segoe UI", sans-serif';
+  function shareInfo() {
+    var L = window.RTS_LOCAL || {}, np = rep.meta.players || 2, w = rep.end.winner, t = fmtTime(rep.end.tick);
+    var place = placeName(rep.meta.map), mod = mapMod(), ch = challengeMatch();
+    var daily = false;
+    try { daily = !!(L.dailyMap && L.dailyMap().spec === rep.meta.map); } catch (e) { daily = false; }
+    var AI = ['', 'Easy', 'Normal', 'Hard'], ai = AI[+L.ai || 0] || '';
+    var res = w === 1 ? 'Won in ' + t : w > 1 ? (conceded(1) ? 'Conceded at ' + t : 'Lost at ' + t) : 'No winner at ' + t;
+    var what = ch ? 'Daily challenge' : daily ? 'Today\'s map' : /^random:/.test(rep.meta.map || '') ?
+      (np > 2 ? np + '-way free-for-all' : 'Random map') : 'Skirmish';
+    var foe = (np > 2 ? (np - 1) + ' rivals' : 'the AI') + (ai ? ', ' + ai : '');
+    var day = ch ? ch.date : '';
+    if (!day) {
+      var d = new Date();
+      day = d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
+    }
+    var medals = [];
+    try { medals = earnMedals(1); } catch (e) { medals = []; }
+    return { won: w === 1, res: res, what: what, foe: foe, day: day, mod: mod, place: place,
+             where: place ? place.name : mapTitle(), sub: place ? place.sub : '',
+             streak: ch ? chStreak(ch.date).now : 0, medals: medals.slice(0, 5) };
+  }
+  function scLoad(src) {
+    return new Promise(function (ok) {
+      var im = new Image();
+      im.onload = function () { ok(im); };
+      im.onerror = function () { ok(null); };
+      im.src = src;
+    });
+  }
+  // A seeded wobble, so the same match gives the same card.
+  function scRand(seed) {
+    var s = seed >>> 0 || 1;
+    return function () { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+  }
+  function shareCard() {
+    if (!rep || !rep.end || !rep.terrain) return Promise.resolve(null);
+    var I = shareInfo();
+    var srcs = [I.mod ? modIcon(I.mod.id) : ''].concat(I.medals.map(function (m) { return medalIcon(m[0]); }));
+    return Promise.all(srcs.map(function (s) { return s ? scLoad(s) : null; })).then(function (ims) {
+      var c = document.createElement('canvas');
+      c.width = SC_W; c.height = SC_H;
+      var g = c.getContext('2d'), rnd = scRand(rep.end.tick * 31 + (rep.meta.seed || 7));
+      g.lineCap = 'round'; g.lineJoin = 'round';
+      scPaper(g, rnd);
+      scPrint(g);
+      // The divider down the back of the card, as on a real postcard.
+      g.strokeStyle = 'rgba(90,60,30,.35)'; g.lineWidth = 2;
+      g.beginPath(); g.moveTo(930, 120); g.lineTo(930, 900); g.stroke();
+      scStamp(g, ims[0], I);
+      scPostmark(g, I);
+      scWriting(g, I, ims.slice(1));
+      return c;
+    });
+  }
+  function scPaper(g, rnd) {
+    var gr = g.createRadialGradient(SC_W * 0.45, SC_H * 0.4, 100, SC_W / 2, SC_H / 2, SC_W * 0.75);
+    gr.addColorStop(0, '#f3ead6'); gr.addColorStop(0.7, '#e9dcbf'); gr.addColorStop(1, '#d6c29c');
+    g.fillStyle = gr; g.fillRect(0, 0, SC_W, SC_H);
+    // Grain and a few foxing spots.
+    for (var i = 0; i < 2600; i++) {
+      g.fillStyle = rnd() < 0.5 ? 'rgba(120,90,50,.07)' : 'rgba(255,255,240,.10)';
+      g.fillRect(rnd() * SC_W, rnd() * SC_H, 1 + rnd() * 2, 1 + rnd() * 2);
+    }
+    for (var k = 0; k < 7; k++) {
+      var x = rnd() * SC_W, y = rnd() * SC_H, r = 4 + rnd() * 10;
+      var sp = g.createRadialGradient(x, y, 0, x, y, r);
+      sp.addColorStop(0, 'rgba(150,100,40,.12)'); sp.addColorStop(1, 'rgba(150,100,40,0)');
+      g.fillStyle = sp; g.fillRect(x - r, y - r, r * 2, r * 2);
+    }
+    // A worn edge.
+    g.strokeStyle = 'rgba(110,80,45,.35)'; g.lineWidth = 3; g.strokeRect(14, 14, SC_W - 28, SC_H - 28);
+    g.strokeStyle = 'rgba(110,80,45,.18)'; g.lineWidth = 1; g.strokeRect(26, 26, SC_W - 52, SC_H - 52);
+  }
+  // The basin at the end of the match, on a print with a white border,
+  // a little askew, taped at two corners.
+  function scPrint(g) {
+    var W = rep.w, H = rep.h, S = sub();
+    var box = { w: 790, h: 680 }, s = Math.min(box.w / W, box.h / H);
+    var iw = Math.round(W * s), ih = Math.round(H * s), bd = 24;
+    var cx = 80 + box.w / 2, cy = 100 + box.h / 2 + 10;
+    g.save();
+    g.translate(cx, cy);
+    g.rotate(-0.022);
+    // Shadow, then the print's paper.
+    g.shadowColor = 'rgba(40,25,10,.45)'; g.shadowBlur = 22; g.shadowOffsetX = 6; g.shadowOffsetY = 9;
+    g.fillStyle = '#fbf8f0';
+    g.fillRect(-iw / 2 - bd, -ih / 2 - bd, iw + bd * 2, ih + bd * 2 + 26);
+    g.shadowColor = 'transparent';
+    g.save();
+    g.beginPath(); g.rect(-iw / 2, -ih / 2, iw, ih); g.clip();
+    g.translate(-iw / 2, -ih / 2);
+    var tr = terrain && terrain.canvas ? terrain : Art.buildTerrain(W, H, rep.terrain);
+    g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
+    g.drawImage(tr.canvas, 0, 0, iw, ih);
+    var fr = rep.frames[rep.frames.length - 1];
+    var dot = function (x, y, r, fill) {
+      g.fillStyle = fill; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
+      g.strokeStyle = 'rgba(20,12,6,.75)'; g.lineWidth = Math.max(1, r * 0.35); g.stroke();
+    };
+    // Resources first, then buildings, then people on top.
+    ['n', 'b', 'u'].forEach(function (cat) {
+      fr.ents.forEach(function (e) {
+        var k = rep.kinds[e.kind];
+        if (!k || (k.cat === 'n' ? 'n' : k.cat === 'b' ? 'b' : 'u') !== cat) return;
+        var x = (e.x / S) * s, y = (e.y / S) * s;
+        if (cat === 'n') {
+          var rr = Math.max(3, s * 0.5);
+          g.fillStyle = COLORS.res[k.resource] || '#ccc';
+          g.strokeStyle = 'rgba(20,12,6,.6)'; g.lineWidth = 1.2;
+          g.beginPath(); g.moveTo(x, y - rr); g.lineTo(x + rr, y); g.lineTo(x, y + rr); g.lineTo(x - rr, y); g.closePath();
+          g.fill(); g.stroke();
+        } else if (cat === 'b') {
+          var z = Math.max(8, (k.size || 2) * s);
+          g.fillStyle = 'rgba(20,12,6,.35)'; g.fillRect(x - z / 2 + 3, y - z / 2 + 4, z, z);
+          g.fillStyle = COLORS.p[e.owner] || '#888';
+          g.strokeStyle = 'rgba(20,12,6,.9)'; g.lineWidth = 2;
+          g.fillRect(x - z / 2, y - z / 2, z, z); g.strokeRect(x - z / 2, y - z / 2, z, z);
+          // A roof ridge, lit from the upper left.
+          g.strokeStyle = 'rgba(255,240,210,.45)'; g.lineWidth = 1.5;
+          g.beginPath(); g.moveTo(x - z / 2 + 3, y - z / 2 + 3); g.lineTo(x + z / 2 - 3, y - z / 2 + 3); g.stroke();
+        } else {
+          dot(x, y, Math.max(2.4, s * 0.3), COLORS.p[e.owner] || '#888');
+        }
+      });
+    });
+    // A warm print: low sun from the left, a soft vignette.
+    var wash = g.createLinearGradient(0, 0, iw, ih);
+    wash.addColorStop(0, 'rgba(255,214,150,.16)'); wash.addColorStop(1, 'rgba(70,35,10,.20)');
+    g.fillStyle = wash; g.fillRect(0, 0, iw, ih);
+    var vg = g.createRadialGradient(iw / 2, ih / 2, Math.min(iw, ih) * 0.35, iw / 2, ih / 2, Math.max(iw, ih) * 0.72);
+    vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(30,15,5,.38)');
+    g.fillStyle = vg; g.fillRect(0, 0, iw, ih);
+    g.restore();
+    // Tape on the two top corners.
+    [[-iw / 2 - bd + 6, -ih / 2 - bd + 4, -0.6], [iw / 2 + bd - 6, -ih / 2 - bd + 4, 0.6]].forEach(function (t) {
+      g.save(); g.translate(t[0], t[1]); g.rotate(t[2]);
+      g.fillStyle = 'rgba(236,226,196,.78)'; g.fillRect(-46, -15, 92, 30);
+      g.strokeStyle = 'rgba(150,130,90,.25)'; g.lineWidth = 1; g.strokeRect(-46, -15, 92, 30);
+      g.restore();
+    });
+    g.restore();
+  }
+  // The stamp: perforated, the twist's badge (or a crop of the basin)
+  // in a dark frame, the twist's name below.
+  function scStamp(g, badge, I) {
+    var x = 1210, y = 70, w = 200, h = 240, r = 7;
+    g.save();
+    g.translate(x + w / 2, y + h / 2); g.rotate(0.03); g.translate(-w / 2, -h / 2);
+    g.shadowColor = 'rgba(40,25,10,.3)'; g.shadowBlur = 6; g.shadowOffsetY = 2;
+    g.fillStyle = '#fbf6ea'; g.fillRect(0, 0, w, h);
+    g.shadowColor = 'transparent';
+    // Perforations: bites out of the edge in the card's colour.
+    g.fillStyle = '#ece0c4';
+    for (var px = 0; px <= w; px += 20) { g.beginPath(); g.arc(px, 0, r, 0, Math.PI * 2); g.arc(px, h, r, 0, Math.PI * 2); g.fill(); }
+    for (var py = 0; py <= h; py += 20) { g.beginPath(); g.arc(0, py, r, 0, Math.PI * 2); g.arc(w, py, r, 0, Math.PI * 2); g.fill(); }
+    var ix = 18, iy = 18, iw = w - 36, ih = h - 76;
+    var bg = g.createLinearGradient(0, iy, 0, iy + ih);
+    bg.addColorStop(0, '#2c3a48'); bg.addColorStop(0.55, '#7a5a3a'); bg.addColorStop(1, '#3a2818');
+    g.fillStyle = bg; g.fillRect(ix, iy, iw, ih);
+    if (badge) {
+      g.drawImage(badge, ix + iw / 2 - 64, iy + ih / 2 - 64, 128, 128);
+    } else {
+      // No twist: a crop from the middle of the basin.
+      var tr = terrain && terrain.canvas ? terrain : Art.buildTerrain(rep.w, rep.h, rep.terrain);
+      var cw = tr.canvas.width * 0.3, chh = cw * ih / iw;
+      g.drawImage(tr.canvas, (tr.canvas.width - cw) / 2, (tr.canvas.height - chh) / 2, cw, chh, ix, iy, iw, ih);
+    }
+    g.strokeStyle = '#c48a3c'; g.lineWidth = 3; g.strokeRect(ix, iy, iw, ih);
+    g.fillStyle = '#5a3a20'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.font = '600 19px ' + SC_TYPE;
+    g.fillText((I.mod ? I.mod.name : 'Salvage Basin').toUpperCase(), w / 2, h - 38, w - 30);
+    g.font = '15px ' + SC_TYPE;
+    g.fillText(I.mod ? 'today\'s twist' : 'basin post', w / 2, h - 17);
+    g.restore();
+  }
+  // A round postmark with the date, over the stamp's corner, and wavy
+  // cancellation lines running off to the left.
+  function scPostmark(g, I) {
+    var x = 1185, y = 300, R = 78;
+    var ink = 'rgba(52,30,70,.62)';
+    g.save();
+    g.translate(x, y); g.rotate(-0.18);
+    g.strokeStyle = ink; g.fillStyle = ink;
+    g.lineWidth = 3; g.beginPath(); g.arc(0, 0, R, 0, Math.PI * 2); g.stroke();
+    g.lineWidth = 2; g.beginPath(); g.arc(0, 0, R - 24, 0, Math.PI * 2); g.stroke();
+    // The name around the ring.
+    g.font = '600 17px ' + SC_TYPE; g.textAlign = 'center'; g.textBaseline = 'middle';
+    var ring = 'SALVAGE BASIN  •  BASIN POST  •  ';
+    var step = (Math.PI * 2) / ring.length;
+    for (var i = 0; i < ring.length; i++) {
+      g.save(); g.rotate(-Math.PI / 2 + i * step); g.translate(0, -(R - 12)); g.fillText(ring[i], 0, 0); g.restore();
+    }
+    var MON = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+    var dt = I.day.split('-');
+    g.font = '700 22px ' + SC_TYPE; g.fillText(+dt[2] + ' ' + (MON[+dt[1] - 1] || ''), 0, -9);
+    g.font = '600 18px ' + SC_TYPE; g.fillText(dt[0], 0, 15);
+    g.restore();
+    g.save();
+    g.strokeStyle = ink; g.lineWidth = 2.6;
+    for (var k = 0; k < 4; k++) {
+      var yy = y - 33 + k * 22;
+      g.beginPath();
+      for (var xx = x - 105; xx >= 960; xx -= 4) {
+        var yw = yy + Math.sin((xx + k * 9) / 15) * 5;
+        if (xx === x - 105) g.moveTo(xx, yw); else g.lineTo(xx, yw);
+      }
+      g.stroke();
+    }
+    g.restore();
+  }
+  // The writing on the right: the place, what it was, the result, the
+  // rivals, the streak, and the medals pinned along the bottom.
+  function scWriting(g, I, medals) {
+    var x = 975, w = 450;
+    g.save();
+    g.textAlign = 'left'; g.textBaseline = 'alphabetic';
+    // Ruled lines to write on.
+    g.strokeStyle = 'rgba(90,60,30,.28)'; g.lineWidth = 1.5;
+    var lines = [470, 540, 600, 660, 720];
+    lines.forEach(function (ly) { g.beginPath(); g.moveTo(x, ly); g.lineTo(x + w, ly); g.stroke(); });
+    var ink = '#2b2a4a';
+    g.fillStyle = ink;
+    var fit = function (text, size, weight, y, col) {
+      var s = size;
+      do { g.font = (weight || '') + ' ' + s + 'px ' + SC_HAND; s -= 2; } while (g.measureText(text).width > w && s > 14);
+      g.fillStyle = col || ink;
+      g.fillText(text, x + 4, y - 9);
+    };
+    fit(I.where, 44, '700', lines[0]);
+    fit(I.what + (I.mod ? ' · ' + I.mod.name : ''), 26, '', lines[1]);
+    fit(I.res, 34, '700', lines[2], I.won ? '#1f5a2a' : '#7a2a1c');
+    fit('against ' + I.foe, 26, '', lines[3]);
+    if (I.streak) fit('Challenge streak: ' + streakText(I.streak), 26, '', lines[4]);
+    else if (I.sub) { g.font = '18px ' + SC_TYPE; g.fillStyle = 'rgba(60,40,25,.7)'; g.fillText(I.sub, x + 4, lines[4] - 10, w); }
+    // Medals in a row, ribbons up.
+    medals.forEach(function (im, i) {
+      if (!im) return;
+      var mx = x + 6 + i * 86, my = 748;
+      g.save();
+      g.shadowColor = 'rgba(40,25,10,.35)'; g.shadowBlur = 5; g.shadowOffsetY = 3;
+      g.drawImage(im, mx, my, 60, 84);
+      g.restore();
+      g.font = '600 13px ' + SC_TYPE; g.fillStyle = '#4a3420'; g.textAlign = 'center';
+      g.fillText(MEDALS[I.medals[i][0]].name, mx + 30, my + 102, 84);
+      g.textAlign = 'left';
+    });
+    // Along the bottom edge.
+    g.font = '600 16px ' + SC_TYPE; g.fillStyle = 'rgba(70,45,25,.6)';
+    g.fillText('SALVAGE BASIN · FIELD POSTCARD', 80, 930);
+    g.textAlign = 'right';
+    g.fillText(I.day, SC_W - 80, 930);
+    g.restore();
+  }
+  function saveShareCard(btn) {
+    shareCard().then(function (c) {
+      if (!c) return;
+      c.toBlob(function (b) {
+        if (!b) { toast('Could not make the card', 'info'); return; }
+        var I = shareInfo();
+        var a = document.createElement('a');
+        a.href = URL.createObjectURL(b);
+        a.download = 'salvage-basin-' + I.day + '-' + String(I.where).toLowerCase().replace(/[^a-z]+/g, '-').replace(/^-|-$/g, '') + '.png';
+        document.body.appendChild(a);
+        a.click();
+        setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+        if (btn && btn.isConnected) {
+          btn.textContent = 'Card saved';
+          setTimeout(function () { if (btn.isConnected) btn.textContent = 'Save card'; }, 2000);
+        }
+      }, 'image/png');
+    });
+    Sfx.play('ui');
   }
   // Scores or Timeline on the end card (the timeline is built the
   // first time it is asked for).
@@ -7358,6 +7645,17 @@
       return earnMedals(p || 1);
     },
     perf: function () { return perf.ms.slice(); },
+    // The end card's postcard (test hook): its size, what it says, and
+    // a data URL when asked ({ url: true }).
+    shareCard: function (o) {
+      return shareCard().then(function (c) {
+        if (!c) return null;
+        var I = shareInfo();
+        return { w: c.width, h: c.height, where: I.where, what: I.what, res: I.res, foe: I.foe, day: I.day,
+                 streak: I.streak, mod: I.mod ? I.mod.id : '', medals: I.medals.map(function (m) { return m[0]; }),
+                 url: o && o.url ? c.toDataURL('image/png') : '' };
+      });
+    },
     // The end card's moments (test hook), each with what its picture
     // holds: things in sight within 6 tiles of the middle, the frame
     // drawn, and how far its tick is from the moment.

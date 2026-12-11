@@ -373,7 +373,7 @@ button.short { opacity: .75; }
 #endcard td:first-child { text-align: left; color: var(--muted); }
 #endcard td.top { color: var(--accent); font-weight: 700; }
 #endcard .sw { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; }
-#endcard .ec-btns { display: flex; gap: 8px; justify-content: center; }
+#endcard .ec-btns { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
 #endcard button.primary { border-color: var(--accent); color: #fff3dc; }
 
 /* Title screen: opponent skill, a three-way switch. */

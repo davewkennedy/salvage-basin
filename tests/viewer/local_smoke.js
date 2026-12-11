@@ -275,6 +275,11 @@ const newLines = async (n0, re) => (await evalJs(SENT)).slice(n0).filter((l) => 
       !over.buttons.includes('Concede') && over.buttons.includes('New match'),
       'after the match ends, Pause and Concede are gone and New match stays (' + JSON.stringify(over) + ')');
     await shot('web-5-over.png');
+    // The end card's postcard: a 1500 x 1000 picture that names the
+    // result (a conceded match).
+    const card = (await B.cdp('Runtime.evaluate', { expression: 'RtsViewer.shareCard({ url: true }).then((o) => o && Object.assign({}, o, { url: o.url.slice(0, 22), len: o.url.length }))', awaitPromise: true, returnByValue: true })).result.value;
+    check(card && card.w === 1500 && card.h === 1000 && /^Conceded at \d+:\d\d$/.test(card.res) && card.url === 'data:image/png;base64,' && card.len > 100000 && /^\d{4}-\d\d-\d\d$/.test(card.day),
+      'the share card draws the finished match (' + JSON.stringify(card) + ')');
 
     // Phones get the "not available on mobile yet" page; tablets play.
     const visit = async (ua, w, h) => {

@@ -1228,3 +1228,26 @@ Merged next 634a44e; native and wasm rebuilt.
   menu; the top bar keeps one row. Scratch: boom/r6m.json, r6n.json.
 - Lesson: an apostrophe in a single-quoted JS string (they're) broke
   viewer.js; run node --check after edit scripts.
+
+PASS 21 (fresh session, 2026-12-11 midday; go-wild, own picks)
+Merged next 800be11 (already in boom-next but for Dale's last few).
+- Share card: the end card of every live match but a mission has
+  "Save card": a 1500 x 1000 postcard (3:2, a 6x4 print) drawn in
+  code and saved as a PNG (salvage-basin-<date>-<place>.png). Left: a
+  taped print, a little askew, of the basin as it stood at the end
+  (every side's buildings and people, resources, no fog: the match is
+  over), warm wash and vignette. Right, as on a real postcard's back:
+  a perforated stamp (the day's twist badge, or a crop of the basin
+  when there is no twist), a round postmark with the date and "SALVAGE
+  BASIN - BASIN POST" round the ring, wavy cancel lines, and the
+  result handwritten on ruled lines: the place, what it was (Daily
+  challenge - Drought, Today's map, Random map, n-way, Skirmish), "Won
+  in 14:14" (green) or "Lost / Conceded at" (red), "against the AI,
+  Hard", the challenge streak (or the map's style line), and up to
+  five medals with their names. Paper grain and foxing come from a
+  seeded random, so one match always gives the same card. The date is
+  the challenge's own date, else today. End card buttons wrap now.
+  Hook: RtsViewer.shareCard({ url }) -> Promise of { w, h, where,
+  what, res, foe, day, streak, mod, medals, url }. local_smoke checks
+  it on the conceded match. Scratch: boom/sc1.json, sc1.sh (shows the
+  card as an image at 1500 x 1000).
