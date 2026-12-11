@@ -283,6 +283,9 @@
         for (var j = 1; j < f.length; j++) {
           var q = f[j].split('=');
           end[q[0]] = q[0] === 'hash' ? q[1] : parseInt(q[1], 10);
+          // "conceded=2,3": who gave up, in order (end.conceded keeps
+          // the first, as a number).
+          if (q[0] === 'conceded') end.concededList = String(q[1] || '').split(',').map(Number).filter(function (v) { return v > 0; });
         }
         r.end = end;
         break;

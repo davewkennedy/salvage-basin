@@ -674,31 +674,39 @@
   }
   // A two-side match won by w: the loser that conceded (Bill r6: a
   // beaten AI with mop-up on concedes, and the card said "every unit
-  // and building" with its buildings still standing). Dale's signal:
-  // "conceded=<p>" on the end line (rep.end.conceded) or live
-  // RTS_LOCAL.conceded (a side, a list, or { p: true }); a replay's
-  // concede command. Without a signal, a loser still standing in the
-  // last frame gives -1 (gave up, side unknown); else 0.
-  var gaveSignal = false;
-  // The engine's concede (a beaten AI) names why; a player's concede
-  // in a replay is just that.
+  // and building" with its buildings still standing). Dale's signal
+  // (48b46d2): live RTS_LOCAL.conceded = [p, ...] (human and mop-up
+  // concedes, in order), the end line's "conceded=2,3"
+  // (rep.end.concededList), and a saved replay's concede commands.
+  // Without any, a loser still standing in the last frame gives -1
+  // (gave up, side unknown); else 0.
+  function concededList() {
+    var L = window.RTS_LOCAL, list = [];
+    var add = function (v) { v = +v; if (v > 0 && list.indexOf(v) < 0) list.push(v); };
+    if (live && L && Array.isArray(L.conceded)) L.conceded.forEach(add);
+    if (rep && rep.end) {
+      if (Array.isArray(rep.end.concededList)) rep.end.concededList.forEach(add);
+      else if (rep.end.conceded > 0) add(rep.end.conceded);
+    }
+    if (rep) rep.commands.forEach(function (cm) { if (cm.type === 7) add(cm.player); });
+    if (live && iConceded) add(1);
+    return list;
+  }
+  // Does side p still have a Cistern Hall in the last frame?
+  function hasHall(p) {
+    var fr = rep.frames[rep.frames.length - 1], yes = false;
+    if (fr) fr.ents.forEach(function (e) { var k = rep.kinds[e.kind]; if (e.owner === p && k && k.key === 'hq' && !(e.hp <= 0)) yes = true; });
+    return yes;
+  }
+  // Dale's engine words it the same way: the hall is the reason only
+  // when it is gone.
   function gaveText(p) {
-    return gaveSignal ? pName(p) + ' conceded: with their hall gone they could not rebuild.' : pName(p) + ' conceded.';
+    return hasHall(p) ? pName(p) + ' conceded.' : pName(p) + ' conceded: with their hall gone they could not rebuild.';
   }
   function foeGaveUp(w) {
     if (!rep || !rep.end || !(w > 0)) return 0;
-    var L = window.RTS_LOCAL, c = rep.end.conceded, list = [];
-    if (c > 0) list.push(+c);
-    var lc = live && L ? L.conceded : null;
-    if (typeof lc === 'number') list.push(lc);
-    else if (Array.isArray(lc)) lc.forEach(function (v) { list.push(+v); });
-    else if (lc && typeof lc === 'object') Object.keys(lc).forEach(function (k) { if (lc[k]) list.push(+k); });
-    for (var i = 0; i < list.length; i++) if (list[i] > 0 && list[i] !== w) { gaveSignal = true; return list[i]; }
-    gaveSignal = false;
-    list = [];
-    rep.commands.forEach(function (cm) { if (cm.type === 7) list.push(cm.player); });
-    if (live && iConceded) list.push(1);
-    for (var j = 0; j < list.length; j++) if (list[j] > 0 && list[j] !== w) return list[j];
+    var list = concededList();
+    for (var i = 0; i < list.length; i++) if (list[i] !== w) return list[i];
     var fr = rep.frames[rep.frames.length - 1], standing = false;
     if (fr) fr.ents.forEach(function (e) {
       var k = rep.kinds[e.kind];
@@ -710,8 +718,7 @@
   // commands), or a saved replay lists it.
   var iConceded = false;
   function conceded(p) {
-    return (live && p === 1 && iConceded) ||
-      rep.commands.some(function (c) { return c.player === p && c.type === 7; });
+    return concededList().indexOf(p) >= 0;
   }
 
   // Live: can player 1 still turn this around? (Round 3, Peggy N6: with
@@ -6366,8 +6373,6 @@
     if (!endSounded && rep && rep.end) {
       endSounded = true;
       Sfx.play(rep.end.winner === 1 ? 'victory' : 'defeat');
-      // A beaten AI that conceded says so (Bill r6, Dale's signal).
-      if (rep.end.winner === 1 && (rep.meta.players || 2) <= 2 && foeGaveUp(1) > 0 && gaveSignal) toast(pName(foeGaveUp(1)) + ' conceded', 'info');
       try { journalWrite(); } catch (e) { if (window.console) console.warn('journal: ' + e.message); }
     }
     // The end card, after the last building has had time to fall.
@@ -7971,6 +7976,8 @@
     },
     perf: function () { return perf.ms.slice(); },
     titleSky: function () { return titleSkyNow; },
+    // Open replay text on the replays page (test hook; not live).
+    openReplay: function (text, label) { if (live) return false; loadText(String(text), label || 'test replay'); return !!rep; },
     // Highlights reel (test hook): { start } / { stop }; returns where
     // it is: { i, n, label, until } or null.
     reel: function (o) {
