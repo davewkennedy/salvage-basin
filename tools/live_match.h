@@ -29,6 +29,10 @@ struct LiveSetup {
     // Per computer player, players 2, 3, ... (free-for-all: each its own
     // skill); overrides aiLevel where given. Meta line: ai=3,1,2.
     std::vector<int> aiLevels;
+    // AI personalities (SRS-AI-008): "rusher", or one per computer player
+    // ("rusher,auto,turtle"); "" or "auto" = the default (the map's, or
+    // the seed's pick on a skirmish map). Meta line: style=<this>.
+    std::string styles;
     // Match flags for the scenario ("when flag"), comma-separated, e.g.
     // "won_campaign_1,won_campaign_2". Saved in the meta line as flags=.
     std::string flags;
@@ -40,7 +44,13 @@ bool parseLiveCmd(const std::string& line, Command& c);
 // The computer players of a match: players 2+ whose map slot has an AI
 // (MapPlayer::ai; "ai none" in a scenario leaves a slot idle).
 std::vector<BasicAi> makeLiveAis(const World& w, uint64_t seed, int aiLevel = 0,
-                                 const std::vector<int>& aiLevels = {});
+                                 const std::vector<int>& aiLevels = {},
+                                 const std::string& styles = "");
+// "rusher,auto" -> {1, -1}; unknown names become -1 (auto).
+std::vector<int> parseAiStyles(const std::string& s);
+// Header lines naming each computer player's personality, for the view:
+// "pstyle <p> <id> <name>|<text>" (none for plain).
+std::string aiStyleLines(const std::vector<BasicAi>& ais);
 // "3,1,2" -> {3, 1, 2}; values outside 1..3 become 0 (the map's).
 std::vector<int> parseAiLevels(const std::string& s);
 

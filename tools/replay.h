@@ -23,7 +23,8 @@ public:
     // Writes the header (meta, kinds, names, map). `every` = ticks between
     // frames. `out` must stay open until end(); the writer does not own it.
     void begin(std::FILE* out, const World& w, const std::string& mapName, uint64_t seed,
-               int every, const DisplayNames* names, const std::string& mode);
+               int every, const DisplayNames* names, const std::string& mode,
+               const std::string& extra = "");
     // Call after each world.step(); writes a frame every `every` ticks.
     void afterStep(const World& w);
     // Force a frame for the current tick (used for the first and last).
@@ -34,7 +35,8 @@ public:
 
     // The header lines (everything before the first frame).
     static std::string headerText(const World& w, const std::string& mapName, uint64_t seed,
-                                  int every, const DisplayNames* names, const std::string& mode);
+                                  int every, const DisplayNames* names, const std::string& mode,
+                                  const std::string& extra = "");
 
     // One frame as text (for the live server: same lines as in a file).
     // full = list every entity (a keyframe for a newly joined viewer).

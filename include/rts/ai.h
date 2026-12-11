@@ -2,6 +2,7 @@
 // World and returns Commands; it never touches sim state directly.
 #pragma once
 #include <cstdint>
+#include <string>
 #include <vector>
 
 #include "rts/command.h"
@@ -23,6 +24,13 @@ struct AiConfig {
     //          drop-offs next to resources far from home, and attacks
     //          under cover of a dust storm with half a group.
     int level = 2;
+    // Personality (SRS-AI-008), easy and hard only: AI_STYLE_PLAIN (0)
+    // is the level as described above; rusher, boomer and turtle change
+    // its plan (see aiStyleInfo). Normal ignores it, so it stays the old
+    // AI byte for byte. Skirmish matches pick one per player from the
+    // match seed (resolveAiStyle); missions stay plain unless their map
+    // says "player <id> style <name>".
+    int style = 0;
     int workerTarget = 14;
     int armySize = 8;
     int thinkEvery = 10;  // ticks
@@ -39,6 +47,25 @@ struct AiConfig {
     bool sharedRng = false;
 };
 
+// AI personalities (SRS-AI-008). The id is a key (map lines, links,
+// replay meta); the name and text are what the player learns.
+enum AiStyle { AI_STYLE_PLAIN = 0, AI_STYLE_RUSHER, AI_STYLE_BOOMER, AI_STYLE_TURTLE, AI_STYLE_COUNT };
+struct AiStyleInfo {
+    const char* id;    // "plain", "rusher", "boomer", "turtle"
+    const char* name;  // "Raiders", ...: "the Rust Gate are Raiders today"
+    const char* text;  // one sentence on how they play
+};
+const AiStyleInfo& aiStyleInfo(int style);
+// "rusher" or "1" -> 1; "auto" or "" -> -1 (pick); anything else -> -2.
+int aiStyleFromText(const std::string& s);
+// The seed's pick for a player, 1..3 (never plain).
+int pickAiStyle(uint64_t matchSeed, int player);
+// The style a computer player plays: normal is always plain; else a
+// forced style (>= 0, from a link or --style) wins; else the map's
+// "player <id> style"; else a mission (a map with a scenario) is plain
+// and a skirmish map picks from the seed.
+int resolveAiStyle(const World& w, int player, int level, uint64_t matchSeed, int forced = -1);
+
 class BasicAi {
 public:
     BasicAi(int player, uint64_t matchSeed, AiConfig cfg = {});
@@ -48,6 +75,7 @@ public:
     std::vector<Command> think(const World& w);
 
     int player() const { return player_; }
+    int style() const { return cfg_.style; }  // AI_STYLE_*; plain for normal
     // True on the ticks at which think() does its work.
     bool thinksAt(uint32_t tick) const;
 
@@ -85,6 +113,21 @@ private:
     // the cell seen longest ago), and depots ordered near far resources.
     std::vector<uint32_t> cellSeen_;
     int depotsOrdered_ = 0;
+    // Plan knobs. Their defaults are the plain levels; a style
+    // (AiConfig::style) changes them in the constructor.
+    int trainerAt_ = 6;          // workers before the first trainer
+    int trainer2At_ = 0;         // workers before a second trainer (0 = never)
+    int trainersMax_ = 1;
+    int depotsMax_ = 0;          // drop-offs by far resources
+    uint32_t defendUntil_ = 0;   // defends home until this tick
+    int outnumberBy_ = -1;       // need >= biggest enemy army + this (-1 = off)
+    int needCap_ = 16;           // ... but never more than this
+    int wallsMax_ = 0;           // turtle: lean-tos in a line toward the enemy
+    int wallsOrdered_ = 0;
+    int raidSize_ = 0;           // turtle: riders raid in groups of this
+    uint32_t raidFrom_ = 0;
+    bool stream_ = false;        // rusher: after the first attack, small groups
+    std::vector<EntityId> raidGroup_;  // rusher and turtle: soldiers out raiding
 };
 
 }  // namespace rts

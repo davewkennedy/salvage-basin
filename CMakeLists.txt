@@ -32,7 +32,7 @@ if(EMSCRIPTEN)
   target_link_options(rts_wasm PRIVATE
     -sMODULARIZE=1 -sEXPORT_NAME=createRtsModule
     -sENVIRONMENT=web,worker,node -sALLOW_MEMORY_GROWTH=1
-    "-sEXPORTED_FUNCTIONS=_rts_start,_rts_start_map,_rts_set_ai,_rts_set_flags,_rts_set_ai_list,_rts_compact,_rts_expand,_rts_input,_rts_tick,_rts_replay,_rts_verify,_malloc,_free"
+    "-sEXPORTED_FUNCTIONS=_rts_start,_rts_start_map,_rts_set_ai,_rts_set_flags,_rts_set_ai_list,_rts_set_styles,_rts_compact,_rts_expand,_rts_input,_rts_tick,_rts_replay,_rts_verify,_malloc,_free"
     "-sEXPORTED_RUNTIME_METHODS=ccall,cwrap,UTF8ToString,stringToUTF8,lengthBytesUTF8"
     "SHELL:--embed-file ${CMAKE_SOURCE_DIR}/data@/data"
     "SHELL:--embed-file ${CMAKE_SOURCE_DIR}/maps@/maps")
@@ -55,6 +55,7 @@ add_executable(rts_tests
   tests/test_scenario.cpp
   tests/test_tutorial.cpp
   tests/test_weather.cpp
+  tests/test_ai_style.cpp
 )
 target_link_libraries(rts_tests PRIVATE rts_sim)
 target_compile_definitions(rts_tests PRIVATE

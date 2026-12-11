@@ -88,7 +88,7 @@ bool DisplayNames::load(const std::string& path, std::string& err) {
 
 std::string ReplayWriter::headerText(const World& w, const std::string& mapName,
                                      uint64_t seed, int every, const DisplayNames* names,
-                                     const std::string& mode) {
+                                     const std::string& mode, const std::string& extra) {
     const GameData& D = w.data();
     std::string s;
     char buf[512];
@@ -124,6 +124,9 @@ std::string ReplayWriter::headerText(const World& w, const std::string& mapName,
     // "pcivil <player>": a side of townsfolk (map "player <id> civil").
     for (int p = 1; p <= w.numPlayers(); ++p)
         if (w.civil(p)) s += "pcivil " + std::to_string(p) + "\n";
+    // "pstyle <p> <id> <name>|<text>": AI personalities (from the caller,
+    // which made the AIs; tools/live_match.cpp aiStyleLines).
+    s += extra;
     const Grid& g = w.grid();
     s += "map " + std::to_string(g.w) + " " + std::to_string(g.h) + "\n";
     for (int y = 0; y < g.h; ++y) {
@@ -139,10 +142,10 @@ std::string ReplayWriter::headerText(const World& w, const std::string& mapName,
 
 void ReplayWriter::begin(std::FILE* out, const World& w, const std::string& mapName,
                          uint64_t seed, int every, const DisplayNames* names,
-                         const std::string& mode) {
+                         const std::string& mode, const std::string& extra) {
     out_ = out;
     every_ = every > 0 ? every : 1;
-    std::string h = headerText(w, mapName, seed, every_, names, mode);
+    std::string h = headerText(w, mapName, seed, every_, names, mode, extra);
     std::fwrite(h.data(), 1, h.size(), out_);
     frame(w);
 }

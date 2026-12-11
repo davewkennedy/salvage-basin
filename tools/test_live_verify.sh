@@ -99,6 +99,33 @@ grep -q ' map=maps/' "$out3" || { echo "test did not edit the map name"; fail=1;
 sed '/^meta /s| map=| map=../../|' "$c1" > "$out3"
 "$bin/rts_live" --verify "$out3" > /dev/null || { echo "map=../../... does not stay in maps/"; fail=1; }
 
-rm -f "$out1" "$out2" "$out3" "$c1" "$x1" "$out5" "$c5" "$x5"
+# 7. AI personalities (SRS-AI-008). A chosen one rides in the meta line
+# (style=turtle) and the header names it ("pstyle 2 turtle ..."); verify
+# re-runs with it, and another style does not verify. With none chosen,
+# a hard AI on a random map plays the seed's pick (named in the header,
+# not in the meta line) and still verifies; normal has none.
+out7="$bin/test-live-7.rtsr"
+c7="$bin/test-live-7.rtsc"
+x7="$bin/test-live-7x.rtsr"
+run7() { { echo go; for i in $(seq 1 3000); do echo tick; done; echo quit; echo tick; } |
+    "$bin/rts_live" --lockstep --map random:basin:4 "$@" --out "$out7" > /dev/null; }
+run7 --ai 3 --style turtle || fail=1
+grep -q '^meta .*mode=live ai=3 style=turtle$' "$out7" || { echo "style meta: $(grep '^meta' "$out7")"; fail=1; }
+grep -q '^pstyle 2 turtle Wall-keepers|' "$out7" || { echo "no pstyle line for a chosen style"; fail=1; }
+"$bin/rts_live" --verify "$out7" > /dev/null || { echo "styled replay does not verify"; fail=1; }
+sed '/^meta /s/style=turtle/style=boomer/' "$out7" > "$out3"
+"$bin/rts_live" --verify "$out3" > /dev/null 2>&1 && { echo "styled replay verifies with another style"; fail=1; }
+"$bin/rts_live" --compact "$out7" "$c7" > /dev/null || fail=1
+"$bin/rts_live" --expand "$c7" "$x7" > /dev/null || fail=1
+cmp -s "$out7" "$x7" || { echo "styled compact round trip differs"; fail=1; }
+run7 --ai 3 || fail=1
+grep -q '^meta .*mode=live ai=3$' "$out7" || { echo "auto style meta: $(grep '^meta' "$out7")"; fail=1; }
+grep -Eq '^pstyle 2 (rusher|boomer|turtle) ' "$out7" || { echo "no pstyle line for the seed's pick"; fail=1; }
+"$bin/rts_live" --verify "$out7" > /dev/null || { echo "auto-styled replay does not verify"; fail=1; }
+run7 --ai 2 --style turtle || fail=1
+grep -q '^pstyle' "$out7" && { echo "normal AI got a personality"; fail=1; }
+"$bin/rts_live" --verify "$out7" > /dev/null || { echo "normal replay with style= does not verify"; fail=1; }
+
+rm -f "$out1" "$out2" "$out3" "$c1" "$x1" "$out5" "$c5" "$x5" "$out7" "$c7" "$x7"
 [ $fail = 0 ] && echo "live replay verify: OK" || echo "live replay verify: FAILED"
 exit $fail

@@ -91,6 +91,13 @@ bool MapDef::parse(const std::string& text, const std::string& file, MapDef& out
             std::string& nm = m.players[size_t(id - 1)].name;
             nm = raw.substr(raw.find(" name ") + 6);
             while (!nm.empty() && nm.back() == ' ') nm.pop_back();
+        } else if (w[0] == "player" && w.size() == 4 && w[2] == "style") {
+            int id = 0;
+            if (!toInt(w[1], id) || id < 2 || id > int(m.players.size()))
+                return fail(lineNo, "'player <id> style <name>' (2+) after that player's stock line");
+            if (w[3] != "plain" && w[3] != "rusher" && w[3] != "boomer" && w[3] != "turtle")
+                return fail(lineNo, "style must be plain, rusher, boomer or turtle");
+            m.players[size_t(id - 1)].style = w[3];
         } else if (w[0] == "player" && w.size() == 3 && w[2] == "civil") {
             int id = 0;
             if (!toInt(w[1], id) || id < 2 || id > int(m.players.size()))

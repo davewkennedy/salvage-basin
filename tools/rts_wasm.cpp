@@ -48,6 +48,7 @@ const char* kExpandPath = "/expand.rtsr";
 int g_aiLevel = 0;      // rts_set_ai: for the next match
 std::string g_flags;    // rts_set_flags: for the next match
 std::vector<int> g_aiLevels;  // rts_set_ai_list: for the next match
+std::string g_styles;         // rts_set_styles: for the next match
 
 void endMatch() {
     g_match.reset();
@@ -71,6 +72,7 @@ EMSCRIPTEN_KEEPALIVE int rts_start_map(unsigned seed, const char* map) {
     s.aiLevel = g_aiLevel;
     s.flags = g_flags;
     s.aiLevels = g_aiLevels;
+    s.styles = g_styles;
     g_rf = std::fopen(kReplayPath, "wb");
     if (!g_rf) return 2;
     auto m = std::make_unique<LiveMatch>();
@@ -95,6 +97,14 @@ EMSCRIPTEN_KEEPALIVE void rts_set_ai(int level) { g_aiLevel = level >= 0 && leve
 EMSCRIPTEN_KEEPALIVE void rts_set_ai_list(const char* list) {
     g_aiLevels.clear();
     if (list && *list) g_aiLevels = parseAiLevels(list);
+}
+// AI personalities for the next match (SRS-AI-008): "turtle", or one
+// per computer player "rusher,auto"; "" = the default (the seed picks on
+// a skirmish map). Kept to letters, digits, '-' and ','.
+EMSCRIPTEN_KEEPALIVE void rts_set_styles(const char* list) {
+    g_styles.clear();
+    for (const char* p = list ? list : ""; *p && g_styles.size() < 64; ++p)
+        if (std::isalnum(static_cast<unsigned char>(*p)) || *p == ',' || *p == '-') g_styles += *p;
 }
 // Match flags for the next rts_start / rts_start_map ("a,b"; "" = none).
 EMSCRIPTEN_KEEPALIVE void rts_set_flags(const char* flags) {
