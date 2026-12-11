@@ -1407,9 +1407,12 @@
     // Brown-out.
     if (L > 0.3) {
       var heavy = (L - 0.3) / 0.7;
-      ctx.fillStyle = 'rgba(150,100,52,' + (0.42 * heavy).toFixed(3) + ')';
-      ctx.fillRect(0, 0, W, H);
-      ctx.fillStyle = 'rgba(40,24,10,' + (0.16 * heavy).toFixed(3) + ')';
+      // One fill: a sandy wash (alpha a1) under a dark one (a2), merged
+      // into the single colour they make together (software rendering
+      // pays per full-screen fill).
+      var a1 = 0.42 * heavy, a2 = 0.16 * heavy, aa = a1 + a2 - a1 * a2;
+      var mix = function (c1, c2) { return Math.round((c2 * a2 + c1 * a1 * (1 - a2)) / aa); };
+      ctx.fillStyle = 'rgba(' + mix(150, 40) + ',' + mix(100, 24) + ',' + mix(52, 10) + ',' + aa.toFixed(3) + ')';
       ctx.fillRect(0, 0, W, H);
       // Sand bands sweeping across, skewed with the wind.
       for (var b = 0; b < 3; b++) {

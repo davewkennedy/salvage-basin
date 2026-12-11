@@ -268,3 +268,58 @@ PASS 7 (polish list)
   Opponent switch applies to it. On windows under 820 px tall the
   title block is pulled up less and the heading shrinks, so the five
   choices fit at 1400x717 without touching the top.
+
+PASS 8 (Bill's playtest batch 1, Dale's hooks, perf re-measure)
+---------------------------------------------------------------
+- Replays page: Open file takes a commands-only .rtsc (what Download
+  replay saves) and re-runs it through Dale's RTS_REPLAY.expand, with
+  a "Re-running ..." message and a brass progress sweep. A file that
+  does not verify says so plainly (verifier line in the console). On
+  file:// an .rtsc says to use the web build's Replays page.
+- CHECK 1: missions get their own end card: Lesson / Mission complete
+  or failed, the mission's line (RTS_LOCAL.missionEnd.text), your
+  column only plus "Objectives done n of m", units made by triggers
+  not counted as trained (RTS_LOCAL.spawned), and Next lesson / Start
+  the campaign / Next mission (RTS_LOCAL.nextMission), Replay, Back to
+  title. Flourishes: slow sun rays behind a win, a red dusk closing in
+  on a loss (none with prefers-reduced-motion).
+- CHECK 8: live play remembers enemy buildings you have seen: drawn at
+  half strength where you last saw them, dropped when you see the spot
+  without them. Right-click one to attack it (the sim accepts an
+  attack order on any enemy). Nothing you did not see is shown.
+- CHECK 9: the title scrolls instead of clipping and fits a 625 px
+  tall window (1366 x 768 with browser bars); Campaign has its own row
+  with a mission picker.
+- CHECK 10: Pop / workers / Army / Bldg pairs never wrap apart; under
+  700 px tall the side panel tightens (minimap 84 px, Owner and Tile
+  rows hidden, map key hidden while the build buttons show) and fits
+  unscrolled at 1366 x 625. The result text in the top bar stays on
+  one line (full text in its tooltip).
+- CHECK 11: "not explored yet" adds where building is allowed.
+- CHECK 13: right-click on the minimap moves the selection there (or
+  sets the rally point when buildings are selected).
+- CHECK 6 / objective markers: RTS_LOCAL.marks drawn on the canvas in
+  the HUD's brass: a waving pennant over a pulsing ground ring and a
+  label plate; off screen an arrow on the view edge (click it to
+  glide there); a pip on the minimap. The viewer sets
+  RTS_LOCAL.canvasMarks, which hides Dale's DOM flags.
+- Test hooks: RtsViewer.camera({ phase: 0..1 }) fixes the time of day,
+  { birds: [x, y] } feeds the carrion birds; RtsViewer.memory() lists
+  remembered buildings.
+
+MEASUREMENTS (pass 8)
+- Same method as pass 2 (replay viewer, 200 extra units fighting,
+  headless chromium, no GPU, 1400 x 860), but the machine was shared:
+  load average about 5 from other headless browsers, so absolute fps
+  are about half the pass 2 numbers for everything, old code too.
+  An A/B in the same run is the fair test:
+    pass 2 viewer, top:   21.0 / 24.4 fps    now: 17.6 / 21.7 fps
+    pass 2 viewer, tilt:  16.2 / 25.3 fps    now: 20.7 / 23.5 fps
+    now, every effect (storm, night, birds, dust devils):
+      top 14.9, tilt 22.2; tilt + night 24.8, + storm 23.0,
+      + wildlife 22.8 fps. draw() median 12-14 ms in all of them.
+  The run-to-run spread (16 to 25 for the same code) is bigger than
+  any difference between the effects, so none of them drops "well
+  below" the rest. A profile shows about two thirds of the time is
+  software rasterising, not script. Cheap fix taken anyway: the storm
+  brown-out is one full-screen fill instead of two.
