@@ -900,3 +900,20 @@ body.photo #mod-chip, #stage:has(#endcard) #mod-chip { visibility: hidden !impor
   #endcard .ec-strip { padding: 12px 8px; }
   #endcard .ec-cap { max-width: 112px; }
 }
+/* M9's held ground (the Market Stones): who holds it, under the top
+   bar like the ford chip; the holder's colour on the left edge. */
+#zone-chip { position: absolute; left: 50%; top: 46px; transform: translateX(-50%); z-index: 20;
+  pointer-events: none; padding: 4px 14px; border-radius: 4px; font-weight: bold; color: #f2dfbf;
+  background: var(--grain), linear-gradient(rgba(58,46,36,.94), rgba(28,21,16,.94));
+  border: 1px solid #6b5a47; border-left: 5px solid var(--zc, #b9a888);
+  box-shadow: 0 4px 14px rgba(0,0,0,.5); width: max-content; text-align: center; }
+#zone-chip.ours { color: #e8f4d8; }
+#zone-chip.theirs { color: #ffd9c8; }
+#zone-chip.contested { border-left-color: #e8743c; color: #ffd0a0; animation: zc-flick 1s ease-in-out infinite alternate; }
+@keyframes zc-flick { from { box-shadow: 0 4px 14px rgba(0,0,0,.5); } to { box-shadow: 0 0 0 2px rgba(232,116,60,.4), 0 4px 14px rgba(0,0,0,.5); } }
+@media (prefers-reduced-motion: reduce) { #zone-chip.contested { animation: none; } }
+#zone-chip b { display: block; }
+#zone-chip span { display: block; font-weight: normal; font-size: 12px; color: var(--muted); }
+#zone-chip[hidden], #zone-chip span[hidden] { display: none; }
+body.photo #zone-chip, #stage:has(#endcard) #zone-chip { visibility: hidden !important; }
+#ford-chip:not([hidden]) ~ #zone-chip { top: 92px; }

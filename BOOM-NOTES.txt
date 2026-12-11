@@ -1134,3 +1134,30 @@ Merged next 634a44e; native and wasm rebuilt.
 - Scratch: boom/r6a.json (M8 buildings), r6b.json (M6 loss on a fast
   clock), r6c.json (faked M10 win card), r6.sh runner. For a 768 px
   viewport run with H=911.
+- Merged Dale's 0b0b547 (zones, M10 ford next=, missionKind, M10 raid
+  line); native and wasm rebuilt.
+- M9 Market Stones (Bill MED): zonesNow() reads live RTS_LOCAL.zones =
+  [{ id, name, x0, y0, x1, y1, holder }] (tiles inclusive; holder 1 us,
+  2/3 that side alone, 0 nobody, -1 contested). Shown while the watches
+  run: until the objective with the zone's id (M9 'stones') is settled.
+  zoneHolder() works it out by the same rule when a zone has no
+  holder. drawZones() runs right after the fog (a known place stays
+  visible): a crawling dashed outline in the holder's colour (sand for
+  nobody, a fast red-orange pulse when contested), four corner stones.
+  #zone-chip under the top bar: 'Market Stones: ours / contested / Iron
+  Ferry / nobody holds them', the holder's colour as its left edge;
+  optional short, nextTick and nextName give a shorter name and a
+  countdown. It drops below the ford chip if both show. Hook:
+  RtsViewer.zones() -> { zones: [{ id, holder }], chip }. Checked on M9
+  with the real hook: nobody, then ours once my army stood there.
+  Scratch: boom/r6e.json (faked zones), r6g.json (real hook).
+- Rescue rows: live now keys on RTS_LOCAL.missionKind === 'rescue'
+  only; a replay (no kind) on the file campaign_7.
+- M10 fords (Dale's next=): checked on a fast clock: 'Next high water in
+  2:26', then 'High water at the Works Ford in 5 s' with the pulse,
+  then 'Low water in ...'. The raid line 'Iron Ferry raiders at our
+  hall!' fires raidAlert (toast with J); J glides there.
+- Toasts above story lines: placeToasts() lifts #toasts over Dale's
+  #story-log (both bottom middle) every frame and on each toast; the
+  raid toast (J) was hidden behind the raid line. Scratch: r6f.json,
+  r6h.json.
