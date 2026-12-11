@@ -205,6 +205,13 @@ Steps, all integer and from one PCG32 (seed, style):
      (trainSpawnTile). A failing try re-rolls (12 tries, the basin
      style after 8).
 Random maps turn on "weather storms" and "springs refill" (section 13).
+A 5th spec part (MapGenParams.mod, SRS-RMG-009) changes only what
+comes after the layout: squalls (map "weather squalls"), calm (no
+storms), drought (no refill), lean (half stock), rich (400 scrap, 200
+salt), armed (2 melee_a and a ranged_a left of each HQ, placed and
+checked like the workers). The terrain is the same as without it.
+The web build picks the day's twist from the local date (Daily
+challenge, ?map=challenge); plain Today's map is unchanged.
 
 Free-for-all (SRS-FFA-001..006): layout "ffa4" or "ffa3" (MapSym::Quad,
 MapGenParams.players), 88 x 72. Terrain is drawn in the top-left
@@ -749,6 +756,8 @@ every ford at once, so it is not used here.
 13. WEATHER AND WATER  (SRS-WTH-001..006; src/weather.cpp)
 ------------------------------------------------------------------------------
 Map lines "weather storms" and "springs refill"; both off by default.
+"weather squalls" is storms with the first at 2-3 minutes and the
+gaps 2.5-3.5 minutes (the daily challenge's twist).
 
 Storms: a phase machine (0 calm, 1 warned, 2 storm) on its own PCG32
 stream (match seed, 0x5354524d), so they do not disturb any other

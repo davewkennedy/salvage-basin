@@ -330,6 +330,19 @@ async function go(url) {
       st = await waitState((s) => s.map === daily.spec);
       check(st && st.map === daily.spec && /Today/.test(st.button),
         'startMatch daily: the map of the day (' + (st && st.map) + ', ' + (st && st.button) + ')');
+      check((await evalJs('RTS_LOCAL.mapMod')) === null, "today's map has no twist (mapMod null)");
+      // The daily challenge: the same map with a twist (the replay
+      // checks below then run on it, so a modified spec round-trips).
+      const dc = await evalJs('RTS_LOCAL.dailyChallenge()');
+      check(dc && dc.spec.indexOf(daily.spec + ':') === 0 && dc.mod && dc.mod.id && dc.mod.name && dc.mod.text,
+        'dailyChallenge() is today\'s map with a twist (' + JSON.stringify(dc) + ')');
+      await evalJs(`setTimeout(() => RTS_LOCAL.startMatch({ kind: 'challenge' }), 0); 1`);
+      await sleep(800);
+      st = await waitState((s) => s.map === dc.spec);
+      const mm = await evalJs('RTS_LOCAL.mapMod');
+      check(st && st.map === dc.spec && /challenge/.test(st.button) && mm && mm.id === dc.mod.id,
+        'startMatch challenge: the twisted map (' + (st && st.map) + ', ' + (st && st.button) + ', ' +
+        JSON.stringify(mm) + ')');
 
       // Commands-only replays: Download saves RTSC; it expands back in
       // full here and on the Replays page; an edited copy is refused.

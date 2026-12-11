@@ -789,7 +789,7 @@
   // Materials that make a clumsy compound together ("Ochreiron").
   var PLACE_STUFF = /^(rust|salt|glass|copper|tin|ochre|scrap|wire|iron|bone|ash|cinder|brine|gravel)$/;
   function placeName(spec) {
-    var m = /^random:(basin|canyon|lakes):(\d+)(?::(\w+))?$/.exec(String(spec || ''));
+    var m = /^random:(basin|canyon|lakes):(\d+)(?::(\w+))?(?::\w+)?$/.exec(String(spec || ''));
     if (!m) return null;
     var seed = +m[2], name = placeRaw(m[1], seed, 0);
     // Seeds next to each other (today and tomorrow, seed 86 and 95) do
@@ -806,6 +806,187 @@
       for (var salt = 1; salt <= 6; salt++) { name = placeRaw(m[1], seed, salt); if (!near(name, true)) break; }
     }
     return { name: name, sub: STYLE_WORDS[m[1]] + ' \u00b7 ' + (SYM_WORDS[m[3] || 'rot'] || m[3]) + ' \u00b7 seed ' + m[2] };
+  }
+  // ------------------------------------------------- daily challenge
+  // Dale's daily challenge: today's map with a twist, the spec's 5th
+  // part (random:<style>:<seed>:<sym>:<mod>). Live, RTS_LOCAL.mapMod
+  // names it; replays and shared links read it from the spec (the
+  // names below are the engine's, for when RTS_LOCAL is not there).
+  var MOD_NAMES = {
+    squalls: ['Squall season', 'Dust storms every three minutes or so, the first at two.'],
+    calm: ['Still air', 'No dust storms today.'],
+    drought: ['Drought', 'The springs do not refill.'],
+    lean: ['Lean times', 'Everyone starts with half the usual stock.'],
+    rich: ['Salvage find', 'Everyone starts with 400 scrap and 200 salt.'],
+    armed: ['Armed camps', 'Everyone starts with two Breakers and a Slinger.']
+  };
+  function specMod(spec) {
+    var m = /^random:\w+:\d+:\w+:(\w+)$/.exec(String(spec || ''));
+    return m ? m[1] : '';
+  }
+  function modOf(spec) {
+    var id = specMod(spec), t = MOD_NAMES[id];
+    return id ? { id: id, name: t ? t[0] : id, text: t ? t[1] : '' } : null;
+  }
+  // The twist of the match on screen, or null.
+  function mapMod() {
+    if (!rep) return null;
+    var L = window.RTS_LOCAL;
+    if (live && L && L.mapMod && L.mapMod.id) return L.mapMod;
+    return modOf(rep.meta.map);
+  }
+  function todayChallenge() {
+    var L = window.RTS_LOCAL;
+    try { return L && typeof L.dailyChallenge === 'function' ? L.dailyChallenge() : null; } catch (e) { return null; }
+  }
+  // Today's challenge, if that is the match on screen (live or a shared
+  // link with the same spec), else null.
+  function challengeMatch() {
+    var c = todayChallenge();
+    return c && rep && (rep.meta.map === c.spec || (live && window.RTS_LOCAL.map === c.spec)) ? c : null;
+  }
+  // Your challenge days (localStorage rts.challenge): { 'YYYY-MM-DD':
+  // { tries, won, best (seconds of the fastest win), ai, mod } }, the
+  // last 400 days. The streak is the run of days won up to today (or
+  // up to yesterday while today is not won yet).
+  var CH_KEY = 'rts.challenge';
+  function chLoad() {
+    try {
+      var o = JSON.parse(localStorage.getItem(CH_KEY) || '{}');
+      return o && typeof o === 'object' && !Array.isArray(o) ? o : {};
+    } catch (e) { return {}; }
+  }
+  function chRecord(c, won, secs, ai) {
+    var o = chLoad(), d = o[c.date] || { tries: 0, won: 0, best: 0, ai: 0, mod: c.mod ? c.mod.id : '' };
+    d.tries++;
+    if (won) {
+      d.won++;
+      if (!d.best || secs < d.best) { d.best = Math.round(secs); d.ai = ai; }
+    }
+    o[c.date] = d;
+    var keys = Object.keys(o).sort();
+    while (keys.length > 400) delete o[keys.shift()];
+    try { localStorage.setItem(CH_KEY, JSON.stringify(o)); } catch (e) { /* no storage */ }
+  }
+  function isoBack(iso, n) {
+    var p = String(iso).split('-').map(Number), d = new Date(p[0], p[1] - 1, p[2] - n);
+    return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
+  }
+  function chStreak(today) {
+    var o = chLoad(), now = 0, best = 0, run = 0, prev = '';
+    if (today) {
+      var k = o[today] && o[today].won ? 0 : 1;
+      while (o[isoBack(today, k)] && o[isoBack(today, k)].won) { now++; k++; }
+    }
+    Object.keys(o).sort().forEach(function (day) {
+      if (!o[day].won) { run = 0; prev = day; return; }
+      run = prev && isoBack(day, 1) === prev && run ? run + 1 : 1;
+      prev = day;
+      if (run > best) best = run;
+    });
+    return { now: now, best: Math.max(best, now), today: today ? o[today] || null : null };
+  }
+  function mmss(secs) { secs = Math.round(secs); return Math.floor(secs / 60) + ':' + ('0' + (secs % 60)).slice(-2); }
+  function streakText(n) { return n + (n === 1 ? ' day' : ' days'); }
+  // A small badge per twist, drawn in code (32 px, 2x).
+  var modArt = {};
+  function modIcon(id) {
+    if (modArt[id]) return modArt[id];
+    var d = 2, c = document.createElement('canvas');
+    c.width = c.height = 32 * d;
+    var g = c.getContext('2d');
+    g.scale(d, d);
+    g.lineCap = 'round'; g.lineJoin = 'round';
+    // A dark disc with a brass rim.
+    var gr = g.createRadialGradient(13, 12, 2, 16, 16, 16);
+    gr.addColorStop(0, '#4a3a2c'); gr.addColorStop(1, '#1e1610');
+    g.fillStyle = gr; g.beginPath(); g.arc(16, 16, 15, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = '#c48a3c'; g.lineWidth = 1.5; g.beginPath(); g.arc(16, 16, 14.2, 0, Math.PI * 2); g.stroke();
+    g.save(); g.beginPath(); g.arc(16, 16, 13.4, 0, Math.PI * 2); g.clip();
+    var line = function (col, w, pts) {
+      g.strokeStyle = col; g.lineWidth = w; g.beginPath(); g.moveTo(pts[0], pts[1]);
+      for (var i = 2; i < pts.length; i += 2) g.lineTo(pts[i], pts[i + 1]);
+      g.stroke();
+    };
+    if (id === 'squalls') {
+      // Wind lines curling over, grit flying.
+      g.strokeStyle = '#e8c48a'; g.lineWidth = 2;
+      g.beginPath(); g.moveTo(5, 11); g.quadraticCurveTo(18, 7, 21, 11); g.arc(19, 12.5, 2.4, -0.3, 2.6); g.stroke();
+      g.beginPath(); g.moveTo(4, 17); g.lineTo(23, 17); g.quadraticCurveTo(28, 17, 27, 21); g.stroke();
+      g.strokeStyle = '#b98a52'; g.beginPath(); g.moveTo(7, 23); g.quadraticCurveTo(14, 21, 19, 24); g.stroke();
+      g.fillStyle = '#f2dcb0';
+      [[25, 8], [27, 13], [11, 27], [23, 26], [8, 6]].forEach(function (p) { g.fillRect(p[0], p[1], 1.6, 1.6); });
+    } else if (id === 'calm') {
+      // A still sun over a flat horizon.
+      g.fillStyle = '#f0c27a'; g.beginPath(); g.arc(16, 15, 6, 0, Math.PI * 2); g.fill();
+      g.strokeStyle = '#f0c27a'; g.lineWidth = 1.3;
+      for (var a = 0; a < 8; a++) {
+        var an = a * Math.PI / 4;
+        line('#f0c27a', 1.3, [16 + Math.cos(an) * 8, 15 + Math.sin(an) * 8, 16 + Math.cos(an) * 10.5, 15 + Math.sin(an) * 10.5]);
+      }
+      g.fillStyle = '#3a2c20'; g.fillRect(0, 20, 32, 12);
+      line('#d9b27a', 1.4, [4, 20.5, 28, 20.5]);
+      line('#8a6a48', 1.2, [8, 24.5, 24, 24.5]);
+    } else if (id === 'drought') {
+      // Cracked mud and an empty drop.
+      g.fillStyle = '#8a6440'; g.fillRect(0, 18, 32, 14);
+      line('#3a2618', 1.2, [2, 22, 9, 21, 13, 25, 20, 23, 27, 26, 31, 24]);
+      line('#3a2618', 1.2, [9, 21, 8, 18]); line('#3a2618', 1.2, [13, 25, 12, 31]); line('#3a2618', 1.2, [20, 23, 21, 18]);
+      g.strokeStyle = '#8fd0ff'; g.lineWidth = 1.6;
+      g.beginPath(); g.moveTo(16, 4); g.quadraticCurveTo(21, 10, 21, 12.5); g.arc(16, 12.5, 5, 0, Math.PI); g.quadraticCurveTo(11, 10, 16, 4); g.stroke();
+      line('#c9584a', 1.6, [10, 5, 22, 17]);
+    } else if (id === 'lean') {
+      // A sack slumped half empty.
+      g.fillStyle = '#b98a52';
+      g.beginPath(); g.moveTo(9, 27); g.quadraticCurveTo(7, 19, 11, 17); g.lineTo(21, 17); g.quadraticCurveTo(25, 19, 23, 27); g.closePath(); g.fill();
+      g.fillStyle = '#d9b27a'; g.beginPath(); g.ellipse(16, 17, 5.5, 1.6, 0, 0, Math.PI * 2); g.fill();
+      g.strokeStyle = '#d9b27a'; g.lineWidth = 1.4;
+      g.beginPath(); g.moveTo(13, 17); g.quadraticCurveTo(12, 10, 16, 7); g.quadraticCurveTo(20, 10, 19, 17); g.stroke();
+      line('#6b4520', 1.2, [12, 22, 20, 22]);
+    } else if (id === 'rich') {
+      // Rusty plates and salt crystals in a heap.
+      g.fillStyle = '#9a5a2e'; g.beginPath(); g.moveTo(5, 26); g.lineTo(11, 16); g.lineTo(18, 19); g.lineTo(15, 27); g.closePath(); g.fill();
+      g.fillStyle = '#c4703a'; g.beginPath(); g.moveTo(12, 27); g.lineTo(17, 13); g.lineTo(24, 17); g.lineTo(22, 27); g.closePath(); g.fill();
+      line('#5a3218', 1, [17, 13, 22, 27]);
+      g.fillStyle = '#f4f2ea';
+      [[22, 22, 3], [26, 25, 2.4], [9, 24, 2]].forEach(function (p) {
+        g.beginPath(); g.moveTo(p[0], p[1] - p[2] * 1.6); g.lineTo(p[0] + p[2], p[1]); g.lineTo(p[0], p[1] + p[2] * 0.8); g.lineTo(p[0] - p[2], p[1]); g.closePath(); g.fill();
+      });
+      g.fillStyle = '#fff0c0'; g.fillRect(19, 9, 1.5, 1.5); g.fillRect(25, 12, 1.2, 1.2);
+    } else if (id === 'armed') {
+      // A hammer crossed with a sling's cord and stone.
+      line('#8b6a48', 2.2, [8, 25, 23, 9]);
+      g.fillStyle = '#b8b2a6'; g.save(); g.translate(23, 9); g.rotate(-Math.PI / 4); g.fillRect(-6, -3, 12, 6); g.restore();
+      g.strokeStyle = '#d9b27a'; g.lineWidth = 1.4;
+      g.beginPath(); g.moveTo(24, 26); g.quadraticCurveTo(13, 22, 10, 9); g.stroke();
+      g.fillStyle = '#9a9088'; g.beginPath(); g.arc(10, 9, 2.6, 0, Math.PI * 2); g.fill();
+    } else {
+      g.fillStyle = '#e8c48a'; g.font = 'bold 16px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('?', 16, 17);
+    }
+    g.restore();
+    modArt[id] = c.toDataURL('image/png');
+    return modArt[id];
+  }
+  // The twist during the match: a small chip at the top left of the map.
+  var modChipFor = null;
+  function modChip() {
+    if (modChipFor === rep) return;
+    modChipFor = rep;
+    if ($('mod-chip')) $('mod-chip').remove();
+    var m = mapMod();
+    if (!m) return;
+    var c = challengeMatch();
+    $('stage').appendChild(el('div', { id: 'mod-chip', role: 'status', title: m.text },
+      '<img alt="" src="' + modIcon(m.id) + '"><span><b>' + esc(m.name) + '</b>' +
+      (c ? '<small>Daily challenge</small>' : '') + '</span>'));
+  }
+  // The title's record line for today's challenge, and the streak.
+  function chTitleLine(c) {
+    var st = chStreak(c.date), t = st.today, AI = ['', 'Easy', 'Normal', 'Hard'];
+    var best = !t ? 'Not tried yet today' : t.won ? 'Won today in ' + mmss(t.best) + (AI[t.ai] ? ' (' + AI[t.ai] + ')' : '') :
+      'Tried ' + (t.tries === 1 ? 'once' : t.tries + ' times') + ' today, not won yet';
+    return '<span class="ch-best">' + best + '</span>' + (st.now ? '<span class="ch-streak">Streak ' + streakText(st.now) +
+      (t && t.won ? '' : ': win today to keep it') + '</span>' : '');
   }
   function placeRaw(style, seed, salt) {
     var h = (seed ^ (style.length * 0x9e3779b9)) >>> 0;
@@ -4207,15 +4388,48 @@
       if (c === 'u' || c === 'b') out.push({ t: a.tick, x: e.x / S, y: e.y / S, owner: e.owner, b: c === 'b', kind: e.kind });
     });
   }
+  // The middle of the thickest bunch of points (within 8 tiles of the
+  // one with the most company). The plain average of an army split in
+  // two lies on the empty ground between them (Bill 4-12, the prints).
+  function bunchMiddle(pts) {
+    if (!pts.length) return { x: rep.w / 2, y: rep.h / 2 };
+    var best = -1, bi = 0, R2 = 64, i, j;
+    for (i = 0; i < pts.length; i++) {
+      var c = 0;
+      for (j = 0; j < pts.length; j++) {
+        var dx = pts[j][0] - pts[i][0], dy = pts[j][1] - pts[i][1];
+        if (dx * dx + dy * dy <= R2) c++;
+      }
+      if (c > best) { best = c; bi = i; }
+    }
+    var sx = 0, sy = 0, n = 0;
+    for (j = 0; j < pts.length; j++) {
+      var ex = pts[j][0] - pts[bi][0], ey = pts[j][1] - pts[bi][1];
+      if (ex * ex + ey * ey <= R2) { sx += pts[j][0]; sy += pts[j][1]; n++; }
+    }
+    return { x: sx / n, y: sy / n };
+  }
+  // One side's workers in one frame: count and middle.
+  function workersAt(f, p) {
+    var pts = [], S = sub();
+    f.ents.forEach(function (e) {
+      var k = rep.kinds[e.kind];
+      if (e.owner !== p || k.cat !== 'u' || !(k.carry > 0)) return;
+      pts.push([e.x / S, e.y / S]);
+    });
+    var m = bunchMiddle(pts);
+    return { n: pts.length, x: m.x, y: m.y };
+  }
   // One side's army (or base) in one frame: count and middle.
   function sideAt(f, p, wantB) {
-    var n = 0, sx = 0, sy = 0, S = sub();
+    var pts = [], S = sub();
     f.ents.forEach(function (e) {
       var k = rep.kinds[e.kind];
       if (e.owner !== p || (wantB ? k.cat !== 'b' : (k.cat !== 'u' || k.carry > 0))) return;
-      n++; sx += e.x / S; sy += e.y / S;
+      pts.push([e.x / S, e.y / S]);
     });
-    return { n: n, x: n ? sx / n : rep.w / 2, y: n ? sy / n : rep.h / 2 };
+    var m = bunchMiddle(pts);
+    return { n: pts.length, x: m.x, y: m.y };
   }
   // Timeline counts for every side in one frame.
   function countsAt(b, np) {
@@ -4482,8 +4696,15 @@
       res: w === 1 ? 'won' : w > 1 ? (conceded(1) ? 'conceded' : 'lost') : 'none',
       ticks: rep.end.tick, tps: rep.meta.tps || 20,
       gathered: S[1] ? S[1].gathered : 0, trained: S[1] ? S[1].trained : 0, lost: S[1] ? S[1].lost : 0, army: army,
-      medals: earnMedals(1).map(function (m) { return m[0]; })
+      medals: earnMedals(1).map(function (m) { return m[0]; }),
+      mod: (mapMod() || {}).id || '',
+      challenge: ''
     };
+    var ch = !mi ? challengeMatch() : null;
+    if (ch) {
+      entry.challenge = ch.date;
+      chRecord(ch, w === 1, rep.end.tick / (rep.meta.tps || 20), +L.ai || 0);
+    }
     var j = journalLoad();
     j.push(entry);
     while (j.length > JOURNAL_MAX) j.shift();
@@ -4520,14 +4741,20 @@
     var RES = { won: 'Won', lost: 'Lost', conceded: 'Conceded', none: 'No winner' };
     var rows = j.slice(-8).reverse().map(function (e) {
       return '<tr class="jr-' + e.res + '"><td>' + new Date(e.at).toLocaleDateString() + '</td><td>' + esc(e.where) +
-        (e.daily ? ' <i class="jr-daily">today\'s map</i>' : '') + '</td><td>' +
+        (e.daily ? ' <i class="jr-daily">today\'s map</i>' : '') +
+        (e.challenge ? ' <i class="jr-daily jr-ch">challenge</i>' : '') +
+        (e.mod && MOD_NAMES[e.mod] ? ' <i class="jr-mod">' + esc(MOD_NAMES[e.mod][0]) + '</i>' : '') + '</td><td>' +
         (e.kind === 'lesson' || e.kind === 'mission' ? e.kind : (AI[e.ai] ? AI[e.ai] + ' AI' : 'AI') + (e.kind === 'skirmish' ? '' : ', ' + e.kind)) +
         '</td><td>' + RES[e.res] + '</td><td>' + jTime(e) + '</td></tr>';
     }).join('');
+    var tc = todayChallenge(), cst = chStreak(tc ? tc.date : '');
+    var chDays = Object.keys(chLoad()).length;
     var p = el('div', { id: 'journal', role: 'dialog', 'aria-label': 'Field journal' },
       '<div class="jr-inner"><h3>Field journal</h3>' +
       (j.length ? '<div class="jr-tot"><div><b>' + matches.length + '</b><span>matches</span></div><div><b>' + wins.length +
-        '</b><span>won</span></div><div><b>' + run + '</b><span>win run now</span></div><div><b>' + best + '</b><span>best run</span></div></div>' +
+        '</b><span>won</span></div><div><b>' + run + '</b><span>win run now</span></div><div><b>' + best + '</b><span>best run</span></div>' +
+        (chDays ? '<div class="jr-chs" title="Daily challenges won on days in a row; best ' + cst.best + '"><b>' + cst.now +
+          '</b><span>challenge streak</span></div>' : '') + '</div>' +
         '<table class="jr-ai"><tr><th></th><th>Easy</th><th>Normal</th><th>Hard</th></tr><tr><td>Won</td>' + byAi + '</tr></table>' +
         '<div class="jr-recs">' +
         rec('Fastest win', fast, jTime) +
@@ -4541,7 +4768,7 @@
     $('jr-close').onclick = function () { p.remove(); };
     if ($('jr-clear')) $('jr-clear').onclick = function () {
       if (!confirm('Clear the journal? This cannot be undone.')) return;
-      try { localStorage.removeItem(JOURNAL_KEY); } catch (e) { /* */ }
+      try { localStorage.removeItem(JOURNAL_KEY); localStorage.removeItem(CH_KEY); } catch (e) { /* */ }
       p.remove(); showJournal();
     };
     p.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') { ev.stopPropagation(); p.remove(); } });
@@ -4714,10 +4941,13 @@
   // drawn by the same renderer at that moment, and marked with a grease
   // pencil on the best one. Click a frame for a big print you can save
   // (replays: or watch from there).
+  // The storm is logged at the newest frame's tick, not the play head:
+  // the engine's storm flag is the sim's now, and on a fast clock (or a
+  // tab catching up) the play head can be minutes behind it.
   var stormLog = [], stormWas = false;
   function logStorm() {
     var on = stormTarget() === 1;
-    if (live && rep && on && !stormWas) stormLog.push(Math.floor(headTick));
+    if (live && rep && on && !stormWas) stormLog.push(rep.frames[rep.frames.length - 1].tick);
     stormWas = on;
   }
   function highlights() {
@@ -4753,8 +4983,12 @@
       out.push({ t: clampT(fb.t - 2 * tps), x: fb.x, y: fb.y, label: 'First blood', note: (live && fb.owner === 1 ? 'your ' : pShort(fb.owner) + ' ') + kindName(fb.kind) });
     // A dust storm (live play logs them as they come).
     if (stormLog.length) {
-      var st = clampT(stormLog[0] + 8 * tps), base = sideAt(fr[R.frameAt(rep, st)], me, true);
-      out.push({ t: st, x: base.x, y: base.y, label: 'Dust storm', note: 'over ' + (isEscort() ? 'the caravan' : live ? 'your camp' : 'the camp'), storm: true });
+      // Over your camp; with no buildings (an escort, a camp lost), over
+      // your people; with no one left, not a moment.
+      var st = clampT(stormLog[0] + 4 * tps), sf = fr[R.frameAt(rep, st)], base = sideAt(sf, me, true);
+      if (!base.n) base = sideAt(sf, me, false);
+      if (!base.n) base = workersAt(sf, me);
+      if (base.n) out.push({ t: st, x: base.x, y: base.y, label: 'Dust storm', note: 'over ' + (isEscort() ? 'the caravan' : live ? 'your camp' : 'the camp'), storm: true });
     }
     // The army at its largest (sampled about every 5 s).
     var gap = fr[1] ? Math.max(1, fr[1].tick - fr[0].tick) : 1;
@@ -4789,6 +5023,19 @@
       order.forEach(function (lab) { if (drop < 0) out.forEach(function (m, i) { if (drop < 0 && m.label === lab) drop = i; }); });
       out.splice(drop < 0 ? 0 : drop, 1);
     }
+    // A moment that happened out of your sight (two rivals fighting in
+    // the fog of a free-for-all, a mission's far corner) would print as
+    // fogged, empty ground: the match is over, so those are drawn with
+    // the fog lifted.
+    if (fogView) out.forEach(function (m) {
+      var f = fr[R.frameAt(rep, m.t)], near = 0, seen = 0, S = sub();
+      f.ents.forEach(function (e) {
+        if (rep.kinds[e.kind].cat === 'n' || Math.hypot(e.x / S - m.x, e.y / S - m.y) > 6) return;
+        near++;
+        if (canSee(f, fogView, e)) seen++;
+      });
+      if (near && !seen) m.reveal = true;
+    });
     return out;
   }
   // Draw the match as it was at moment m, centred there, into a new
@@ -4799,12 +5046,13 @@
   var snap = null;
   function renderMoment(m, w, h, tiles) {
     var keep = { head: headTick, cx: cam.cx, cy: cam.cy, zoom: cam.zoom, photo: photo, mini: miniWait, dt: drawDt,
-                 st: window.RTS_STORM_TEST, kn: kills.n, lvl: storm.lvl, wind: storm.wind, sel: selected, inn: mouse.in, pl: placing };
+                 st: window.RTS_STORM_TEST, kn: kills.n, lvl: storm.lvl, wind: storm.wind, sel: selected, inn: mouse.in, pl: placing, fog: fogView };
     var out = document.createElement('canvas');
     out.width = w; out.height = h;
     snap = m;
     try {
       headTick = m.t; cam.cx = m.x; cam.cy = m.y;
+      if (m.reveal) fogView = 0;
       // The crop: about 2.2 thumbnails wide (or all of the canvas).
       var sw = Math.min(canvas.width, w * Math.max(1, canvas.width / w / 2.2)), sh = sw * h / w;
       if (sh > canvas.height) { sh = canvas.height; sw = sh * w / h; }
@@ -4824,6 +5072,7 @@
       out.getContext('2d').drawImage(canvas, (canvas.width - sw) / 2, (canvas.height - sh) / 2, sw, sh, 0, 0, w, h);
     } finally {
       snap = null;
+      fogView = keep.fog;
       kills.n = keep.kn;
       ruinsAt(null);
       headTick = keep.head; cam.cx = keep.cx; cam.cy = keep.cy; cam.zoom = keep.zoom; photo = keep.photo;
@@ -5020,9 +5269,19 @@
         (live && canStart ? '<button id="ec-random">New random map</button>' : '');
     }
     var place = !mi && placeName(rep.meta.map);
+    var mod = !mi && mapMod(), chNow = !mi && live ? challengeMatch() : null, modLine = '';
+    if (mod) {
+      modLine = '<p class="ec-mod"><img alt="" src="' + modIcon(mod.id) + '"><span><b>' + esc(mod.name) + '</b> &middot; ' + esc(mod.text) + '</span></p>';
+      if (chNow) {
+        var cs = chStreak(chNow.date);
+        modLine += '<p class="ec-ch ' + (won ? 'won' : 'lost') + '">Today\'s challenge: <b>' + (won ? 'won' : 'lost') + '</b>' +
+          (cs.now ? ' <span class="nowrap">&middot; Challenge streak ' + streakText(cs.now) + '</span>' : '') + '</p>';
+      }
+      if (live && /^https?:$/.test(location.protocol)) btns += '<button id="ec-share" title="A link to this map and its twist, for anyone">Copy link</button>';
+    }
     card.innerHTML = '<div class="ec-inner">' + (mi ? '<p class="ec-kicker">' + esc(mi.title) + '</p>' :
       place ? '<p class="ec-kicker">' + esc(place.name) + '</p>' : '') +
-      '<h2>' + esc(r.title) + '</h2><p class="ec-detail">' + esc(r.detail) + '</p>' + arcLine +
+      '<h2>' + esc(r.title) + '</h2><p class="ec-detail">' + esc(r.detail) + '</p>' + arcLine + modLine +
       '<p class="ec-time">Match time ' + fmtTime(rep.end.tick) + '</p>' +
       medalsHtml(live ? 1 : rep.end.winner > 0 ? rep.end.winner : 1) +
       (rep.frames.length >= 10 ? '<div class="ec-tabs" role="tablist"><button role="tab" data-v="scores" aria-selected="true">Scores</button>' +
@@ -5042,6 +5301,16 @@
     if ($('ec-title')) $('ec-title').onclick = function () { card.remove(); showTitle(); };
     if ($('ec-story')) $('ec-story').onclick = function () { showCampaignEnd(arcOfMission(mi.id)); };
     if ($('ec-random')) $('ec-random').onclick = function () { L.startMatch({ kind: 'random', style: 'any', sym: 'any' }); };
+    if ($('ec-share')) $('ec-share').onclick = function () {
+      // The whole spec: it plays this map and twist on any day (a
+      // ?map=challenge link would be a different one tomorrow).
+      var b = $('ec-share'), spec = (L && L.map) || rep.meta.map;
+      var url = location.origin + location.pathname + '?map=' + spec + (L && L.ai ? '&ai=' + (+L.ai) : '');
+      var done = function () { b.textContent = 'Link copied'; setTimeout(function () { if (b.isConnected) b.textContent = 'Copy link'; }, 2000); };
+      var fail = function () { toast('Link: ' + url, 'info'); };
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url).then(done, fail); else fail();
+      Sfx.play('ui');
+    };
     var fb = $('ec-story') || $('ec-next') || $('ec-again') || $('ec-close');
     if (fb) fb.focus();
   }
@@ -5156,6 +5425,7 @@
       updateTip();
       observeFrames();
       logStorm();
+      modChip();
       updateKills();
       rankCallouts();
     }
@@ -5945,6 +6215,9 @@
     var curMap = L ? (L.map || '') : '';
     var daily = null;
     try { daily = canStart && typeof L.dailyMap === 'function' ? L.dailyMap() : null; } catch (e) { daily = null; }
+    var chal = canStart ? todayChallenge() : null;
+    if (chal && !chal.mod) chal.mod = modOf(chal.spec);
+    if (chal && !chal.mod) chal = null;
     // Opponent skill (Dale's RTS_LOCAL.ai: 1 easy, 2 normal, 3 hard).
     var hasAi = !!(L && L.ai !== undefined && canStart);
     var hasPlayers = !!(L && L.players !== undefined && canStart);
@@ -5963,10 +6236,14 @@
         (hasPlayers ? '<select id="title-players" title="Players"><option value="2">1 rival</option>' +
           '<option value="3">3-way free-for-all</option><option value="4">4-way free-for-all</option></select>' : '') +
         '</div>' : '') +
+      (daily || chal ? '<div class="row daily-row">' : '') +
       (daily ? '<button id="title-daily" class="big daily">Today\'s map' +
         (placeName(daily.spec) ? ':<span class="td-place">' + esc(placeName(daily.spec).name) + '</span>' : '') +
-        '<small>A new basin each day, the same for everyone' +
-        (daily.date ? ' <span class="nowrap">&middot; ' + esc(String(daily.date)) + '</span>' : '') + '</small></button>' : '') +
+        '<small>' + (chal ? 'The same for everyone' : 'A new basin each day, the same for everyone') +
+        (daily.date ? (chal ? '<span class="td-date">' : ' <span class="nowrap">&middot; ') + esc(String(daily.date)) + '</span>' : '') + '</small></button>' : '') +
+      (chal ? '<button id="title-challenge" class="big"><img class="ch-icon" alt="" src="' + modIcon(chal.mod.id) + '"><span class="ch-kick">Daily challenge</span>' + esc(chal.mod.name) + '<small>' + esc(chal.mod.text) + '</small>' +
+        '<small class="ch-rec">' + chTitleLine(chal) + '</small></button>' : '') +
+      (daily || chal ? '</div>' : '') +
       (tuts.length ? '<div class="row"><button id="title-tutorial" class="big">Tutorial<small id="title-tut-blurb"></small></button>' +
         '<select id="title-mission" title="Lesson">' + tuts.map(function (m, i) {
           return '<option value="' + i + '">' + (m.done ? '✓ ' : '') + esc(m.title || m.id) + '</option>';
@@ -6016,6 +6293,11 @@
       if (curMap === daily.spec && (!hasAi || aiPick === aiNow)) { leaveTitle(true); return; }
       leaveTitle();
       if (L.startMatch(Object.assign({ kind: 'daily' }, aiOpt())) === false) leaveTitle(true);
+    };
+    if ($('title-challenge')) $('title-challenge').onclick = function () {
+      if (curMap === chal.spec && (!hasAi || aiPick === aiNow)) { leaveTitle(true); return; }
+      leaveTitle();
+      if (L.startMatch(Object.assign({ kind: 'challenge' }, aiOpt())) === false) leaveTitle(true);
     };
     $('title-skirmish').onclick = function () {
       if (canStart && hasAi && aiPick !== aiNow) {
@@ -6551,6 +6833,21 @@
       return earnMedals(p || 1);
     },
     perf: function () { return perf.ms.slice(); },
+    // The end card's moments (test hook), each with what its picture
+    // holds: things in sight within 6 tiles of the middle, the frame
+    // drawn, and how far its tick is from the moment.
+    highlights: function () {
+      if (!rep) return [];
+      return highlights().map(function (m) {
+        var f = rep.frames[R.frameAt(rep, m.t)], near = 0, seen = 0, S = sub();
+        f.ents.forEach(function (e) {
+          if (rep.kinds[e.kind].cat === 'n' || Math.hypot(e.x / S - m.x, e.y / S - m.y) > 6) return;
+          near++;
+          if (canSee(f, fogView, e)) seen++;
+        });
+        return { label: m.label, t: m.t, x: +m.x.toFixed(1), y: +m.y.toFixed(1), frameT: f.tick, near: near, seen: seen, fog: fogView, reveal: !!m.reveal };
+      });
+    },
     laps: function () {
       if (!prof) return null;
       var o = { frames: prof.frames };
