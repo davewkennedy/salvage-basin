@@ -302,6 +302,7 @@ private:
     // replays are unchanged.
     ScenarioDef scen_;
     std::vector<uint32_t> firedAt_;  // per trigger; NEVER = not yet
+    std::vector<uint32_t> holdSince_;  // per trigger: conditions held since
     std::vector<StoryLine> objectives_, marks_, story_;
     struct Reveal {
         int player, x0, y0, x1, y1;

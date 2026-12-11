@@ -257,6 +257,7 @@ int playMission1(Bot& b, uint64_t seed, int limitSec, int* when = nullptr, bool 
     b.rivals.emplace_back(2, seed, AiConfig{b.w.aiLevel(2)});  // easy
     bool trainerOrdered = false;
     bool attacking = false;
+    bool rebuilding = false;  // after the rash march broke, until 8 soldiers
     int lastShelter = -100, n = 0;
     b.run(limitSec, [&] {
         const int sec = int(b.w.tick() / TICKS_PER_SEC);
@@ -265,7 +266,7 @@ int playMission1(Bot& b, uint64_t seed, int limitSec, int* when = nullptr, bool 
         auto wk = b.mine("worker");
         auto hq = b.mine("hq");
         if (sec == 0) b.cmd(CmdType::Move, wk, 30, 22);
-        if (sec % 10 == 0 && wk.size() < 14 && !hq.empty()) {
+        if (sec % 10 == 0 && wk.size() < (rebuilding ? 6u : 14u) && !hq.empty()) {
             const Entity* h = b.w.find(hq[0]);
             if (h && h->trainQ.empty()) b.cmd(CmdType::Train, {}, 0, 0, hq[0], "worker");
         }
@@ -297,18 +298,32 @@ int playMission1(Bot& b, uint64_t seed, int limitSec, int* when = nullptr, bool 
         for (auto t : b.mine("trainer_a")) {
             const Entity* e = b.w.find(t);
             if (e && e->built && e->trainQ.empty())
-                b.cmd(CmdType::Train, {}, 0, 0, t, sec % 20 < 10 ? "melee_a" : "ranged_a");
+                b.cmd(CmdType::Train, {}, 0, 0, t,
+                      sec % 20 < 10 && !rebuilding ? "melee_a" : "ranged_a");
         }
-        // Idle people: the first five fetch water, the rest scrap.
+        auto army = b.mine("army");
+        if (rebuilding && army.size() >= 8) rebuilding = false;
+        // Idle people: the first five fetch water, the rest scrap. While
+        // rebuilding after the rash march, as the comeback message says,
+        // everyone stays by home (scrap there once the home springs are
+        // dry: raiders hold the Hollow) and the soldiers are archers.
+        const bool homeWork = rebuilding && !hq.empty();
         if (sec % 5 == 0)
             for (size_t i = 0; i < wk.size(); ++i)
-                if (b.idle(wk[i]))
-                    b.cmd(CmdType::Gather, {wk[i]}, 0, 0, b.nearestNode(i < 5 ? "node_a" : "node_b", wk[i]));
-        auto army = b.mine("army");
+                if (b.idle(wk[i]) || (homeWork && tileOf(b.w.find(wk[i])->pos.x) >= 18)) {
+                    const char* what = i < 5 ? "node_a" : "node_b";
+                    if (homeWork) {
+                        EntityId n = b.nearestNode("node_a", hq[0]);
+                        const Entity* ne = n ? b.w.find(n) : nullptr;
+                        if (!ne || tileOf(ne->pos.x) >= 18) what = "node_b";
+                    }
+                    b.cmd(CmdType::Gather, {wk[i]}, 0, 0, b.nearestNode(what, homeWork ? hq[0] : wk[i]));
+                }
         if (!attacking && b.objective("water") == 1 && army.size() >= 18) attacking = true;
         if (attacking && army.size() < 8) {  // regroup
             attacking = false;
             if (rash && regroupAt) *regroupAt = sec;
+            if (rash) rebuilding = true;
             rash = false;
         }
         if (sec % 5 == 0 && !army.empty()) {
@@ -336,7 +351,7 @@ int playMission1(Bot& b, uint64_t seed, int limitSec, int* when = nullptr, bool 
             }
             if (near && !(rash && attacking)) b.cmd(CmdType::Attack, army, 0, 0, near->id);
             else if (sec % 15 == 0 && attacking && gate) b.cmd(CmdType::Attack, army, 0, 0, gate->id);
-            else if (sec % 15 == 0 && !attacking) b.cmd(CmdType::Move, army, 30, 25);
+            else if (sec % 15 == 0 && !attacking) b.cmd(CmdType::Move, army, homeWork ? 10 : 30, homeWork ? 34 : 25);
         }
     });
     if (when) *when = int(b.w.tick() / TICKS_PER_SEC);
@@ -379,35 +394,53 @@ TEST(campaign_1_forgives_a_lost_army) {
     // Hank: the first mission forgives the obvious mistake. The rash
     // plan marches its army straight at the Rust Gate's HQ past their
     // soldiers and loses it. Their army is leashed (scenario "leash":
-    // the Hollow and their own side), so it does not chase home. Ten
-    // minutes later our HQ still stands and none of their soldiers has
-    // come within 12 tiles of it. Before the leash, our HQ fell about two
-    // minutes after the army, on all five seeds. The tip about the
-    // guards comes up during the march.
+    // the Hollow and their own side), so it does not chase home: ten
+    // minutes later our HQ stands, and none of their soldiers came
+    // within 12 tiles of it (before the leash, our HQ fell about two
+    // minutes after the army, on all five seeds). Raids stop for three
+    // minutes, and the plan rebuilds by home as the message says. It
+    // must end in a win or a clean loss, never a match that runs on:
+    // the plan comes back and wins on four seeds; on one it runs out of
+    // people and loses to the "stranded" trigger.
     std::string times;
     for (uint64_t seed = 1; seed <= 5; ++seed) {
         Bot b("campaign_1.txt", {}, seed);
-        int when = 0, regroup = -1;
+        int when = 0, regroup = -1, hqAt10 = -1;
         int64_t closest = INT64_MAX;
         const Vec2 home = b.w.find(b.mine("hq")[0])->pos;
-        int win = playMission1(b, seed, 25 * 60, &when, true, &regroup, [&] {
-            for (auto& e : b.w.entities())
-                if (e.alive && e.owner == 2 && b.w.data().kinds[e.kind].isUnit())
-                    closest = std::min(closest, dist2(e.pos, home));
+        int win = playMission1(b, seed, 60 * 60, &when, true, &regroup, [&] {
+            const int sec = int(b.w.tick() / TICKS_PER_SEC);
+            if (regroup > 0 && sec <= regroup + 600) {
+                for (auto& e : b.w.entities())
+                    if (e.alive && e.owner == 2 && b.w.data().kinds[e.kind].isUnit())
+                        closest = std::min(closest, dist2(e.pos, home));
+                if (sec == regroup + 600) hqAt10 = int(b.mine("hq").size());
+            }
         });
-        bool tip = false;
-        for (auto& m : b.said) tip |= m.find("Fight the army first") != std::string::npos;
+        bool tip = false, comeback = false;
+        for (auto& m : b.said) {
+            tip |= m.find("Fight the army first") != std::string::npos;
+            comeback |= m.find("stays home for a few minutes") != std::string::npos;
+        }
+        const std::string last = b.said.empty() ? "" : b.said.back();
         const int near = int(isqrt32(closest) / TILE_SUB);
-        CHECK_MSG(regroup > 0, "seed " + std::to_string(seed) + ": the rash march never broke");
-        CHECK_MSG(win != 2 && !b.mine("hq").empty() && when >= regroup + 600,
-                  "seed " + std::to_string(seed) + ": winner " + std::to_string(win) + " at " +
-                      std::to_string(when) + " s (army broke at " + std::to_string(regroup) + " s)");
-        CHECK_MSG(near >= 12, "seed " + std::to_string(seed) + ": a Rust Gate soldier came within " +
-                                  std::to_string(near) + " tiles of our HQ");
-        CHECK_MSG(tip, "seed " + std::to_string(seed) + ": no tip about the guards");
-        times += " " + std::to_string(regroup / 60) + ":" + std::to_string(near);
+        const std::string tag = "seed " + std::to_string(seed) + ": ";
+        CHECK_MSG(regroup > 0, tag + "the rash march never broke");
+        CHECK_MSG(hqAt10 == 1 || (when < regroup + 600 &&
+                                  (win == 1 || last.find("No one is left") != std::string::npos)),
+                  tag + "our HQ fell within 10 minutes of the lost army");
+        CHECK_MSG(near >= 12, tag + "a Rust Gate soldier came within " + std::to_string(near) +
+                                  " tiles of our HQ");
+        CHECK_MSG(win == 1 || (win == 2 && (last.find("No one is left") != std::string::npos ||
+                                            last.find("has fallen") != std::string::npos)),
+                  tag + "no clean end: winner " + std::to_string(win) + " at " +
+                      std::to_string(when) + " s, last line: " + last);
+        CHECK_MSG(tip, tag + "no tip about the guards");
+        CHECK_MSG(comeback, tag + "no comeback message");
+        times += " " + std::to_string(regroup / 60) + "->" + (win == 1 ? "won " : "lost ") +
+                 std::to_string(when / 60) + " (" + std::to_string(near) + ")";
     }
-    std::printf("    army lost at minute : their closest approach in tiles:%s\n", times.c_str());
+    std::printf("    army lost at minute -> end (closest approach, tiles):%s\n", times.c_str());
 }
 
 TEST(campaign_2_idle_player_loses) {
