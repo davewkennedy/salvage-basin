@@ -811,6 +811,7 @@
     ctx.drawImage(terrain.canvas, 0, 0, rep.w, rep.h);
     Art.drawWater(ctx, terrain.waterTiles, animT, rect);
     fx.drawGround(ctx, proj);
+    if (!proj.isTop()) drawStandingRocks(rect);
     // Resource nodes lie on the ground, under the fog; buildings and
     // units stand above it.
     var things = [];
@@ -903,6 +904,26 @@
     ctx.restore();
   }
 
+  // Tilt view: rock tiles stand up as low rubble mesas, their tops
+  // the same terrain picture lifted. Drawn back to front, before fog.
+  function drawStandingRocks(rect) {
+    if (view.tile < 10 * view.dpr) return;
+    var T = terrain.T, cells = [];
+    for (var y = Math.max(0, Math.floor(rect.y0)); y < Math.min(rep.h, Math.ceil(rect.y1)); y++) {
+      for (var x = Math.max(0, Math.floor(rect.x0)); x < Math.min(rep.w, Math.ceil(rect.x1)); x++) {
+        if (rep.terrain[y * rep.w + x] === 1) cells.push([x, y, proj.depth(x + 0.5, y + 0.5)]);
+      }
+    }
+    cells.sort(function (a, b) { return a[2] - b[2]; });
+    for (var i = 0; i < cells.length; i++) {
+      var cx = cells[i][0], cy = cells[i][1];
+      var z = 0.28 + 0.22 * Art.hash2(Math.floor(cx / 2), Math.floor(cy / 2)) + 0.08 * Art.hash2(cx, cy);
+      Art.drawPrism(ctx, proj, cx, cy, cx + 1, cy + 1, 0, z, '#7a5c49', null, true);
+      proj.ground(ctx, z);
+      ctx.drawImage(terrain.canvas, cx * T, cy * T, T, T, cx, cy, 1, 1);
+    }
+  }
+
   function drawNode(d, k) {
     var e = d.e, m = nodeMax.get(e.id) || 0;
     if (e.amount > m) { m = e.amount; nodeMax.set(e.id, m); }
@@ -965,14 +986,31 @@
     }
     var a = fx.stepUnit(e.id, x, y, face, drawDt, role === 'rider', true);
     var rT = unitDrawR(k) / view.tile;
-    var bob = a.moving ? Math.abs(Math.sin(a.walk)) : 0;
-    proj.at(ctx, x, y, unitLift() + bob * 0.05);
-    if (bob) ctx.scale(1 + bob * 0.05, 1 + bob * 0.05);
-    Art.drawUnit(ctx, role, rT, {
+    var o = {
       team: team(e.owner), facing: a.facing, walk: a.walk, moving: a.moving,
       carry: k.carry ? e.carry / k.carry : 0, carryRes: e.carryKind, swing: a.swing,
       aiming: aiming, working: working, t: animT, id: e.id, lod: unitDrawR(k) < 6 * view.dpr
-    });
+    };
+    // Tilt view: people stand up. Shadow and team ring on the ground,
+    // then an upright figure facing left or right on screen.
+    if (!proj.isTop() && !o.lod) {
+      var H = Math.max(0.8, rT * 2.7) * (role === 'rider' ? 1.15 : 1);
+      if (H * view.tile >= 14 * view.dpr) {
+        proj.at(ctx, x, y, 0);
+        Art.shadowEllipse(ctx, 0, 0, rT * 0.95, rT * 0.95, 0.3);
+        ctx.strokeStyle = o.team; ctx.lineWidth = 0.05;
+        ctx.beginPath(); ctx.arc(0, 0, rT * (role === 'rider' ? 1.1 : 0.85), 0, Math.PI * 2); ctx.stroke();
+        proj.billboard(ctx, x, y, 0);
+        var sx = proj.a * Math.cos(a.facing) + proj.c * Math.sin(a.facing);
+        if (sx < 0) ctx.scale(-1, 1);
+        Art.drawFigure(ctx, role, H, o);
+        return;
+      }
+    }
+    var bob = a.moving ? Math.abs(Math.sin(a.walk)) : 0;
+    proj.at(ctx, x, y, unitLift() + bob * 0.05);
+    if (bob) ctx.scale(1 + bob * 0.05, 1 + bob * 0.05);
+    Art.drawUnit(ctx, role, rT, o);
   }
 
   // Health bars, upright over the thing, in screen space.

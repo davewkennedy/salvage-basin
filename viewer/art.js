@@ -1222,13 +1222,169 @@
     head(ctx, r, r * 0.05, r * 0.32, PAL.cloth, o);
   }
 
+  // ================================================== standing figures
+  // drawFigure(ctx, role, H, o): a unit seen from the side, standing up
+  // (tilt view). Origin at the feet, y up is negative, H = figure height
+  // in tiles; faces +x (the caller mirrors it to face left). o as for
+  // drawUnit.
+  function drawFigure(ctx, role, H, o) {
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    if (role === 'rider') figRider(ctx, H, o);
+    else figPerson(ctx, role, H, o);
+    ctx.restore();
+  }
+  function figLegs(ctx, H, o, hipY, col) {
+    var st = o.moving ? Math.sin(o.walk) * 0.14 * H : 0;
+    ctx.strokeStyle = col || '#3b2c20';
+    ctx.lineWidth = 0.09 * H;
+    ctx.beginPath();
+    ctx.moveTo(0.03 * H, hipY); ctx.lineTo(st + 0.05 * H, -0.02 * H);
+    ctx.moveTo(-0.03 * H, hipY); ctx.lineTo(-st - 0.05 * H, -0.02 * H);
+    ctx.stroke();
+    ctx.fillStyle = '#2a1e15';
+    ellipse(ctx, st + 0.08 * H, -0.02 * H, 0.06 * H, 0.03 * H); ctx.fill();
+    ellipse(ctx, -st - 0.02 * H, -0.02 * H, 0.06 * H, 0.03 * H); ctx.fill();
+  }
+  function figHead(ctx, H, x, y, wrap) {
+    ctx.fillStyle = PAL.skin;
+    circle(ctx, x, y, 0.1 * H); ctx.fill();
+    ctx.fillStyle = wrap;
+    ctx.beginPath(); ctx.arc(x - 0.01 * H, y - 0.01 * H, 0.11 * H, Math.PI * 0.75, Math.PI * 2.15); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = PAL.ink; ctx.lineWidth = 0.025 * H;
+    circle(ctx, x, y, 0.105 * H); ctx.stroke();
+    ctx.fillStyle = '#9fd2dc';
+    circle(ctx, x + 0.065 * H, y - 0.01 * H, 0.03 * H); ctx.fill();
+  }
+  function figPerson(ctx, role, H, o) {
+    var team = o.team, bob = o.moving ? Math.abs(Math.sin(o.walk)) * 0.03 * H : 0;
+    var wide = role === 'breaker' ? 1.3 : role === 'slinger' ? 0.85 : 1;
+    figLegs(ctx, H, o, -0.42 * H);
+    ctx.translate(0, -bob);
+    var top = -0.82 * H, bot = -0.4 * H, hw = 0.15 * H * wide;
+    if (role === 'slinger') {
+      // Cloak streaming behind.
+      var fl = Math.sin(o.t * 6 + o.id) * 0.05 * H;
+      ctx.fillStyle = shade(team, 0.7);
+      ctx.beginPath();
+      ctx.moveTo(-hw * 0.5, top + 0.04 * H);
+      ctx.quadraticCurveTo(-hw * 2.4, -0.55 * H + fl, -hw * 2.2 + fl, -0.3 * H);
+      ctx.lineTo(-hw * 0.6, bot);
+      ctx.closePath(); ctx.fill();
+    }
+    if (role === 'worker') {
+      // Pack frame with the load on the back.
+      ctx.fillStyle = PAL.wood;
+      roundRect(ctx, -hw - 0.15 * H, top + 0.02 * H, 0.16 * H, 0.36 * H, 0.03 * H); ctx.fill();
+      if (o.carry > 0) {
+        ctx.fillStyle = ['#4aa3d8', '#a8714a', '#f4f1ea', '#8db343'][o.carryRes] || '#fff';
+        var lh = 0.12 * H + 0.14 * H * o.carry;
+        roundRect(ctx, -hw - 0.2 * H, top + 0.02 * H - lh * 0.4, 0.2 * H, lh, 0.04 * H); ctx.fill();
+        ctx.strokeStyle = 'rgba(20,12,6,.6)'; ctx.lineWidth = 0.02 * H; ctx.stroke();
+      }
+    }
+    // Torso.
+    var g = ctx.createLinearGradient(-hw, 0, hw, 0);
+    g.addColorStop(0, shade(team, 1.2)); g.addColorStop(1, shade(team, 0.7));
+    ctx.fillStyle = g;
+    roundRect(ctx, -hw, top, 2 * hw, bot - top, 0.06 * H); ctx.fill();
+    ctx.strokeStyle = PAL.ink; ctx.lineWidth = 0.025 * H; ctx.stroke();
+    // Belt.
+    ctx.fillStyle = '#3b2c20';
+    ctx.fillRect(-hw, bot - 0.06 * H, 2 * hw, 0.04 * H);
+    if (role === 'breaker') {
+      ctx.fillStyle = '#8a857c';
+      ellipse(ctx, 0.02 * H, top + 0.04 * H, hw * 1.05, 0.07 * H); ctx.fill();
+      ctx.strokeStyle = PAL.ink; ctx.lineWidth = 0.02 * H; ctx.stroke();
+    }
+    // Arm and tool.
+    var sx = 0.04 * H, sy = top + 0.08 * H, ang;
+    if (role === 'breaker') ang = o.swing > 0 ? -2.4 + (1 - o.swing) * 3 : -0.9;
+    else if (role === 'worker') ang = o.working ? 0.3 + Math.sin(o.t * 9 + o.id) * 0.9 : 0.9;
+    else ang = (o.swing > 0 || o.aiming) ? -1.6 : 0.9;
+    var ax = sx + Math.cos(ang) * 0.24 * H, ay = sy + Math.sin(ang) * 0.24 * H;
+    ctx.strokeStyle = shade(team, 0.85); ctx.lineWidth = 0.07 * H;
+    ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(ax, ay); ctx.stroke();
+    if (role === 'worker') {
+      ctx.strokeStyle = '#6e6b66'; ctx.lineWidth = 0.035 * H;
+      ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(ax + Math.cos(ang + 1.2) * 0.22 * H, ay + Math.sin(ang + 1.2) * 0.22 * H); ctx.stroke();
+    } else if (role === 'breaker') {
+      var hx = ax + Math.cos(ang) * 0.3 * H, hy = ay + Math.sin(ang) * 0.3 * H;
+      ctx.strokeStyle = PAL.woodLo; ctx.lineWidth = 0.04 * H;
+      ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(hx, hy); ctx.stroke();
+      ctx.save(); ctx.translate(hx, hy); ctx.rotate(ang);
+      ctx.fillStyle = PAL.rust; ctx.fillRect(-0.05 * H, -0.09 * H, 0.12 * H, 0.18 * H);
+      ctx.strokeStyle = PAL.ink; ctx.lineWidth = 0.02 * H; ctx.strokeRect(-0.05 * H, -0.09 * H, 0.12 * H, 0.18 * H);
+      ctx.restore();
+    } else {
+      // Sling: whirling above the head when attacking.
+      ctx.strokeStyle = '#5a4a38'; ctx.lineWidth = 0.02 * H;
+      if (o.swing > 0 || o.aiming) {
+        var a = o.t * 22, rx2 = ax + Math.cos(a) * 0.2 * H, ry2 = ay + Math.sin(a) * 0.08 * H;
+        ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(rx2, ry2); ctx.stroke();
+        ctx.fillStyle = '#9a8f80'; circle(ctx, rx2, ry2, 0.035 * H); ctx.fill();
+      } else {
+        ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(ax, ay + 0.15 * H); ctx.stroke();
+      }
+    }
+    figHead(ctx, H, 0.02 * H, top - 0.1 * H, role === 'breaker' ? '#7d786f' : role === 'slinger' ? PAL.clothLo : PAL.cloth);
+    if (role === 'breaker') {
+      ctx.fillStyle = team;
+      ctx.fillRect(-0.03 * H, top - 0.23 * H, 0.06 * H, 0.06 * H);  // crest
+    }
+  }
+  function figRider(ctx, H, o) {
+    var w = o.moving ? Math.sin(o.walk) : 0, w2 = o.moving ? Math.cos(o.walk) : 0;
+    var by = -0.42 * H, L = 0.55 * H;
+    // Legs of the beast.
+    ctx.strokeStyle = '#5b4a33'; ctx.lineWidth = 0.07 * H;
+    [[0.32, w], [0.22, -w], [-0.3, -w], [-0.4, w]].forEach(function (l) {
+      ctx.beginPath(); ctx.moveTo(l[0] * L * 1.4, by); ctx.lineTo(l[0] * L * 1.4 + l[1] * 0.12 * H, -0.02 * H); ctx.stroke();
+    });
+    // Tail.
+    ctx.strokeStyle = '#8a7650'; ctx.lineWidth = 0.07 * H;
+    ctx.beginPath(); ctx.moveTo(-L * 0.8, by - 0.02 * H);
+    ctx.quadraticCurveTo(-L * 1.3, by + w2 * 0.06 * H, -L * 1.7, by + 0.1 * H + w * 0.05 * H); ctx.stroke();
+    // Body.
+    var g = ctx.createLinearGradient(0, by - 0.15 * H, 0, by + 0.12 * H);
+    g.addColorStop(0, '#b39a6a'); g.addColorStop(1, '#6f5c3c');
+    ctx.fillStyle = g;
+    ellipse(ctx, 0, by, L, 0.14 * H); ctx.fill();
+    ctx.strokeStyle = PAL.ink; ctx.lineWidth = 0.025 * H; ctx.stroke();
+    // Neck, frilled head.
+    ctx.strokeStyle = '#9c8558'; ctx.lineWidth = 0.09 * H;
+    ctx.beginPath(); ctx.moveTo(L * 0.75, by - 0.04 * H); ctx.lineTo(L * 1.1, by - 0.22 * H + w * 0.02 * H); ctx.stroke();
+    var hx = L * 1.15, hy = by - 0.26 * H + w * 0.02 * H;
+    ctx.fillStyle = shade(o.team, 0.9);
+    ctx.beginPath(); ctx.moveTo(hx - 0.05 * H, hy - 0.12 * H); ctx.lineTo(hx + 0.02 * H, hy); ctx.lineTo(hx - 0.05 * H, hy + 0.1 * H); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#a88f60';
+    ellipse(ctx, hx + 0.08 * H, hy, 0.1 * H, 0.06 * H); ctx.fill();
+    ctx.strokeStyle = PAL.ink; ctx.lineWidth = 0.02 * H; ctx.stroke();
+    ctx.fillStyle = '#1b140e'; circle(ctx, hx + 0.1 * H, hy - 0.02 * H, 0.015 * H); ctx.fill();
+    // Saddle cloth and rider.
+    ctx.fillStyle = o.team;
+    ctx.fillRect(-0.18 * H, by - 0.13 * H, 0.3 * H, 0.18 * H);
+    var ry = by - 0.12 * H, lunge = o.swing > 0 ? Math.sin(o.swing * Math.PI) * 0.12 * H : 0;
+    var tg = ctx.createLinearGradient(-0.08 * H, 0, 0.08 * H, 0);
+    tg.addColorStop(0, shade(o.team, 1.2)); tg.addColorStop(1, shade(o.team, 0.7));
+    ctx.fillStyle = tg;
+    roundRect(ctx, -0.08 * H, ry - 0.3 * H, 0.16 * H, 0.3 * H, 0.04 * H); ctx.fill();
+    ctx.strokeStyle = PAL.ink; ctx.lineWidth = 0.02 * H; ctx.stroke();
+    ctx.strokeStyle = '#6e5a3e'; ctx.lineWidth = 0.03 * H;
+    ctx.beginPath(); ctx.moveTo(-0.1 * H + lunge, ry - 0.12 * H); ctx.lineTo(0.75 * H + lunge, ry - 0.24 * H); ctx.stroke();
+    ctx.fillStyle = '#c9c4ba';
+    poly(ctx, [0.75 * H + lunge, ry - 0.27 * H, 0.86 * H + lunge, ry - 0.255 * H, 0.75 * H + lunge, ry - 0.21 * H]); ctx.fill();
+    figHead(ctx, H * 0.85, 0.01 * H, ry - 0.39 * H, PAL.cloth);
+  }
+
   // ============================================================ boxes
   // drawPrism: the side walls of a box standing on the map from (x0, y0)
   // to (x1, y1), heights z0..z1 (tiles), seen through the projection
   // (tilt mode only). Only walls facing the viewer are drawn, shaded by
   // the light from the upper left of the map; band = a team-coloured
   // strip under the roof line (or null).
-  function drawPrism(ctx, proj, x0, y0, x1, y1, z0, z1, wall, band) {
+  function drawPrism(ctx, proj, x0, y0, x1, y1, z0, z1, wall, band, noSeams) {
     if (proj.isTop() || z1 <= z0) return;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     var faces = [[x0, y1, x1, y1, 0, 1], [x1, y1, x1, y0, 1, 0], [x1, y0, x0, y0, 0, -1], [x0, y0, x0, y1, -1, 0]];
@@ -1249,6 +1405,7 @@
       ctx.strokeStyle = 'rgba(20,12,6,.55)';
       ctx.lineWidth = 1;
       ctx.stroke();
+      if (noSeams) continue;
       // Plank or panel seams.
       var len = Math.hypot(f[2] - f[0], f[3] - f[1]), n = Math.max(1, Math.round(len / 0.45));
       ctx.strokeStyle = 'rgba(20,12,6,.22)';
@@ -1395,7 +1552,7 @@
     PAL: PAL, shade: shade, mix: mix, hash2: hash2, rng: rng,
     buildTerrain: buildTerrain, drawWater: drawWater,
     drawNode: drawNode, drawBuilding: drawBuilding, drawUnit: drawUnit, drawPrism: drawPrism,
-    drawTitleScene: drawTitleScene,
+    drawTitleScene: drawTitleScene, drawFigure: drawFigure, shadowEllipse: shadowEllipse,
     resourceIcon: resourceIcon, roundRect: roundRect, ellipse: ellipse, circle: circle
   };
 })();

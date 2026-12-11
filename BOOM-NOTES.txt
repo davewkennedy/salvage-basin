@@ -150,3 +150,25 @@ MEASUREMENTS
   software rasterising, which a GPU does far faster. A browser with a
   GPU should hold 60 fps; not measured here (no GPU in WSL).
 - Screenshots of each pass: docs/screenshots/next/boom-*.png.
+
+PASS 3 (tilt view stands up)
+----------------------------
+- Tilt view: units are drawn as standing figures (art.js drawFigure):
+  salvagers with a pack frame and the load on it, breakers with a
+  helmet crest and a hammer, slingers with a streaming cloak and a
+  whirling sling, riders on a frilled sand strider with a lance. Legs
+  stride when walking; the figure turns left or right with its facing
+  on screen. Shadow and team ring stay on the ground. When a figure
+  would be under 14 px tall it falls back to the top-down disc.
+- Tilt view: rock tiles stand up as low rubble mesas (height varies in
+  2x2 patches), their tops the same terrain picture lifted. Drawn back
+  to front before the fog.
+- Night is deeper and bluer (the lamps read better).
+- Tests: parser 13/13, viewer smoke, web smoke, modes smoke all pass.
+
+JUDGEMENT CALLS (pass 3)
+- Rocks draw before units, so a unit right behind a rock can overlap
+  its top edge. Sorting rocks with units costs more per frame; units
+  never stand on rock tiles, so the overlap is small.
+- Clicking in tilt still picks a unit by its feet on the ground; the
+  ring under the figure is the click target.
