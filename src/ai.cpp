@@ -443,12 +443,21 @@ std::vector<Command> BasicAi::think(const World& w) {
         if (int(t->trainQ.size()) >= trainQMax_ || tk.trains.empty()) continue;
         if (armyCap_ > 0 && int(army.size()) >= armyCap_) break;
         uint16_t pick = tk.trains[rng_.below(uint32_t(tk.trains.size()))];
-        if (enemyCls >= 0) {
-            int32_t best = 100;
+        if (cfg_.level >= 3) {
+            // Hard: the most counter for what it can pay. Each kind
+            // scores its counter bonus on the enemy it saw (100 if none)
+            // times how many it could buy from stock (plus a little
+            // income), so when water runs short it trains the soldiers
+            // that cost little water instead of waiting for dear ones.
+            int64_t best = -1;
             for (auto k : tk.trains) {
-                int32_t c = D.counter(D.kinds[k].cls, enemyCls);
-                if (c > best) {
-                    best = c;
+                const KindDef& kd = D.kinds[k];
+                int64_t n = INT64_MAX;
+                for (int r = 0; r < NUM_RES; ++r)
+                    if (kd.cost[r] > 0) n = std::min<int64_t>(n, int64_t(stock[r] + 100) * 100 / kd.cost[r]);
+                const int64_t c = enemyCls >= 0 ? D.counter(kd.cls, enemyCls) : 100;
+                if (n != INT64_MAX && c * n > best) {
+                    best = c * n;
                     pick = k;
                 }
             }
@@ -530,10 +539,13 @@ std::vector<Command> BasicAi::think(const World& w) {
     // or not, so the match ends instead of idling on. (Two-player test
     // matches never reach this: the loser has buildings to the end.)
     if (hunt(home, idle)) return out;
-    // Hard: defend. Enemy soldiers in view within 14 tiles of any of our
-    // buildings call every soldier that is idle, scouting, or home
-    // (within 20 tiles) onto the nearest of them.
-    if (cfg_.level >= 3) {
+    // Hard: defend, in the first 12 minutes. Enemy soldiers in view within
+    // 14 tiles of any of our buildings call every soldier that is idle,
+    // scouting, or home (within 20 tiles) onto the nearest of them. Later
+    // it stays on the attack: defending all match long made hard-vs-hard
+    // a siege that the map ran dry under (31 of 160 matches with no
+    // winner at 45 minutes, against 8 with the 12-minute limit).
+    if (cfg_.level >= 3 && w.tick() < uint32_t(12 * 60 * TICKS_PER_SEC)) {
         const int64_t near = int64_t(14) * TILE_SUB, homeR = int64_t(20) * TILE_SUB;
         const Entity* threat = nullptr;
         int64_t bd = INT64_MAX;
