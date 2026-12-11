@@ -835,6 +835,7 @@
       mctx.lineWidth = 2 * md;
       mctx.strokeRect(ox + md, oy + md, s * rep.w - 2 * md, s * rep.h - 2 * md);
     }
+    drawMiniMarks(s, ox, oy);
     // Pings: where something happened (under attack), fading rings.
     var nowMs = Date.now();
     pings = pings.filter(function (p) { return nowMs - p.t < 3000; });
@@ -1098,6 +1099,7 @@
     drawOrders(byId);
     if (live) drawIdleMarks(byId);
     drawRallies(byId, frame);
+    drawMarks();
     if (placing >= 0 && mouse.in) drawGhost();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     if (drag) {
@@ -1504,6 +1506,154 @@
   }
 
   // A weathered metal plate: a dark panel with a rim, corner rivets.
+  // ------------------------------------------------- objective marks
+  // Mission marks (Dale's RTS_LOCAL.marks: [{ id, x, y, text }], tiles)
+  // drawn in the HUD's brass: a pennant on a pole over a pulsing ring on
+  // the ground with a label plate; off screen, an arrow at the edge of
+  // the map view points the way (click it to glide there); a pip on the
+  // minimap. Without the hook (an older engine) nothing changes.
+  var markHits = [];
+  function objMarks() {
+    var L = window.RTS_LOCAL;
+    if (!live || !L || !Array.isArray(L.marks)) return [];
+    var out = L.marks.filter(function (m) { return m && typeof m === 'object' && isFinite(m.x) && isFinite(m.y); });
+    if (out.length || L.marks.length === 0) L.canvasMarks = true;  // we draw them
+    return out;
+  }
+  function markLabel(m) {
+    var t = String(m.text || '');
+    return t.length > 28 ? t.slice(0, 27) + '…' : t;
+  }
+  function drawMarks() {
+    markHits = [];
+    var ms = objMarks();
+    if (!ms.length) return;
+    var d = view.dpr, W = canvas.width, H = canvas.height, pad = 34 * d;
+    var pulse = (animT % 1.6) / 1.6;
+    ctx.font = '600 ' + Math.round(12 * d) + 'px Bahnschrift, "Segoe UI", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ms.forEach(function (m) {
+      var gx = m.x + 0.5, gy = m.y + 0.5;
+      var p = proj.toScreen(gx, gy, 0);
+      var on = p.x > pad && p.x < W - pad && p.y > pad && p.y < H - pad;
+      if (on) {
+        // Ground: two brass rings, the outer one spreading and fading.
+        proj.ground(ctx);
+        ctx.lineWidth = Math.max(0.04, 2 * d / view.tile);
+        ctx.fillStyle = 'rgba(240,200,120,.14)';
+        ctx.strokeStyle = 'rgba(240,200,120,.9)';
+        ctx.beginPath(); ctx.arc(gx, gy, 0.75, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.strokeStyle = 'rgba(240,200,120,' + (0.7 * (1 - pulse)).toFixed(3) + ')';
+        ctx.beginPath(); ctx.arc(gx, gy, 0.75 + pulse * 1.1, 0, Math.PI * 2); ctx.stroke();
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        // Pole and pennant (screen space, so it always stands up).
+        var h = Math.max(40 * d, view.tile * 1.4), bob = Math.sin(animT * 3) * 2 * d;
+        var top = p.y - h + bob;
+        ctx.strokeStyle = '#2a1d12';
+        ctx.lineWidth = 3.5 * d;
+        ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x, top); ctx.stroke();
+        ctx.strokeStyle = '#d9b26a';
+        ctx.lineWidth = 1.8 * d;
+        ctx.stroke();
+        var fw = 26 * d, fh = 16 * d, wv = Math.sin(animT * 5) * 2 * d;
+        ctx.fillStyle = '#e0a458';
+        ctx.strokeStyle = '#2a1d12';
+        ctx.lineWidth = 1.2 * d;
+        ctx.beginPath();
+        ctx.moveTo(p.x, top);
+        ctx.quadraticCurveTo(p.x + fw * 0.5, top - 2 * d + wv, p.x + fw, top + wv * 0.5);
+        ctx.lineTo(p.x + fw * 0.7, top + fh * 0.5 + wv * 0.3);
+        ctx.lineTo(p.x + fw, top + fh + wv * 0.5);
+        ctx.quadraticCurveTo(p.x + fw * 0.5, top + fh + 2 * d - wv, p.x, top + fh);
+        ctx.closePath();
+        ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#f0c878';
+        ctx.beginPath(); ctx.arc(p.x, top, 2.6 * d, 0, Math.PI * 2); ctx.fill();
+        // Label plate above the flag.
+        var lab = markLabel(m);
+        if (lab) {
+          var tw = ctx.measureText(lab).width + 16 * d, th = 20 * d, ly = top - 8 * d - th;
+          plateSmall(p.x - tw / 2, ly, tw, th);
+          ctx.fillStyle = '#ffe2a8';
+          ctx.fillText(lab, p.x, ly + th / 2 + 0.5 * d);
+        }
+        return;
+      }
+      // Off screen: an arrow on the edge of the view, pointing the way.
+      var cx = W / 2, cy = H / 2, dx = p.x - cx, dy = p.y - cy;
+      var k = Math.min(Math.abs((W / 2 - pad) / (dx || 1e-6)), Math.abs((H / 2 - pad) / (dy || 1e-6)));
+      var ax = cx + dx * k, ay = cy + dy * k, ang = Math.atan2(dy, dx);
+      var bounce = Math.sin(animT * 4) * 3 * d;
+      ctx.save();
+      ctx.translate(ax, ay);
+      ctx.rotate(ang);
+      ctx.translate(bounce, 0);
+      ctx.fillStyle = 'rgba(26,19,14,.9)';
+      ctx.beginPath(); ctx.arc(-6 * d, 0, 14 * d, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#d9b26a';
+      ctx.lineWidth = 1.5 * d;
+      ctx.stroke();
+      ctx.fillStyle = '#e0a458';
+      ctx.beginPath();
+      ctx.moveTo(14 * d, 0); ctx.lineTo(-2 * d, -9 * d); ctx.lineTo(2 * d, 0); ctx.lineTo(-2 * d, 9 * d);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+      // A small flag in the disc, and the label beside the arrow.
+      ctx.fillStyle = '#f0c878';
+      var fx0 = ax - Math.cos(ang) * 6 * d, fy0 = ay - Math.sin(ang) * 6 * d;
+      ctx.fillRect(fx0 - 4 * d, fy0 - 6 * d, 1.5 * d, 12 * d);
+      ctx.beginPath(); ctx.moveTo(fx0 - 2.5 * d, fy0 - 6 * d); ctx.lineTo(fx0 + 5 * d, fy0 - 3 * d); ctx.lineTo(fx0 - 2.5 * d, fy0); ctx.fill();
+      var lab2 = markLabel(m);
+      if (lab2) {
+        var tw2 = ctx.measureText(lab2).width + 14 * d, th2 = 18 * d;
+        var lx = Math.max(6 * d, Math.min(W - tw2 - 6 * d, ax - Math.cos(ang) * 46 * d - tw2 / 2));
+        var ly2 = Math.max(6 * d, Math.min(H - th2 - 6 * d, ay - Math.sin(ang) * 46 * d - th2 / 2 + (Math.abs(Math.sin(ang)) < 0.5 ? 24 * d : 0)));
+        plateSmall(lx, ly2, tw2, th2);
+        ctx.fillStyle = '#ffe2a8';
+        ctx.fillText(lab2, lx + tw2 / 2, ly2 + th2 / 2 + 0.5 * d);
+      }
+      markHits.push({ x: ax, y: ay, r: 20 * d, gx: gx, gy: gy });
+    });
+    ctx.textAlign = 'left';
+  }
+  function plateSmall(x, y, w, h) {
+    var d = view.dpr;
+    ctx.fillStyle = 'rgba(30,22,16,.92)';
+    ctx.fillRect(x, y, w, h);
+    ctx.strokeStyle = '#b08d57';
+    ctx.lineWidth = 1.2 * d;
+    ctx.strokeRect(x + 0.5 * d, y + 0.5 * d, w - d, h - d);
+    ctx.fillStyle = '#e0a458';
+    ctx.fillRect(x, y, 3 * d, h);
+  }
+  // A click on an edge arrow glides the camera to its mark.
+  function markClick(p) {
+    for (var i = 0; i < markHits.length; i++) {
+      var h = markHits[i];
+      if (Math.hypot(p.x - h.x, p.y - h.y) <= h.r) { glideTo(h.gx, h.gy); return true; }
+    }
+    return false;
+  }
+  function drawMiniMarks(s, ox, oy) {
+    var ms = objMarks();
+    if (!ms.length) return;
+    var md = view.dpr, pulse = (animT % 1.6) / 1.6;
+    ms.forEach(function (m) {
+      var x = ox + (m.x + 0.5) * s, y = oy + (m.y + 0.5) * s;
+      mctx.strokeStyle = 'rgba(240,200,120,' + (0.9 * (1 - pulse)).toFixed(3) + ')';
+      mctx.lineWidth = 1.5 * md;
+      mctx.beginPath(); mctx.arc(x, y, (3 + pulse * 7) * md, 0, Math.PI * 2); mctx.stroke();
+      mctx.fillStyle = '#f0c878';
+      mctx.strokeStyle = '#2a1d12';
+      mctx.lineWidth = md;
+      mctx.beginPath();
+      mctx.moveTo(x, y - 4 * md); mctx.lineTo(x + 3.2 * md, y); mctx.lineTo(x, y + 4 * md); mctx.lineTo(x - 3.2 * md, y);
+      mctx.closePath();
+      mctx.fill(); mctx.stroke();
+    });
+  }
   function plate(x, y, w, h, rim) {
     var d = view.dpr;
     var g = ctx.createLinearGradient(0, y, 0, y + h);
@@ -2007,6 +2157,7 @@
       return;
     }
     var p = canvasPos(ev);
+    if (ev.button === 0 && placing < 0 && markClick(p)) return;
     if (ev.button === 2) {
       if (placing >= 0) { placing = -1; updateBuildPanel(); return; }
       if (live) rightClick(p, ev.shiftKey);
