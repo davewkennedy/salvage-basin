@@ -65,6 +65,7 @@ std::string storyText(const World& w, bool all) {
                      l.text + "\n";
                 break;
             case StoryType::Unmark: s += "unmark " + l.id + "\n"; break;
+            case StoryType::Spawn: s += "spawn " + l.id + "\n"; break;
             case StoryType::Weather:
                 s += "storm " + l.id + (l.id == "off" ? "" : " " + std::to_string(l.state)) + "\n";
                 break;

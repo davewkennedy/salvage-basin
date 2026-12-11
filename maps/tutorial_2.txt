@@ -64,19 +64,20 @@ victory none
 trigger intro
 do message Your people live on four goods: {res_a}, {res_b}, {res_c} and {res_d}. The side panel shows how much you have.
 do message {res_a} comes from a {node_a}. Select a {worker}, then right-click the {node_a} to gather.
-do objective water Store 150 {res_a} (you have 50)
+do objective water Store 150 {res_a}
 do mark spring 11 8 {node_a}
 
 trigger hint
 when fired intro 25
 when stock 1 res_a < 60
-do message Tip: a {worker} carries a small load home to the {hq} by itself, then goes back for more. Put both {worker}s on the job.
+do message Tip: a {worker} carries a small load home to the {hq} by itself, then goes back for more. A {worker} standing idle can help: the Idle button at the top finds it.
 
 trigger watered
 when stock 1 res_a >= 150
 do complete water
 do unmark spring
 do message Well done. Now train more {worker}s: select the {hq} and press Q, or click Train. Each costs 50 {res_a}.
+do message Tip: with the {hq} selected, right-click a {node_a} to set a rally point. New {worker}s go straight to work there.
 do objective train Have 4 {worker}s
 
 trigger trained
@@ -84,9 +85,9 @@ when fired watered
 when units 1 worker >= 4
 do complete train
 do message Buildings cost {res_b}. {node_b}s lie south of your {hq}: put two {worker}s on them.
-do message Tip: with the {hq} selected, right-click a {node_b} to set a rally point. New {worker}s go straight to work there.
+do message Remember the rally point: right-click a {node_b} with the {hq} selected.
 do objective scrap Store 100 {res_b}
-do mark wreck 11 20 {node_b}
+do mark wreck 11 19 {node_b}
 
 trigger scrapped
 when fired trained

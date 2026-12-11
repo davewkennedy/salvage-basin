@@ -124,7 +124,11 @@ async function go(url) {
         'the mission title and objective show, with display names (' + story.box + ')');
       check(story.log.length >= 2 && /Salvager/.test(story.log[0]) && !/\{/.test(story.log.join(' ')),
         'mission messages show, {keys} replaced (' + story.log[0] + ')');
-      check(story.marks.indexOf('flag1') >= 0 && story.flag === 1, 'the flag marker is on the map');
+      const fm = story.marks.filter((m) => m.id === 'flag1')[0];
+      check(fm && fm.x === 19 && fm.y === 13 && fm.text && story.flag === 1, 'the flag marker is on the map, and in RTS_LOCAL.marks (' + JSON.stringify(story.marks) + ')');
+      const hooks = await evalJs('({ next: RTS_LOCAL.nextMission, end: RTS_LOCAL.missionEnd, cam: RtsViewer.state().cam })');
+      check(hooks.next === 'tutorial_2' && hooks.end === null, 'nextMission and missionEnd (' + JSON.stringify(hooks) + ')');
+      check(Math.abs(hooks.cam.cx - 19.5) < 1.5 && Math.abs(hooks.cam.cy - 13.5) < 1.5, 'the camera glides to a new flag (' + JSON.stringify(hooks.cam) + ')');
       check(!story.goal, 'the skirmish goal box is hidden in a mission');
       await shot('modes-4-tutorial.png');
       // Walk the worker to the flag: the objective completes.
@@ -137,6 +141,9 @@ async function go(url) {
         done = await evalJs(`RTS_LOCAL.objectives.some((o) => o.id === 'walk' && o.state === 1) ? RTS_LOCAL.objectives : null`);
       }
       check(!!done, 'walking to the flag completes the objective (' + JSON.stringify(done) + ')');
+      await sleep(600);
+      const sp = await evalJs('RTS_LOCAL.spawned.slice()');
+      check(sp.length === 2, 'the two salvagers the mission sends are listed as spawned (' + JSON.stringify(sp) + ')');
       await sleep(400);
       await shot('modes-5-tutorial-done.png');
       await evalJs(`setTimeout(() => RTS_LOCAL.startMatch({ kind: 'random', style: 'basin', sym: 'rot', seed: 5, ai: 'hard' }), 0); 1`);
@@ -159,7 +166,7 @@ async function go(url) {
         if (camp.objs.length) break;
       }
       check(camp.title === 'Mission 1: The Dry Season' && camp.objs[0] === 'hollow' &&
-        camp.marks.indexOf('hollow') >= 0 && camp.storm === 'off',
+        camp.marks.some((m) => m.id === 'hollow') && camp.storm === 'off',
         'campaign mission 1 starts with its story (' + JSON.stringify(camp) + ')');
       await shot('modes-6-campaign.png');
       const fl = await evalJs('RTS_LOCAL.flags');

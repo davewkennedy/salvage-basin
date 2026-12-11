@@ -407,6 +407,8 @@ void World::doAction(const TrigAct& a) {
         case ActType::Spawn: {
             const KindDef& kd = D.kinds[size_t(a.kindIndex)];
             int placed = 0;
+            StoryLine made;
+            made.type = StoryType::Spawn;
             // Nearest free spots to (x0,y0), ring by ring, row-major in a
             // ring: deterministic.
             for (int r = 0; r <= 12 && placed < a.n; ++r)
@@ -425,9 +427,11 @@ void World::doAction(const TrigAct& a) {
                                     ok = false;
                         }
                         if (!ok) continue;
-                        spawn(uint16_t(a.kindIndex), a.player, x, y, true);
+                        EntityId id = spawn(uint16_t(a.kindIndex), a.player, x, y, true);
+                        made.id += (made.id.empty() ? "" : ",") + std::to_string(id);
                         ++placed;
                     }
+            if (placed) story_.push_back(made);
             break;
         }
         case ActType::Reveal:

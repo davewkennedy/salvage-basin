@@ -102,7 +102,9 @@ bool parseScenarioLine(const std::vector<std::string>& w, const std::string& raw
 // What the player is told (World::story(), output only, never hashed).
 // Weather: id "warn" (a storm comes in `state` seconds), "on" (it lasts
 // `state` seconds), "off".
-enum class StoryType : uint8_t { Message, Objective, Mark, Unmark, Title, Weather };
+// Spawn: id = the new entity ids, comma-separated (trigger spawns, so a
+// view can tell them from trained units).
+enum class StoryType : uint8_t { Message, Objective, Mark, Unmark, Title, Weather, Spawn };
 struct StoryLine {
     StoryType type = StoryType::Message;
     std::string id;

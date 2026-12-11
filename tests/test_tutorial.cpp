@@ -155,6 +155,7 @@ TEST(tutorial_3_build_camp) {
 
 TEST(tutorial_4_fight) {
     Bot b("tutorial_4.txt");
+    bool holdSeen = false;
     int win = b.run(1200, [&] {
         auto army = b.mine("army");
         auto tr = b.mine("trainer_a");
@@ -162,7 +163,24 @@ TEST(tutorial_4_fight) {
         const Entity* t = b.w.find(tr[0]);
         if (t->trainQ.size() < 2 && army.size() < 6)
             b.cmd(CmdType::Train, {}, 0, 0, tr[0], army.size() % 2 ? "ranged_a" : "melee_a");
-        if (b.objective("hold") == 0 && b.w.tick() % 200 == 0) b.cmd(CmdType::Move, army, 18, 14);
+        // Hold the gate; raiders in view (some get past it): go after them.
+        if (b.objective("hold") == 0 && b.w.tick() % 100 == 0) {
+            const Entity* prey = nullptr;
+            for (auto& e : b.w.entities())
+                if (!prey && e.owner == 2 && b.w.data().kinds[e.kind].isUnit() &&
+                    b.w.visible(1, tileOf(e.pos.x), tileOf(e.pos.y)))
+                    prey = &e;
+            if (prey) b.cmd(CmdType::Attack, army, 0, 0, prey->id);
+            else b.cmd(CmdType::Move, army, 18, 14);
+        }
+        // Bill CHECK 2: the raid counts as beaten only with no raider left.
+        if (b.objective("hold") == 1 && !holdSeen) {
+            holdSeen = true;
+            int left = 0;
+            for (auto& e : b.w.entities())
+                if (e.owner == 2 && b.w.data().kinds[e.kind].isUnit()) ++left;
+            CHECK_MSG(left == 0, std::to_string(left) + " raiders still up");
+        }
         if (b.objective("camp") == 0 && b.w.tick() % 100 == 0) {
             // The nearest enemy building.
             for (auto& e : b.w.entities())
@@ -292,4 +310,94 @@ TEST(campaign_3_winnable) {
     }
     CHECK_MSG(b.w.winner() == 1, "winner " + std::to_string(b.w.winner()) + " at tick " +
                                      std::to_string(b.w.tick()));
+}
+
+TEST(mission_marks_are_reachable) {
+    // Every map flag in every mission stands on open ground player 1
+    // can walk to, or on a node or building that has such ground next to
+    // it (Bill, CHECK 5: flags on the walled-in centre of a 3x3 heap).
+    const char* files[] = {"tutorial_1.txt", "tutorial_2.txt", "tutorial_3.txt", "tutorial_4.txt",
+                           "campaign_1.txt", "campaign_2.txt", "campaign_3.txt"};
+    for (const char* f : files) {
+        MapDef m;
+        std::string err;
+        REQUIRE(MapDef::loadFile(std::string(RTS_SOURCE_DIR) + "/maps/" + f, m, err));
+        Bot b(f);
+        const Grid& g = b.w.grid();
+        std::vector<uint8_t> seen(size_t(g.w * g.h), 0);
+        std::vector<int> st;
+        for (auto& e : b.w.entities())
+            if (e.owner == 1 && b.w.data().kinds[e.kind].isUnit()) {
+                int i = g.idx(tileOf(e.pos.x), tileOf(e.pos.y));
+                if (!seen[size_t(i)]) st.push_back(i), seen[size_t(i)] = 1;
+            }
+        while (!st.empty()) {
+            int i = st.back(), x = i % g.w, y = i / g.w;
+            st.pop_back();
+            const int dx[4] = {1, -1, 0, 0}, dy[4] = {0, 0, 1, -1};
+            for (int k = 0; k < 4; ++k) {
+                int nx = x + dx[k], ny = y + dy[k];
+                if (g.passable(nx, ny) && !seen[size_t(g.idx(nx, ny))])
+                    seen[size_t(g.idx(nx, ny))] = 1, st.push_back(g.idx(nx, ny));
+            }
+        }
+        auto reach = [&](int x, int y) { return g.inside(x, y) && seen[size_t(g.idx(x, y))]; };
+        for (auto& t : m.scenario.triggers)
+            for (auto& a : t.acts) {
+                if (a.type != ActType::Mark) continue;
+                bool ok = reach(a.x0, a.y0) || (!g.passable(a.x0, a.y0) &&
+                                                (reach(a.x0 + 1, a.y0) || reach(a.x0 - 1, a.y0) ||
+                                                 reach(a.x0, a.y0 + 1) || reach(a.x0, a.y0 - 1)));
+                // A building (right-click attacks or enters it): any
+                // open tile next to its footprint will do.
+                for (auto& e : b.w.entities()) {
+                    const KindDef& k = b.w.data().kinds[e.kind];
+                    if (ok || !k.isBuilding()) continue;
+                    int x0 = tileOf(e.pos.x) - k.size / 2, y0 = tileOf(e.pos.y) - k.size / 2;
+                    if (a.x0 < x0 || a.y0 < y0 || a.x0 >= x0 + k.size || a.y0 >= y0 + k.size) continue;
+                    for (int y = y0 - 1; y <= y0 + k.size; ++y)
+                        for (int x = x0 - 1; x <= x0 + k.size; ++x) ok = ok || reach(x, y);
+                }
+                CHECK_MSG(ok, std::string(f) + ": mark " + a.id + " at " + std::to_string(a.x0) +
+                                  "," + std::to_string(a.y0) + " cannot be reached");
+            }
+    }
+}
+
+TEST(campaign_1_newcomer_pace) {
+    // Bill CHECK 7: a plain plan (walk to the Hollow, build a drop-off by
+    // the springs, gather water, train a few soldiers at home) fills the
+    // cisterns in about ten minutes, and raids do come meanwhile.
+    Bot b("campaign_1.txt");
+    bool depotOrdered = false, trainerOrdered = false;
+    int doneAt = -1;
+    b.run(14 * 60, [&] {
+        int sec = int(b.w.tick() / TICKS_PER_SEC);
+        auto wk = b.mine("worker");
+        if (sec == 0 || sec == 30) b.cmd(CmdType::Move, wk, 30, 22);  // 5 people needed
+        if (sec % 20 == 0 && b.mine("worker").size() < 9 && !b.mine("hq").empty())
+            b.cmd(CmdType::Train, {}, 0, 0, b.mine("hq")[0], "worker");
+        if (b.objective("water") == 0 && !depotOrdered && !wk.empty()) {
+            b.cmd(CmdType::Build, {wk[0]}, 28, 25, 0, "depot");
+            depotOrdered = true;
+        }
+        if (depotOrdered && !trainerOrdered && b.w.player(1).stock[1] >= 150 && wk.size() > 2) {
+            b.cmd(CmdType::Build, {wk[1]}, 12, 36, 0, "trainer_a");
+            trainerOrdered = true;
+        }
+        for (auto t : b.mine("trainer_a")) {
+            const Entity* e = b.w.find(t);
+            if (e && e->built && e->trainQ.empty()) b.cmd(CmdType::Train, {}, 0, 0, t, "melee_a");
+        }
+        if (sec % 10 == 5)
+            for (auto id : wk)
+                if (b.idle(id)) b.cmd(CmdType::Gather, {id}, 0, 0, b.nearestNode("node_a", id));
+        auto army = b.mine("army");
+        if (sec % 15 == 0 && !army.empty()) b.cmd(CmdType::Move, army, 30, 25);
+        if (doneAt < 0 && b.objective("water") == 1) doneAt = sec;
+    });
+    int raids = 0;
+    for (auto& m : b.said) raids += m.find("Raiders from the Rust Gate") != std::string::npos;
+    CHECK_MSG(doneAt > 0 && doneAt <= 11 * 60, "water done at " + std::to_string(doneAt) + " s");
+    CHECK_MSG(raids >= 2, std::to_string(raids) + " raids");
 }
