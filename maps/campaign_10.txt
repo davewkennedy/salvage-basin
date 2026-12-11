@@ -189,7 +189,9 @@ when time >= 20
 do message Tip: the fords are under water until 1:30, then flood again at 4:00 for 75 s, and every 3:45 after that. Anyone in a ford then is swept away. Cross at low water; a gate held alone for 20 s drains its ford for good.
 
 // The tide: warned 20 s ahead, high for 75 s, every 225 s. The fords
-// whose gates are ours stay dry.
+// whose gates are ours stay dry. "next=" tells the view when a ford
+// turns again (its countdown and warning pulse, as in mission 6); a
+// gate's drain has none: dry for good.
 trigger warn every 225
 when time >= 220
 when stock 3 3 < 3
@@ -201,22 +203,22 @@ when stock 3 3 < 3
 do message Low water: the fords are open for 2:30.
 
 trigger start_works
-do flood works
+do flood works next=90
 
 trigger first_works
 when time >= 90
 when fired !gate_works
-do drain works
+do drain works next=150
 
 trigger up_works every 225
 when time >= 240
 when fired !gate_works
-do flood works
+do flood works next=75
 
 trigger down_works every 225
 when time >= 315
 when fired !gate_works
-do drain works
+do drain works next=150
 
 trigger call_works
 when area 1 army 44 4 50 11 >= 1
@@ -233,22 +235,22 @@ do give 3 3 1
 do message The Works gate is ours. We wind it shut, and the water drains off the Works Ford. It stays dry now, whatever the river does.
 
 trigger start_mill
-do flood mill
+do flood mill next=90
 
 trigger first_mill
 when time >= 90
 when fired !gate_mill
-do drain mill
+do drain mill next=150
 
 trigger up_mill every 225
 when time >= 240
 when fired !gate_mill
-do flood mill
+do flood mill next=75
 
 trigger down_mill every 225
 when time >= 315
 when fired !gate_mill
-do drain mill
+do drain mill next=150
 
 trigger call_mill
 when area 1 army 44 20 50 27 >= 1
@@ -265,22 +267,22 @@ do give 3 3 1
 do message The Mill gate is ours. We wind it shut, and the water drains off the Mill Ford. It stays dry now, whatever the river does.
 
 trigger start_low
-do flood low
+do flood low next=90
 
 trigger first_low
 when time >= 90
 when fired !gate_low
-do drain low
+do drain low next=150
 
 trigger up_low every 225
 when time >= 240
 when fired !gate_low
-do flood low
+do flood low next=75
 
 trigger down_low every 225
 when time >= 315
 when fired !gate_low
-do drain low
+do drain low next=150
 
 trigger call_low
 when area 1 army 44 36 50 43 >= 1
@@ -310,6 +312,12 @@ when time >= 180
 when buildings 2 hq >= 1
 do spawn fast_a 2 60 39 2
 do send 2 6 23 fast_a
+
+// Said when the riders reach home (Bill 5): the view's raid alert
+// ("raiders at our") points at them, and J jumps there.
+trigger raidhome every 90
+when area 2 fast_a 0 12 22 40 >= 1
+do message Iron Ferry raiders at our hall! Their riders go for the workers.
 
 trigger hallburns
 when buildings 2 hq == 0

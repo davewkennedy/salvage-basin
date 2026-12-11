@@ -113,6 +113,7 @@ std::string storyText(const World& w, bool all) {
             case StoryType::Night: s += "night " + l.text + "\n"; break;
             case StoryType::Convoy: s += "convoy " + l.text + "\n"; break;
             case StoryType::Flood: s += "flood " + l.text + "\n"; break;
+            case StoryType::Zone: s += "zone " + l.text + "\n"; break;
             case StoryType::Weather:
                 s += "storm " + l.id + (l.id == "off" ? "" : " " + std::to_string(l.state)) + "\n";
                 break;
@@ -127,6 +128,8 @@ std::string storyText(const World& w, bool all) {
         // Fords: after tick 0 (tick 0's own story lines say them).
         if (w.tick() > 0)
             for (size_t i = 0; i < w.fordCount(); ++i) s += "flood " + w.fordText(i) + "\n";
+        if (w.tick() > 0)
+            for (size_t i = 0; i < w.zoneCount(); ++i) s += "zone " + w.zoneText(i) + "\n";
         for (auto& o : w.objectives()) line(o);
         for (auto& m : w.marks()) line(m);
         if (w.stormPhase() != 0) {

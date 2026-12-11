@@ -1928,3 +1928,56 @@ TEST(campaign_5_other_clan_razes_a_hall) {
               "told " + std::to_string(told) + " ours " + std::to_string(ours) + " objective " +
                   std::to_string(b.objective("rust")) + ", last: " + (b.said.empty() ? "" : b.said.back()));
 }
+
+TEST(campaign_10_fords_say_next_and_raids_are_told) {
+    // Bill round 5: mission 10's scripted fords said next=0, so the view
+    // had no countdown or warning. "do flood/drain <ford> next=<s>" says
+    // when it turns again; the riders at home get a line ("raiders at
+    // our", the view's raid alert).
+    Bot b("campaign_10.txt", {}, 3);
+    int bad = 0, floods = 0;
+    bool raid = false;
+    auto nextOf = [](const std::string& t) {
+        auto p = t.find(" next=");
+        return p == std::string::npos ? -1 : std::atoi(t.c_str() + p + 6);
+    };
+    for (int i = 0; i < 330 * TICKS_PER_SEC; ++i) {
+        b.w.step();
+        for (auto& l : b.w.story()) {
+            if (l.type == StoryType::Flood) {
+                ++floods;
+                const int n = nextOf(l.text);
+                if (n != 0 && n <= int(b.w.tick())) ++bad;
+            }
+            if (l.type == StoryType::Message && l.text.rfind("Iron Ferry raiders at our hall!", 0) == 0) raid = true;
+        }
+        // Just before the first high water at 4:00: every ford says it.
+        if (b.w.tick() == 239 * TICKS_PER_SEC)
+            for (size_t f = 0; f < b.w.fordCount(); ++f)
+                CHECK_MSG(nextOf(b.w.fordText(f)) == 240 * TICKS_PER_SEC, b.w.fordText(f));
+    }
+    // At 5:30 the water is low; the next high water is at 7:45.
+    for (size_t f = 0; f < b.w.fordCount(); ++f)
+        CHECK_MSG(nextOf(b.w.fordText(f)) == 465 * TICKS_PER_SEC && !b.w.fordFlooded(f), b.w.fordText(f));
+    CHECK_MSG(floods >= 9 && bad == 0, std::to_string(floods) + " ford lines, " + std::to_string(bad) + " bad");
+    CHECK(raid);
+}
+
+TEST(campaign_9_stones_zone_says_its_holder) {
+    // Bill round 5: the view can draw the Market Stones and say who holds
+    // them ("zone" map line; the rule is "when held"'s).
+    Bot b("campaign_9.txt", {}, 3);
+    REQUIRE(b.w.zoneCount() == 1);
+    int lines = 0;
+    for (int i = 0; i < 120 * TICKS_PER_SEC; ++i) {
+        b.w.step();
+        for (auto& l : b.w.story())
+            if (l.type == StoryType::Zone) {
+                ++lines;
+                CHECK_MSG(l.text.find(" 36 21 44 29 The Market Stones") != std::string::npos, l.text);
+            }
+    }
+    const int h = b.w.holderOf(36, 21, 44, 29);
+    CHECK_MSG(lines >= 1 && b.w.zoneText(0).rfind("stones " + std::to_string(h) + " ", 0) == 0,
+              std::to_string(lines) + " lines; " + b.w.zoneText(0));
+}
