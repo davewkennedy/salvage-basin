@@ -252,6 +252,7 @@ button.short { opacity: .75; }
 #title-skirmish { border-left: 4px solid var(--rust); }
 #title-random { border-left: 4px solid var(--brass); }
 #title-tutorial { border-left: 4px solid #5aa0a8; }
+#title-daily { border-left: 4px solid #8fbf6a; }
 .title-menu .row.small { justify-content: center; gap: 18px; font-size: 13px; margin-top: 4px; }
 .title-menu .row.small a, .title-menu button.link {
   color: var(--accent); background: none; border: 0; box-shadow: none; padding: 0; text-decoration: underline; text-underline-offset: 3px;
@@ -340,3 +341,14 @@ button.short { opacity: .75; }
   box-shadow: 0 4px 14px rgba(0,0,0,.5);
 }
 [data-tip] { cursor: help; }
+
+/* Title: with five choices the menu is taller; on short windows pull
+   the block up less and shrink the heading so nothing touches the
+   top. */
+@media (max-height: 820px) {
+  .title-inner { margin-top: -4vh; padding-top: 10px; }
+  #title h1 { font-size: clamp(36px, 9vh, 72px); }
+  #title .tag { margin: 6px 0 14px; }
+  .title-menu { gap: 8px; padding: 14px 18px; }
+  .title-menu button.big { padding-top: 7px; padding-bottom: 7px; }
+}

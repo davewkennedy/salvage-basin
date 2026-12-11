@@ -2511,6 +2511,8 @@
     var canStart = !!(L && typeof L.startMatch === 'function');
     var canRandom = canStart || !!(L && $('map-button'));
     var curMap = L ? (L.map || '') : '';
+    var daily = null;
+    try { daily = canStart && typeof L.dailyMap === 'function' ? L.dailyMap() : null; } catch (e) { daily = null; }
     // Opponent skill (Dale's RTS_LOCAL.ai: 1 easy, 2 normal, 3 hard).
     var hasAi = !!(L && L.ai !== undefined && canStart);
     var aiNow = hasAi ? (+L.ai || 2) : 2, aiPick = aiNow;
@@ -2525,6 +2527,8 @@
       (canRandom ? '<div class="row"><button id="title-random" class="big">Random map<small>A new basin every match</small></button>' +
         '<select id="title-style" title="Map style"><option value="any">Any style</option><option value="basin">Open basin</option>' +
         '<option value="canyon">Canyon</option><option value="lakes">Dry lakes</option></select></div>' : '') +
+      (daily ? '<button id="title-daily" class="big daily">Today\'s map<small>A new basin each day, the same for everyone' +
+        (daily.date ? ' &middot; ' + esc(String(daily.date)) : '') + '</small></button>' : '') +
       (tuts.length ? '<div class="row"><button id="title-tutorial" class="big">Tutorial<small id="title-tut-blurb"></small></button>' +
         '<select id="title-mission" title="Lesson">' + tuts.map(function (m, i) {
           return '<option value="' + i + '">' + (m.done ? '✓ ' : '') + esc(m.title || m.id) + '</option>';
@@ -2554,6 +2558,11 @@
     };
     aiSegs.forEach(function (b) { b.onclick = function () { aiPick = +b.dataset.ai; aiShow(); Sfx.play('ui'); }; });
     aiShow();
+    if ($('title-daily')) $('title-daily').onclick = function () {
+      if (curMap === daily.spec && (!hasAi || aiPick === aiNow)) { leaveTitle(true); return; }
+      leaveTitle();
+      if (L.startMatch(Object.assign({ kind: 'daily' }, aiOpt())) === false) leaveTitle(true);
+    };
     $('title-skirmish').onclick = function () {
       if (canStart && hasAi && aiPick !== aiNow) {
         leaveTitle();
