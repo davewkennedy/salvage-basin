@@ -675,3 +675,32 @@ canvas.orbiting { cursor: move; }
 #ec-timeline .tl-tip i, #ec-timeline .tl-legend i { display: inline-block; width: 10px; height: 3px; border-radius: 2px; }
 #ec-timeline .tl-legend { display: flex; justify-content: center; gap: 14px; font-size: 11px; color: var(--muted); }
 #ec-timeline .tl-legend span { display: inline-flex; align-items: center; gap: 5px; }
+/* Title: the field journal (matches, records, the latest entries). */
+#journal { position: fixed; inset: 0; z-index: 110; display: flex; align-items: center; justify-content: center;
+  background: rgba(10,7,5,.6); animation: ec-in .25s ease-out; }
+#journal .jr-inner { width: min(620px, 94vw); max-height: calc(100vh - 32px); overflow-y: auto; box-sizing: border-box;
+  padding: 18px 22px; border-radius: 4px; text-align: left; color: #3a2a1c;
+  background: repeating-linear-gradient(transparent 0 23px, rgba(90,120,160,.16) 23px 24px), linear-gradient(#efe4cc, #e3d4b4);
+  box-shadow: 0 16px 40px rgba(0,0,0,.6), inset 0 0 40px rgba(120,84,40,.18); border-left: 3px double rgba(190,70,50,.45); }
+#journal h3 { margin: 0 0 10px; font: italic 600 22px "Segoe Print", "Comic Sans MS", cursive; color: #2a1d12; }
+#journal .jr-tot { display: flex; gap: 10px; margin-bottom: 10px; }
+#journal .jr-tot div { flex: 1; text-align: center; padding: 6px 0; border: 1px solid rgba(90,64,40,.25); border-radius: 3px; background: rgba(255,250,238,.4); }
+#journal .jr-tot b { display: block; font: 600 22px Bahnschrift, "Segoe UI", sans-serif; color: #2a1d12; }
+#journal .jr-tot span { font-size: 11px; color: #6b5640; letter-spacing: .05em; }
+#journal table { width: 100%; border-collapse: collapse; font-size: 12.5px; margin-bottom: 10px; }
+#journal th { text-align: left; font: 600 10.5px Bahnschrift, "Segoe UI", sans-serif; letter-spacing: .1em; text-transform: uppercase; color: #6b5640; padding: 2px 6px; }
+#journal td { padding: 3px 6px; border-top: 1px solid rgba(90,64,40,.15); }
+#journal .jr-ai { width: auto; }
+#journal .jr-ai td, #journal .jr-ai th { text-align: center; min-width: 64px; }
+#journal .jr-recs { display: flex; gap: 10px; margin-bottom: 12px; }
+#journal .jr-rec { flex: 1; display: flex; flex-direction: column; padding: 6px 8px; border-radius: 3px; background: rgba(255,250,238,.45);
+  border: 1px solid rgba(90,64,40,.2); }
+#journal .jr-rec span { font-size: 11px; color: #6b5640; }
+#journal .jr-rec b { font: 600 18px Bahnschrift, "Segoe UI", sans-serif; color: #2a1d12; }
+#journal .jr-rec small { font-size: 10.5px; color: #7a6650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#journal .jr-won td:nth-child(4) { color: #2f6b2a; font-weight: 600; }
+#journal .jr-lost td:nth-child(4), #journal .jr-conceded td:nth-child(4) { color: #9b3324; }
+#journal .jr-daily { font-style: normal; font-size: 10px; padding: 0 4px; border-radius: 2px; background: rgba(143,191,106,.35); }
+#journal .jr-empty { font: italic 14px/1.5 "Segoe Print", "Comic Sans MS", cursive; color: #5a4632; }
+#journal .jr-btns { display: flex; justify-content: flex-end; align-items: center; gap: 14px; }
+#journal .jr-btns .link { color: #8a3a26; background: none; border: 0; box-shadow: none; padding: 0; text-decoration: underline; min-height: 0; }

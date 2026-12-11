@@ -3377,6 +3377,94 @@
     if (!s) return false;
     return typeof s.has === 'function' ? s.has(id) : (Array.isArray(s) && s.indexOf(id) >= 0);
   }
+  // ------------------------------------------------------------- journal
+  // A field journal of your matches in this browser (localStorage, the
+  // last 60): each live match that ends writes a line (where, against
+  // whom, how it went, how long, what you gathered, your biggest army).
+  // The title's Journal shows totals, records and the latest entries.
+  var JOURNAL_KEY = 'rts.journal', JOURNAL_MAX = 60;
+  function journalLoad() {
+    try { var j = JSON.parse(localStorage.getItem(JOURNAL_KEY) || '[]'); return Array.isArray(j) ? j : []; } catch (e) { return []; }
+  }
+  function journalWrite() {
+    if (!live || !rep || !rep.end) return;
+    var L = window.RTS_LOCAL || {}, S = matchStats(), mi = missionInfo(), np = rep.meta.players || 2;
+    var tl = timelineData([1]), army = 0;
+    tl.army[1].forEach(function (v) { if (v > army) army = v; });
+    var pn = placeName(rep.meta.map), w = rep.end.winner;
+    var entry = {
+      at: Date.now(),
+      where: mi ? String(mi.title || L.mission) : pn ? pn.name : mapTitle(),
+      kind: mi ? (mi.tut ? 'lesson' : 'mission') : /^random:/.test(rep.meta.map || '') ? (np > 2 ? np + '-way' : 'random') : 'skirmish',
+      daily: !!(L.dailyMap && (function () { try { return L.dailyMap().spec === rep.meta.map; } catch (e) { return false; } })()),
+      ai: +L.ai || 0,
+      res: w === 1 ? 'won' : w > 1 ? (conceded(1) ? 'conceded' : 'lost') : 'none',
+      ticks: rep.end.tick, tps: rep.meta.tps || 20,
+      gathered: S[1] ? S[1].gathered : 0, trained: S[1] ? S[1].trained : 0, lost: S[1] ? S[1].lost : 0, army: army
+    };
+    var j = journalLoad();
+    j.push(entry);
+    while (j.length > JOURNAL_MAX) j.shift();
+    try { localStorage.setItem(JOURNAL_KEY, JSON.stringify(j)); } catch (e) { /* no storage */ }
+  }
+  function jTime(e) {
+    var s = Math.floor(e.ticks / (e.tps || 20));
+    return Math.floor(s / 60) + ':' + ('0' + (s % 60)).slice(-2);
+  }
+  function showJournal() {
+    if ($('journal')) { $('journal').remove(); return; }
+    var j = journalLoad(), AI = ['', 'Easy', 'Normal', 'Hard'];
+    var matches = j.filter(function (e) { return e.kind !== 'lesson' && e.kind !== 'mission'; });
+    var wins = matches.filter(function (e) { return e.res === 'won'; });
+    // The current and best run of wins (missions and lessons skipped).
+    var run = 0, best = 0;
+    matches.forEach(function (e) { run = e.res === 'won' ? run + 1 : 0; if (run > best) best = run; });
+    var top = function (list, f, low) {
+      var b = null;
+      list.forEach(function (e) { if (b === null || (low ? f(e) < f(b) : f(e) > f(b))) b = e; });
+      return b;
+    };
+    var fast = top(wins, function (e) { return e.ticks / (e.tps || 20); }, true);
+    var rich = top(matches, function (e) { return e.gathered; });
+    var big = top(matches, function (e) { return e.army; });
+    var rec = function (label, e, val) {
+      return '<div class="jr-rec"><span>' + label + '</span><b>' + (e ? val(e) : '&mdash;') + '</b>' +
+        (e ? '<small>' + esc(e.where) + ' &middot; ' + new Date(e.at).toLocaleDateString() + '</small>' : '<small>not yet</small>') + '</div>';
+    };
+    var byAi = [1, 2, 3].map(function (a) {
+      var m = matches.filter(function (e) { return e.ai === a; }), w = m.filter(function (e) { return e.res === 'won'; }).length;
+      return '<td>' + (m.length ? w + ' of ' + m.length : '&mdash;') + '</td>';
+    }).join('');
+    var RES = { won: 'Won', lost: 'Lost', conceded: 'Conceded', none: 'No winner' };
+    var rows = j.slice(-8).reverse().map(function (e) {
+      return '<tr class="jr-' + e.res + '"><td>' + new Date(e.at).toLocaleDateString() + '</td><td>' + esc(e.where) +
+        (e.daily ? ' <i class="jr-daily">today\'s map</i>' : '') + '</td><td>' +
+        (e.kind === 'lesson' || e.kind === 'mission' ? e.kind : (AI[e.ai] ? AI[e.ai] + ' AI' : 'AI') + (e.kind === 'skirmish' ? '' : ', ' + e.kind)) +
+        '</td><td>' + RES[e.res] + '</td><td>' + jTime(e) + '</td></tr>';
+    }).join('');
+    var p = el('div', { id: 'journal', role: 'dialog', 'aria-label': 'Field journal' },
+      '<div class="jr-inner"><h3>Field journal</h3>' +
+      (j.length ? '<div class="jr-tot"><div><b>' + matches.length + '</b><span>matches</span></div><div><b>' + wins.length +
+        '</b><span>won</span></div><div><b>' + run + '</b><span>win run now</span></div><div><b>' + best + '</b><span>best run</span></div></div>' +
+        '<table class="jr-ai"><tr><th></th><th>Easy</th><th>Normal</th><th>Hard</th></tr><tr><td>Won</td>' + byAi + '</tr></table>' +
+        '<div class="jr-recs">' +
+        rec('Fastest win', fast, jTime) +
+        rec('Most gathered', rich, function (e) { return e.gathered; }) +
+        rec('Biggest army', big, function (e) { return e.army; }) + '</div>' +
+        '<table class="jr-log"><tr><th>Date</th><th>Where</th><th>Against</th><th>Result</th><th>Time</th></tr>' + rows + '</table>'
+        : '<p class="jr-empty">Nothing written yet. Every match you finish is noted here: where it was, against whom, how it went, and your records.</p>') +
+      '<div class="jr-btns">' + (j.length ? '<button id="jr-clear" class="link">Tear out the pages</button>' : '') +
+      '<button id="jr-close">Close</button></div></div>');
+    ($('title') || document.body).appendChild(p);
+    $('jr-close').onclick = function () { p.remove(); };
+    if ($('jr-clear')) $('jr-clear').onclick = function () {
+      if (!confirm('Clear the journal? This cannot be undone.')) return;
+      try { localStorage.removeItem(JOURNAL_KEY); } catch (e) { /* */ }
+      p.remove(); showJournal();
+    };
+    p.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') { ev.stopPropagation(); p.remove(); } });
+    $('jr-close').focus();
+  }
   // ------------------------------------------------------------ timeline
   // The end card's Timeline: how each side grew over the match, one
   // measure at a time (army, salvagers, resources gathered so far,
@@ -3842,6 +3930,7 @@
     if (!endSounded && rep && rep.end) {
       endSounded = true;
       Sfx.play(rep.end.winner === 1 ? 'victory' : 'defeat');
+      try { journalWrite(); } catch (e) { if (window.console) console.warn('journal: ' + e.message); }
     }
     // The end card, after the last building has had time to fall.
     // Headless test browsers skip it (it would cover the map they
@@ -4359,7 +4448,8 @@
   }
   function mapTitle() {
     var m = rep && String(rep.meta.map || '');
-    return m ? m.replace(/^.*[\\/]/, '').replace(/\.\w+$/, '').replace(/[_-]+/g, ' ') : 'Salvage Basin';
+    m = m && m.replace(/^.*[\\/]/, '').replace(/\.\w+$/, '').replace(/[_-]+/g, ' ');
+    return m ? m.charAt(0).toUpperCase() + m.slice(1) : 'Salvage Basin';
   }
   function closeRoll() {
     if ($('photo-sheet')) $('photo-sheet').remove();
@@ -4612,6 +4702,7 @@
       '<div class="row small">' +
       (L ? '<a href="replays.html" id="title-replays">Watch replays</a>' : '') +
       '<button id="title-sound" class="link"></button>' +
+      '<button id="title-journal" class="link">Journal</button>' +
       '<button id="title-help" class="link">How to play</button></div>' +
       '<div id="title-howto" hidden>' + esc('Gather Water, Scrap, Salt and Crops with your Salvagers; build a Lean-to for room and a Muster Yard for fighters; destroy every enemy unit and building.') +
       '<br>Left-click or drag selects. Right-click moves, gathers, attacks or builds. Q W E R T: the buttons on the right.</div>' +
@@ -4697,6 +4788,7 @@
       };
     }
     $('title-sound').onclick = toggleSound;
+    $('title-journal').onclick = showJournal;
     $('title-help').onclick = function () { $('title-howto').hidden = !$('title-howto').hidden; };
     firstRunHint(tuts);
     if (daily) todayPreview(daily);
