@@ -849,3 +849,22 @@ PASS 16b: mission 6 fords (Hank's priority, Dale's hook shape)
   boom/fordrep.js, ford.sh): dry, warning, rising, flooded, draining,
   and back; and live with a hand-set RTS_LOCAL.fords. Not yet on
   Dale's engine (due in about 2 h).
+- Map key: each side's swatch and name are one unbreakable piece, so
+  three named sides (M5) sit on one line instead of wrapping
+  "Player 1 (you)" over three columns.
+
+PASS 16c: mission 6 on Dale's engine (e43eb81 merged), arc end
+- M6 live (fast clock, seed 1): RTS_LOCAL.fords has the North and
+  South Fords (37-42 x 9-13 and 31-35); the cues ran tideRise,
+  tideFall and tideWarn through the whole 20 minutes; at the end
+  (fog off) the flooded fords join the river. The fords start in
+  unexplored ground, so the player first meets them through the
+  chip. Dry shallows retuned to read as a walkable sand bar (wet
+  sand, pale ripple ridges, puddles in the troughs), not as water.
+- M5 now has a next mission, so the finale card keys on Dale's
+  RTS_LOCAL.arcEnd (fallback: no next mission). With arc 1 won it
+  says "The Long Well story is complete." under the closing line, with
+  "The end of the story" first and "Begin the next story" (to
+  nextMission, campaign_6); a later arc's end says "This story is
+  complete.". The campaign-complete panel lists the Long Well's five
+  missions only (longWellList).

@@ -226,7 +226,7 @@
     });
     var np = rep.meta.players || 2, pl = [];
     for (var p = 1; p <= np; p++)
-      pl.push('<span class="sw" style="background:' + COLORS.p[p] + '"></span>' + esc(pName(p)) + (live && p === 1 ? ' (you)' : ''));
+      pl.push('<span class="pk"><span class="sw" style="background:' + COLORS.p[p] + '"></span>' + esc(pName(p)) + (live && p === 1 ? ' (you)' : '') + '</span>');
     html += '<div class="row kv">' + pl.join(' ') + '</div>';
     $('legend-body').innerHTML = html;
   }
@@ -4862,16 +4862,25 @@
     if (mi && mi.objs[1]) body = '<tr><td>Objectives done</td><td>' + mi.objs[0] + ' of ' + mi.objs[1] + '</td></tr>' + body;
     var L = window.RTS_LOCAL;
     var canStart = !!(L && typeof L.startMatch === 'function');
-    var won = rep.end.winner === 1, btns;
+    var won = rep.end.winner === 1, btns, arcLine = '';
     if (mi) {
       if (won) card.classList.add('mission');
       btns = (won && mi.next && canStart ? '<button id="ec-next" class="primary">' + esc(mi.nextLabel) + '</button>' : '') +
         '<button id="ec-again"' + (won && mi.next && canStart ? '' : ' class="primary"') + '>' +
         (won ? (mi.tut ? 'Replay lesson' : 'Replay mission') : 'Try again') + '</button>' +
         '<button id="ec-title">Back to title</button>';
-      // The last mission won, and with it the whole campaign.
-      if (won && !mi.tut && !mi.next && campaignDone())
-        btns = '<button id="ec-story" class="primary">The end of the story</button>' + btns.replace(' class="primary"', '');
+      // The last mission of a story arc won (Dale's RTS_LOCAL.arcEnd;
+      // without it, the last mission), and with it the Long Well story:
+      // its ending first, then the next story.
+      var arcEnd = L && L.arcEnd !== undefined ? !!L.arcEnd : !mi.next;
+      if (won && !mi.tut && arcEnd && campaignDone()) {
+        btns = '<button id="ec-story" class="primary">The end of the story</button>' +
+          btns.replace(' class="primary"', '').replace('>' + esc(mi.nextLabel) + '<', '>Begin the next story<');
+        arcLine = '<p class="ec-arc">The Long Well story is complete.</p>';
+      } else if (won && !mi.tut && arcEnd) {
+        btns = btns.replace('>' + esc(mi.nextLabel) + '<', '>Begin the next story<');
+        arcLine = '<p class="ec-arc">This story is complete.</p>';
+      }
     } else {
       btns = (live ? '<button id="ec-again" class="primary">Play again</button>' : '') +
         (live && canStart ? '<button id="ec-random">New random map</button>' : '');
@@ -4879,7 +4888,7 @@
     var place = !mi && placeName(rep.meta.map);
     card.innerHTML = '<div class="ec-inner">' + (mi ? '<p class="ec-kicker">' + esc(mi.title) + '</p>' :
       place ? '<p class="ec-kicker">' + esc(place.name) + '</p>' : '') +
-      '<h2>' + esc(r.title) + '</h2><p class="ec-detail">' + esc(r.detail) + '</p>' +
+      '<h2>' + esc(r.title) + '</h2><p class="ec-detail">' + esc(r.detail) + '</p>' + arcLine +
       '<p class="ec-time">Match time ' + fmtTime(rep.end.tick) + '</p>' +
       medalsHtml(live ? 1 : rep.end.winner > 0 ? rep.end.winner : 1) +
       (rep.frames.length >= 10 ? '<div class="ec-tabs" role="tablist"><button role="tab" data-v="scores" aria-selected="true">Scores</button>' +
@@ -6091,6 +6100,10 @@
     try { all = L && typeof L.tutorials === 'function' ? (L.tutorials() || []) : []; } catch (e) { all = []; }
     return all.filter(function (m) { return /^campaign/.test(m.id); });
   }
+  // The first story arc, the Long Well (missions 1-5): its ending lists them.
+  function longWellList() {
+    return campaignList().filter(function (m) { var n = +String(m.id).split('_')[1]; return n >= 1 && n <= 5; });
+  }
   function campaignDone() {
     var L = window.RTS_LOCAL;
     if (L && typeof L.campaignDone === 'function') { try { return !!L.campaignDone(); } catch (e) { return false; } }
@@ -6099,7 +6112,7 @@
   }
   function showCampaignEnd() {
     if ($('camp-end')) return;
-    var camp = campaignList(), open = true;
+    var camp = longWellList(), open = true;
     try { localStorage.setItem('rts.campSeen', '1'); } catch (e) { /* */ }
     var p = el('div', { id: 'camp-end', role: 'dialog', 'aria-label': 'Campaign complete' },
       '<div class="ce-inner"><canvas id="ce-bg"></canvas>' +

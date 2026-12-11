@@ -301,7 +301,9 @@ button.short { opacity: .75; }
 /* The map key in two columns, so the panel fits at 1400 x 860 with
    the build buttons up (live_smoke, Peggy N7). */
 #legend-body { display: grid; grid-template-columns: 1fr 1fr; gap: 0 8px; font-size: 12px; }
-#legend-body .row.kv { grid-column: 1 / -1; }
+#legend-body .row.kv { grid-column: 1 / -1; flex-wrap: wrap; gap: 2px 12px; }
+#legend-body .pk { white-space: nowrap; display: inline-flex; align-items: center; }
+#legend-body .pk .sw { margin: 0 4px 0 0; }
 #legend-body .row .kv { font-size: 0; }
 #legend-body .row .kv::before { content: "\2192  "; font-size: 12px; }
 
@@ -350,6 +352,7 @@ button.short { opacity: .75; }
 #endcard.lose h2 { color: #e08a6a; }
 #endcard .ec-kicker { margin: 0 0 4px; font-size: 11px; letter-spacing: .2em; text-transform: uppercase; color: var(--muted); }
 #endcard .ec-detail { margin: 6px 0 2px; color: var(--ink); }
+#endcard .ec-arc { margin: 4px 0 2px; color: #ffd36a; font-style: italic; letter-spacing: .02em; }
 #endcard .ec-time { margin: 0 0 10px; color: var(--muted); font-size: 12px; }
 #endcard table { margin: 0 auto 14px; border-collapse: collapse; font-size: 13px; }
 #endcard th { padding: 4px 14px; color: var(--muted); font-weight: 600; }

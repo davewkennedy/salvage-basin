@@ -218,9 +218,12 @@
           if (sv > 0.2) {
             var sf2 = Math.min(1, (sv - 0.2) / 0.3), rip = Math.sin((fx + fy * 0.4) * 5.5 + fbm(fx * 0.6, fy * 0.6, 2) * 6);
             var shw = rgb(PAL.water);
-            cr = cr * (1 - 0.45 * sf2) + shw[0] * 0.25 * sf2; cg = cg * (1 - 0.4 * sf2) + shw[1] * 0.3 * sf2;
-            cb = cb * (1 - 0.3 * sf2) + shw[2] * 0.38 * sf2;
-            if (rip > 0.75) { var rf = (rip - 0.75) * 4 * sf2 * 0.18; cr += 255 * rf * 0.5; cg += 255 * rf * 0.55; cb += 255 * rf * 0.6; }
+            // A sand bar you can walk: wet sand, a hint of the river's
+            // colour, pale ripple ridges and puddles in the troughs.
+            cr = cr * (1 - 0.3 * sf2) + shw[0] * 0.08 * sf2; cg = cg * (1 - 0.27 * sf2) + shw[1] * 0.1 * sf2;
+            cb = cb * (1 - 0.2 * sf2) + shw[2] * 0.14 * sf2;
+            if (rip > 0.6) { var rf = (rip - 0.6) * 2.5 * sf2 * 0.16; cr += 255 * rf * 0.6; cg += 255 * rf * 0.55; cb += 255 * rf * 0.45; }
+            if (rip < -0.8 && fbm(fx * 2.1, fy * 2.1, 2) > 0.55) { cr = cr * 0.6 + shw[0] * 0.4; cg = cg * 0.6 + shw[1] * 0.4; cb = cb * 0.6 + shw[2] * 0.4; }
           }
           // Shadow cast by rock (light from the upper left).
           var sh = field(1, fx - 0.4, fy - 0.45) + wob;
