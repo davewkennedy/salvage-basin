@@ -3195,6 +3195,13 @@
                result: rep && rep.end ? gameOverText(rep.end.winner) : '' };
     },
     showEndCard: showEndCard,
+    // A message from the engine glue (local-engine.js: a map link that
+    // was not understood); ms keeps it up longer than the usual 4 s.
+    toast: function (text, kind, ms) {
+      toast(text, kind || 'info');
+      var t = toastList.filter(function (x) { return x.text === text; })[0];
+      if (t && ms) t.until = Date.now() + ms;
+    },
     matchStats: function () { return rep ? matchStats() : null; },
     toPage: function (subX, subY) {
       var r = canvas.getBoundingClientRect();

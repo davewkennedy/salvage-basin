@@ -58,6 +58,29 @@ async function go(url) {
       check(/Random canyon #42/.test(st.button), 'the Map button names it (' + st.button + ')');
     }
     await shot('modes-1-random-link.png');
+    // A link that is not understood says so (Bill CHECK 15). (Concede
+    // first: leaving a running match asks, which headless logs.)
+    const leave = async () => {
+      await evalJs("RTS_LOCAL.post('cmd', { type: 'concede' }); 1");
+      for (let i = 0; i < 20; i++) {
+        await sleep(150);
+        if (await evalJs('!!(RtsViewer.state().rep && RtsViewer.state().rep.end)')) break;
+      }
+    };
+    await leave();
+    await go(base + '?map=random:canyon:-5');
+    st = await waitState();
+    let bad = null;
+    for (let i = 0; i < 20; i++) {
+      await sleep(250);
+      bad = await evalJs(`({ n: RTS_LOCAL.urlNotice || '', t: RtsViewer.state().toasts })`);
+      if (bad.t.some((t) => /not understood/.test(t))) break;
+    }
+    check(/not understood \(random:canyon:-5\)/.test(bad.n) && / instead\.$/.test(bad.n) &&
+      bad.t.some((t) => /not understood/.test(t)), 'a bad map link shows a message (' + bad.n + ')');
+    await leave();
+    await go(base + '?map=random:canyon:42');
+    st = await waitState();
 
     // The Map menu: random, dry lakes, mirrored, seed 77.
     await evalJs(`document.getElementById('map-button').click(); 1`);
@@ -127,14 +150,22 @@ async function go(url) {
       const fm = story.marks.filter((m) => m.id === 'flag1')[0];
       check(fm && fm.x === 19 && fm.y === 13 && fm.text && story.flag === 1, 'the flag marker is on the map, and in RTS_LOCAL.marks (' + JSON.stringify(story.marks) + ')');
       // The glide takes 0.9 s: poll until the camera settles (up to 2 s).
+      // The opening flag frames the HQ (centre 4.5,13.5) and the flag
+      // (19.5,13.5) together (Bill CHECK 22), so it ends between them.
       let hooks = null;
       for (let i = 0; i < 20; i++) {
         hooks = await evalJs('({ next: RTS_LOCAL.nextMission, end: RTS_LOCAL.missionEnd, cam: RtsViewer.state().cam })');
-        if (Math.abs(hooks.cam.cx - 19.5) < 1.5 && Math.abs(hooks.cam.cy - 13.5) < 1.5) break;
+        if (Math.abs(hooks.cam.cx - 12) < 1.5 && Math.abs(hooks.cam.cy - 13.5) < 1.5) break;
         await sleep(100);
       }
       check(hooks.next === 'tutorial_2' && hooks.end === null, 'nextMission and missionEnd (' + JSON.stringify(hooks) + ')');
-      check(Math.abs(hooks.cam.cx - 19.5) < 1.5 && Math.abs(hooks.cam.cy - 13.5) < 1.5, 'the camera glides to a new flag (' + JSON.stringify(hooks.cam) + ')');
+      check(Math.abs(hooks.cam.cx - 12) < 1.5 && Math.abs(hooks.cam.cy - 13.5) < 1.5,
+        'the camera frames the HQ and the opening flag (' + JSON.stringify(hooks.cam) + ')');
+      const onView = await evalJs(`(() => { const r = document.getElementById('map').getBoundingClientRect();
+        const p = RtsViewer.toPage(19.5 * 256, 13.5 * 256), h = RtsViewer.toPage(4.5 * 256, 13.5 * 256);
+        const inside = (q) => q.x > r.left + 40 && q.x < r.right - 40 && q.y > r.top + 40 && q.y < r.bottom - 40;
+        return inside(p) && inside(h); })()`);
+      check(onView, 'the flag and the HQ are both well inside the view');
       check(!story.goal, 'the skirmish goal box is hidden in a mission');
       await shot('modes-4-tutorial.png');
       // Walk the worker to the flag: the objective completes.
@@ -234,17 +265,26 @@ async function go(url) {
           'the scripted plan wins mission 1 in the page, and it is remembered (' +
           JSON.stringify(end) + ', ' + done + ')');
         await shot('modes-6b-mission1-won.png');
+        // After the win the Map menu offers the next mission (Bill CHECK 14).
+        await evalJs(`document.getElementById('map-button').click(); 1`);
+        await sleep(200);
+        const nextPick = await evalJs(`(document.getElementById('mm-mission') || {}).value`);
+        check(nextPick === 'campaign_2', 'after the win the Map menu offers mission 2 (' + nextPick + ')');
+        await evalJs(`(document.getElementById('map-menu') || { remove() {} }).remove(); 1`);
         await evalJs(`setTimeout(() => RTS_LOCAL.startMatch({ kind: 'tutorial', mission: 'campaign_2' }), 0); 1`);
         await sleep(800);
         st = await waitState((s) => s.map === 'campaign_2.txt');
         let m2 = null;
         for (let i = 0; i < 40; i++) {
           await sleep(250);
-          m2 = await evalJs(`({ flags: RTS_LOCAL.flags, log: RTS_LOCAL.storyLog.slice() })`);
+          m2 = await evalJs(`({ flags: RTS_LOCAL.flags, log: RTS_LOCAL.storyLog.slice(),
+            box: (document.getElementById('story-objectives') || {}).textContent || '' })`);
           if (m2.log.some((l) => /Veterans/.test(l))) break;
         }
         check(m2.flags === 'won_campaign_1' && m2.log.some((l) => /Veterans of the Green Hollow/.test(l)),
           'mission 2 then brings the veterans (' + m2.flags + ', ' + m2.log.length + ' lines)');
+        check(/8 minutes \([78]:\d\d left\)/.test(m2.box) && !/\{/.test(m2.box),
+          'the hold objective counts down (' + m2.box + ')');
       } else {
         console.log('  (no RTS_M1_SCRIPT: the mission 1 -> 2 chain is not checked)');
       }

@@ -56,12 +56,14 @@
     var sym = c.sym === 'any' ? (Math.floor(s / 3) % 2 ? 'mirror' : 'rot') : c.sym;
     return 'random:' + style + ':' + s + ':' + sym;
   }
-  // Today's map: the same random map for everyone on a UTC day. The
-  // seed is the date (20261210); style and layout turn with the days.
+  // Today's map: the same random map for everyone with the same date on
+  // their own calendar (local days, so it turns over at the player's
+  // midnight; Bill CHECK 16: UTC days rolled over in a US afternoon).
+  // The seed is the date (20261210); style and layout turn with the days.
   function dailyMap(now) {
     var d = now || new Date();
-    var day = Math.floor(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) / 86400000);
-    var s = d.getUTCFullYear() * 10000 + (d.getUTCMonth() + 1) * 100 + d.getUTCDate();
+    var day = Math.floor(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86400000);
+    var s = d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate();
     var iso = String(s).replace(/^(\d{4})(\d\d)(\d\d)$/, '$1-$2-$3');
     return { spec: 'random:' + STYLES[day % 3] + ':' + s + ':' + (Math.floor(day / 3) % 2 ? 'mirror' : 'rot'),
       seed: s, date: iso };
@@ -101,6 +103,16 @@
     var m = /:ffa([34])$/.exec(spec || '');
     return m ? +m[1] : 2;
   }
+  // The mission the Map menu offers: the one being played, unless it is
+  // won; then the next unwon one after it (Bill CHECK 14). With no
+  // mission on, the first unwon one.
+  function menuMission() {
+    var done = missionsDone();
+    if (mission && !done[mission.id]) return mission.id;
+    for (var i = mission ? MISSIONS.indexOf(mission) + 1 : 0; i < MISSIONS.length; i++)
+      if (!done[MISSIONS[i].id]) return MISSIONS[i].id;
+    return mission ? mission.id : MISSIONS[0].id;
+  }
   function missionOf(id) {
     for (var i = 0; i < MISSIONS.length; i++) if (MISSIONS[i].id === id) return MISSIONS[i];
     return null;
@@ -109,6 +121,7 @@
   try { mission = missionOf(sessionStorage.getItem(MISSION_KEY)); } catch (e) { /* no storage */ }
   var mapSpec = mission ? 'maps/' + mission.id + '.txt' : specFor(choice, seed);
   var urlMap = (/[?&]map=([^&#]*)/.exec(location.search) || [])[1];
+  var urlNotice = '';  // a ?map= link that was not understood
   if (urlMap !== undefined) {
     urlMap = decodeURIComponent(urlMap);
     var um = /^random:(basin|canyon|lakes):(\d{1,10})(?::(rot|mirror|ffa3|ffa4))?$/.exec(urlMap);
@@ -123,6 +136,12 @@
     } else if (missionOf(urlMap)) {
       mission = missionOf(urlMap);
       mapSpec = 'maps/' + mission.id + '.txt';
+    } else {
+      // Bill CHECK 15: say so instead of silently playing something
+      // else (shown as a toast once the match is up).
+      urlNotice = 'That map link was not understood (' + (urlMap.length > 40 ? urlMap.slice(0, 40) +
+        '...' : urlMap) + '). A link looks like ?map=random:basin:42 (styles basin, canyon or ' +
+        'lakes; seed 0 to 4294967295). Playing ';
     }
     if (mapSpec.indexOf('maps/') !== 0) mission = null;
   }
@@ -202,7 +221,7 @@
     //     missing = as before. Returns false (and does nothing) for a
     //     bad choice.
     //   startMatch({ kind: 'daily', ai }) plays today's map (?map=daily).
-    //   dailyMap()   { spec, seed, date } of today's map (UTC days)
+    //   dailyMap()   { spec, seed, date } of today's map (local days)
     dailyMap: function () { return dailyMap(); },
     //   testScript(text, fast) test hook: the next match started (after
     //     startMatch's reload) feeds these "tick line" commands for
@@ -305,7 +324,18 @@
     var tick = +tickStr;
     var text = b.lines.join('\n');
     var i, c;
-    if (tag === '@H') { g.header = text; return; }
+    if (tag === '@H') {
+      g.header = text;
+      if (urlNotice) {
+        var note = urlNotice + mapLabel(mapSpec) + ' instead.';
+        urlNotice = '';
+        api.urlNotice = note;
+        setTimeout(function () {
+          if (window.RtsViewer && RtsViewer.toast) RtsViewer.toast(note, 'info', 12000);
+        }, 500);
+      }
+      return;
+    }
     if (tick >= 0 && (tag === '@D' || tag === '@K' || tag === '@T')) simTick = Math.max(simTick, tick);
     if (tag === '@T') { story(b.lines, tick); return; }
     if (tag === '@P') {
@@ -460,17 +490,45 @@
   var seenMarks = {}, lastMsg = '', lastMsgTick = -1;
   // A new map flag: glide the camera to it (Bill, CHECK 6: the second
   // flag of tutorial 1 was off screen before panning is taught).
+  // The first flag of a mission (said in its first two seconds) frames
+  // the HQ and the flag together instead, zoomed out if need be so the
+  // flag sits at least three tiles inside the view (Bill CHECK 22: the
+  // tutorial 2 spring opened on the top edge, where a click on it
+  // scrolled the view away).
   function glideTo(x, y) {
     if (!window.RtsViewer || !RtsViewer.camera || !RtsViewer.state) return;
-    var c0 = RtsViewer.state().cam, t0 = 0;
+    var st = RtsViewer.state(), c0 = st.cam, t0 = 0;
     if (!c0) return;
+    var tx = x + 0.5, ty = y + 0.5, z1 = c0.zoom;
+    var home = simTick <= 40 ? homeTile(st.rep) : null;
+    var cv = document.getElementById('map'), r = cv && cv.getBoundingClientRect();
+    if (home && r && r.width > 0 && c0.tile > 0) {
+      tx = (tx + home.x) / 2;
+      ty = (ty + home.y) / 2;
+      var need = Math.max((Math.abs(x + 0.5 - tx) + 3) / (r.width / 2),
+        (Math.abs(y + 0.5 - ty) + 3) / (r.height / 2));  // tiles per CSS px
+      if (need * c0.tile > 1) z1 = Math.max(1, c0.zoom / (need * c0.tile));
+    }
     var step = function (now) {
       if (!t0) t0 = now;
       var k = Math.min(1, (now - t0) / 900), e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
-      RtsViewer.camera({ x: c0.cx + (x + 0.5 - c0.cx) * e, y: c0.cy + (y + 0.5 - c0.cy) * e });
+      RtsViewer.camera({ x: c0.cx + (tx - c0.cx) * e, y: c0.cy + (ty - c0.cy) * e,
+        zoom: c0.zoom + (z1 - c0.zoom) * e });
       if (k < 1) requestAnimationFrame(step);
     };
     requestAnimationFrame(step);
+  }
+  // Player 1's HQ (the first building that trains workers), in tiles.
+  function homeTile(rep) {
+    if (!rep || !rep.frames || !rep.frames.length) return null;
+    var fr = rep.frames[rep.frames.length - 1], home = null;
+    fr.ents.forEach(function (e) {
+      var k = rep.kinds[e.kind];
+      if (!home && e.owner === 1 && k && k.cat === 'b' && (k.trains || []).some(function (i) {
+        return rep.kinds[i] && rep.kinds[i].carry > 0;
+      })) home = e;
+    });
+    return home ? { x: home.x / 256, y: home.y / 256 } : null;
   }
   // The viewer's panel look (viewer.css :root variables; fallbacks for
   // an older stylesheet): brushed metal over a dark gradient.
@@ -521,16 +579,31 @@
     requestAnimationFrame(placeMarks);
     return storyEl;
   }
+  // "{until <s>}" in an objective's text shows the time left to match
+  // time <s> ("(5:12 left)"), counted in sim ticks so a pause stops it;
+  // gone once the objective is done or failed (Bill CHECK 13: mission
+  // 2's eight-minute hold showed no clock).
+  var untilTimer = 0;
+  function untilText(text, live) {
+    return String(text).replace(/\s*\{until (\d+)\}/g, function (_, s) {
+      if (!live) return '';
+      var left = Math.max(0, Math.ceil((+s * 20 - simTick) / 20));
+      return ' (' + Math.floor(left / 60) + ':' + ('0' + left % 60).slice(-2) + ' left)';
+    });
+  }
   function drawObjectives() {
     var r = storyRoot();
     if (!r) return;
+    var clock = objs.some(function (o) { return o.state === 0 && /\{until \d+\}/.test(o.text); });
+    if (clock && !untilTimer) untilTimer = setInterval(drawObjectives, 1000);
+    if (!clock && untilTimer) { clearInterval(untilTimer); untilTimer = 0; }
     r.obj.textContent = '';
     r.obj.hidden = !objs.length;
     r.obj.appendChild(el('div', HEAD_CSS + 'margin-bottom:4px', storyTitle || 'Objectives'));
     objs.forEach(function (o) {
       var mark = o.state === 1 ? '✔ ' : o.state === 2 ? '✘ ' : '▸ ';
       r.obj.appendChild(el('div', o.state === 1 ? 'opacity:.6;text-decoration:line-through' :
-        o.state === 2 ? 'color:var(--rust,#b8623a)' : '', mark + storyText(o.text)));
+        o.state === 2 ? 'color:var(--rust,#b8623a)' : '', mark + storyText(untilText(o.text, o.state === 0))));
     });
   }
   function addMessage(text) {
@@ -661,7 +734,7 @@
         if (marks[f[0]]) { marks[f[0]].el.remove(); delete marks[f[0]]; }
       }
     });
-    api.objectives = objs.map(function (o) { return { id: o.id, state: o.state, text: storyText(o.text) }; });
+    api.objectives = objs.map(function (o) { return { id: o.id, state: o.state, text: storyText(untilText(o.text, false)) }; });
     api.marks = Object.keys(marks).map(function (id) {
       return { id: id, x: marks[id].x, y: marks[id].y, text: marks[id].text };
     });
@@ -856,7 +929,7 @@
       '<label style="display:block;margin:4px 0"><input type="radio" name="mm-kind" value="tutorial"' +
       (mission ? ' checked' : '') + '> Missions <select id="mm-mission">' +
       MISSIONS.map(function (m) {
-        return opt(m.id, m.title + (missionsDone()[m.id] ? ' ✓' : ''), mission ? mission.id : '');
+        return opt(m.id, m.title + (missionsDone()[m.id] ? ' ✓' : ''), menuMission());
       }).join('') +
       '</select></label>' +
       '<div style="margin:8px 0 2px">' +

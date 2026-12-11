@@ -65,8 +65,10 @@ WHAT'S NEW
    (replay-tools.js). A file from another version of the game is
    refused with its MISMATCH.
 9. Today's map: ?map=daily (or the Map menu radio) is one random map
-   for everyone on a UTC day. The seed is the date (20261210), and the
-   style and layout turn with the days. RTS_LOCAL.dailyMap() and
+   per calendar day, on the player's own clock (local days, Hank's call
+   after Bill CHECK 16: UTC days showed tomorrow's date in a US
+   evening). The seed is the date (20261210), and the style and layout
+   turn with the days. RTS_LOCAL.dailyMap() and
    startMatch({kind: 'daily'}) let a title screen offer it.
 10. Free-for-all: 3 or 4 players on a random map.
    "random:canyon:9:ffa4" (or ffa3) is an 88 x 72 map with four-way
@@ -89,6 +91,24 @@ WHAT'S NEW
    ais. Every mission's win and lose trigger says its own closing line
    (tested); a concede gets a plain "Mission failed." line instead of
    whatever briefing came last.
+13. Bill's playtest, LOW list:
+   - Mission 2's hold objective counts down: "(5:12 left)". This is a
+     "{until <seconds>}" tag in any objective's text, counted in sim
+     time.
+   - After a win, the Map menu offers the next unwon mission.
+   - A bad ?map= link shows a toast naming the link, what a good link
+     looks like and the map it plays instead.
+   - Today's map uses local days (see JUDGEMENT CALLS).
+   - A mission's opening flag frames the HQ and the flag together,
+     zooming out if needed, so neither sits on the view's edge.
+   - Tutorials 1-3 have no phantom Player 2 in the panel.
+   - Tutorial 1's "old water tower" (no tower is drawn) is now a
+     lookout in the north-east corner.
+   Bill's other text nits (T2's stale "(you have 50)" and the "both
+   Salvagers" tip) are already gone in the current text.
+14. Mission 1's tip was wrong. It said a Salvage Yard takes water, but
+   a yard takes only scrap, salt and crops. Water goes home to the HQ,
+   and the tip now says so.
 
 HOW TO TRY IT
 ------------------------------------------------------------------------------
@@ -110,6 +130,15 @@ covers a 4-player match). Wasm parity passes. Web smoke and modes
 smoke pass; modes smoke covers the Map menu, tutorial 1 to its first
 objective (flags, glide, spawned ids), a hard AI on a random map, a
 4-player free-for-all, the campaign start and a conceded mission.
+It also wins mission 1 for real in the page: test_web_smoke.sh writes
+campaign_1_winnable's commands (RTS_M1_SCRIPT), and the page replays
+them at their ticks with the clock flat out (RTS_LOCAL.testScript). It
+then checks that rts.done records the win with no hand edit, the Map
+menu offers mission 2, and mission 2 brings the veterans and counts
+down.
+campaign_1_winnable is now a scripted plain plan against the mission's
+easy AI on 5 seeds. All five win in 16-17 minutes. It replaces a hard
+AI in our seat, which won 4 seeds in 40 (seed 7 was one).
 check_no_float is green. Normal AI is unchanged: the two-AI
 determinism test still ends at hash a3477cae2c731791. The
 12 saved replays in rts-game/matches verify as before: 6 match, and
@@ -118,6 +147,20 @@ the same split).
 
 JUDGEMENT CALLS (David: change any of these)
 ------------------------------------------------------------------------------
+- Mission 1 for a newcomer: a sensible plan wins it in about 16
+  minutes. The plan sends 5 people to the water, the rest to scrap, and
+  makes soldiers who guard the Hollow. It attacks at 18, fighting the
+  nearest enemy first, and falls back below 8. But the obvious mistake
+  is punished hard. Marching the army straight at the Rust Gate's HQ
+  past their soldiers lost on all 5 seeds: the army dies, and our HQ
+  (it cannot shoot back) falls about two minutes later. Capping the
+  raids lower helped only a little (2 of 5 won at a cap of 6, 0 at 4). I left the mission as it is, but two cheap
+  softenings are possible: let the HQ shoot, or have the Rust Gate stop
+  at the Hollow on easy. Your call. Bill lost it too.
+- Today's map follows local days, not one global instant. So near
+  midnight, two players in different time zones can have different
+  maps for "?map=daily". A link with the dated spec
+  (?map=random:lakes:20261211:rot) is always the same map.
 - The default map is still the hand-made skirmish on a first visit.
   After that, the last choice is remembered.
 - A random map's seed is the match seed, so "New match" gives a new
