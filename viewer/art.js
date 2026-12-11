@@ -459,6 +459,7 @@
   function drawWater(ctx, waterTiles, time, rect) {
     ctx.lineCap = 'round';
     ctx.lineWidth = 0.045;
+    var buckets = [];
     for (var i = 0; i < waterTiles.length; i += 2) {
       var x = waterTiles[i], y = waterTiles[i + 1];
       if (x < rect.x0 - 1 || x > rect.x1 || y < rect.y0 - 1 || y > rect.y1) continue;
@@ -470,11 +471,10 @@
       var a = Math.sin(f * Math.PI) * 0.28;
       var cx = x + 0.2 + (hsh * 7.3 % 0.6) + f * 0.25, cy = y + 0.2 + (hsh * 3.1 % 0.6);
       var len = 0.22 + hsh * 0.18;
-      ctx.strokeStyle = 'rgba(215,245,240,' + a.toFixed(3) + ')';
-      ctx.beginPath();
-      ctx.moveTo(cx - len, cy + 0.02);
-      ctx.bezierCurveTo(cx - len * 0.3, cy - 0.05, cx + len * 0.3, cy + 0.05, cx + len, cy - 0.02);
-      ctx.stroke();
+      // Batched by strength (6 steps): one stroke per step instead of
+      // one per tile (software rendering pays per stroke).
+      var bk = Math.round(a / 0.28 * 5);
+      if (bk > 0) (buckets[bk] || (buckets[bk] = [])).push(cx, cy, len);
       var gl = Math.sin(time * 2.1 + hsh * 40);
       if (gl > 0.93) {
         var ga = (gl - 0.93) / 0.07;
@@ -485,6 +485,18 @@
         ctx.closePath();
         ctx.fill();
       }
+    }
+    for (var k = 1; k < buckets.length; k++) {
+      var s = buckets[k];
+      if (!s) continue;
+      ctx.strokeStyle = 'rgba(215,245,240,' + (k / 5 * 0.28).toFixed(3) + ')';
+      ctx.beginPath();
+      for (var j = 0; j < s.length; j += 3) {
+        var bx = s[j], by = s[j + 1], bl = s[j + 2];
+        ctx.moveTo(bx - bl, by + 0.02);
+        ctx.bezierCurveTo(bx - bl * 0.3, by - 0.05, bx + bl * 0.3, by + 0.05, bx + bl, by - 0.02);
+      }
+      ctx.stroke();
     }
   }
 

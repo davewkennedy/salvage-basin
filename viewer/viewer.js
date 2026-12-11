@@ -34,9 +34,12 @@
   var nodeMax = new Map();   // node id -> largest amount seen (for frac)
   var hoverId = 0;           // entity under the mouse
   var pings = [];            // minimap pings: { x, y, t, col }
-  var opts = { day: true, tilt: false, life: true };
+  var opts = { day: true, tilt: false, life: true, fx: 'auto', cb: false, big: false };
   try {
     opts.day = localStorage.getItem('rts.day') !== '0';
+    opts.fx = localStorage.getItem('rts.fx') || 'auto';     // 'auto' | 'full' | 'low'
+    opts.cb = localStorage.getItem('rts.cb') === '1';       // colour-blind team colours
+    opts.big = localStorage.getItem('rts.big') === '1';     // large text
     opts.life = localStorage.getItem('rts.life') !== '0';
     opts.tilt = localStorage.getItem('rts.tilt') === '1';
   } catch (e) { /* no storage */ }
@@ -48,6 +51,39 @@
     unexplored: '#140f0b',
     outline: '#1b140e'
   };
+  // Team colours: the usual set, and one that colour-blind players can
+  // tell apart (orange, sky blue, bluish green, reddish purple: a
+  // well-known colour-blind-safe set). The page's --p1..--p4 follow.
+  var TEAM_STD = COLORS.p.slice();
+  var TEAM_CB = [null, '#e69f00', '#56b4e9', '#009e73', '#cc79a7', '#f0e442', '#0072b2', '#d55e00', '#999999'];
+  var TEAM_WORD_STD = [null, 'red', 'blue', 'green', 'purple'], TEAM_WORD_CB = [null, 'orange', 'sky blue', 'green', 'pink'];
+  function teamWord(p) { return (opts.cb ? TEAM_WORD_CB : TEAM_WORD_STD)[p] || ''; }
+  function applyTeamColours() {
+    var src = opts.cb ? TEAM_CB : TEAM_STD;
+    for (var i = 1; i < src.length; i++) COLORS.p[i] = src[i];
+    for (var j = 1; j <= 4; j++) document.documentElement.style.setProperty('--p' + j, src[j]);
+    document.documentElement.classList.toggle('big-ui', opts.big);
+    hudKey = '';  // redraw the panels
+    if (rep) buildLegend();
+    viewMenuState();
+  }
+  // Effects: 'auto' turns the heavy ones down by itself when frames run
+  // slow for a few seconds (software rendering, an old laptop); the
+  // View menu forces them on or off.
+  var autoLow = false, slowFor = 0, dtAvg = 1 / 60;
+  function lowFx() { return opts.fx === 'low' || (opts.fx === 'auto' && autoLow); }
+  function watchSpeed(dt) {
+    if (opts.fx !== 'auto' || autoLow || !dt) return;
+    if (navigator.webdriver || /HeadlessChrome/.test(navigator.userAgent)) return;  // tests stay full
+    if (document.hidden || titleOpen) { slowFor = 0; return; }
+    dtAvg += (dt - dtAvg) * 0.1;
+    slowFor = dtAvg > 1 / 24 ? slowFor + dt : 0;
+    if (slowFor > 5) {
+      autoLow = true;
+      toast('Effects turned down to keep the game smooth (View menu: Reduce effects)', 'info');
+      viewMenuState();
+    }
+  }
 
   var $ = function (id) { return document.getElementById(id); };
   var canvas = $('map'), ctx = canvas.getContext('2d');
@@ -607,9 +643,9 @@
     var g = $('goal');
     var np = rep && rep.meta.players || 2;
     g.innerHTML = live
-      ? (np > 2 ? '<b>Free-for-all: be the last side standing.</b><br>You are Player 1 (red) against ' + (np - 1) +
+      ? (np > 2 ? '<b>Free-for-all: be the last side standing.</b><br>You are Player 1 (' + teamWord(1) + ') against ' + (np - 1) +
          ' computer players, who fight each other too.<br>You lose if all of yours are destroyed.'
-         : '<b>Goal: destroy every enemy unit and building.</b><br>You are Player 1 (red). Gather resources, build, train an army, and attack.<br>You lose if all of yours are destroyed.')
+         : '<b>Goal: destroy every enemy unit and building.</b><br>You are Player 1 (' + teamWord(1) + '). Gather resources, build, train an army, and attack.<br>You lose if all of yours are destroyed.')
       : '<b>Replay: ' + np + ' AI players.</b><br>Goal of the match: destroy every enemy unit and building.';
     g.hidden = false;
     g.classList.remove('fade');
@@ -1088,7 +1124,8 @@
     proj.ground(ctx);
     ctx.imageSmoothingEnabled = true;
     ctx.drawImage(terrain.canvas, 0, 0, rep.w, rep.h);
-    Art.drawWater(ctx, terrain.waterTiles, animT, rect);
+    if (!lowFx()) Art.drawWater(ctx, terrain.waterTiles, animT, rect);
+    fx.low = lowFx();
     fx.drawGround(ctx, proj);
     if (!proj.isTop()) drawStandingRocks(rect);
     // Resource nodes lie on the ground, under the fog; buildings and
@@ -1456,7 +1493,7 @@
       ctx.fillStyle = 'rgba(' + mix(150, 40) + ',' + mix(100, 24) + ',' + mix(52, 10) + ',' + aa.toFixed(3) + ')';
       ctx.fillRect(0, 0, W, H);
       // Sand bands sweeping across, skewed with the wind.
-      for (var b = 0; b < 3; b++) {
+      for (var b = 0; b < (lowFx() ? 0 : 3); b++) {
         var span = W + H + 600 * d, x0 = ((storm.t * (140 + b * 55) * d + b * span / 3) % span) - 300 * d - H * 0.4;
         var bw = (180 + b * 90) * d;
         var g = ctx.createLinearGradient(x0, 0, x0 + bw, 0);
@@ -1471,7 +1508,7 @@
       }
     }
     // Blowing grit: streaks from the left, a little downward.
-    var want = Math.round(140 * Math.max(L, storm.wind * 0.2));
+    var want = Math.round((lowFx() ? 45 : 140) * Math.max(L, storm.wind * 0.2));
     while (storm.streaks.length < want) {
       storm.streaks.push({ x: Math.random() * W, y: Math.random() * H, v: (500 + Math.random() * 700) * d,
                            len: (14 + Math.random() * 30) * d, a: 0.15 + Math.random() * 0.35 });
@@ -1493,7 +1530,7 @@
     });
     ctx.stroke();
     // Dark edges: you cannot see far.
-    if (L > 0.3) {
+    if (L > 0.3 && !lowFx()) {
       if (!storm.vig || storm.vigW !== W || storm.vigH !== H) {
         storm.vigW = W; storm.vigH = H;
         storm.vig = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.25, W / 2, H / 2, Math.hypot(W, H) * 0.55);
@@ -1517,7 +1554,7 @@
       ctx.fillStyle = dt.col;
       ctx.fillRect(0, 0, canvas.width, canvas.height);
     }
-    if (dt.night < 0.08) return;
+    if (dt.night < 0.08 || lowFx()) return;
     ctx.globalCompositeOperation = 'lighter';
     things.forEach(function (d) {
       var k = rep.kinds[d.e.kind];
@@ -2683,6 +2720,7 @@
     }
     animT += dt;
     drawDt = dt;
+    watchSpeed(dt);
     fx.update(dt);
     if (rep && terrain) {
       fx.ambient((live || playing) ? dt * (live ? 1 : Math.min(speed, 4)) : 0, {
@@ -2813,6 +2851,9 @@
     if ($('life-btn')) $('life-btn').setAttribute('aria-checked', opts.life ? 'true' : 'false');
     if ($('day-btn')) $('day-btn').setAttribute('aria-checked', opts.day ? 'true' : 'false');
     if ($('tilt-btn')) $('tilt-btn').setAttribute('aria-checked', opts.tilt ? 'true' : 'false');
+    if ($('fx-btn')) $('fx-btn').setAttribute('aria-checked', lowFx() ? 'true' : 'false');
+    if ($('cb-btn')) $('cb-btn').setAttribute('aria-checked', opts.cb ? 'true' : 'false');
+    if ($('big-btn')) $('big-btn').setAttribute('aria-checked', opts.big ? 'true' : 'false');
     if ($('view-btn')) $('view-btn').classList.toggle('on', opts.tilt);
   }
   function initViewTools() {
@@ -2834,6 +2875,21 @@
     item('day-btn', 'Day and night', 'N', toggleDay);
     item('tilt-btn', 'Tilt view (2.5D)', 'V', function () { setTilt(!opts.tilt); });
     item('life-btn', 'Wildlife and dust devils', 'L', toggleLife);
+    item('fx-btn', 'Reduce effects (faster)', '', function () {
+      opts.fx = lowFx() ? 'full' : 'low';
+      try { localStorage.setItem('rts.fx', opts.fx); } catch (e) { /* */ }
+    });
+    item('cb-btn', 'Colour-blind team colours', '', function () {
+      opts.cb = !opts.cb;
+      try { localStorage.setItem('rts.cb', opts.cb ? '1' : '0'); } catch (e) { /* */ }
+      applyTeamColours();
+    });
+    item('big-btn', 'Large text', '', function () {
+      opts.big = !opts.big;
+      try { localStorage.setItem('rts.big', opts.big ? '1' : '0'); } catch (e) { /* */ }
+      applyTeamColours();
+      resize();
+    });
     var turn = el('div', { 'class': 'turn' }, '<span>Turn the board</span>');
     [['turn-l', '&#x27F2;', -1, '['], ['turn-r', '&#x27F3;', 1, ']']].forEach(function (t) {
       var b = el('button', { id: t[0], title: 'Turn ' + (t[2] < 0 ? 'left' : 'right') + ' (' + t[3] + ')' }, t[1]);
@@ -3102,6 +3158,7 @@
   }
 
   // -------------------------------------------------------------- start
+  applyTeamColours();
   initViewTools();
   speed = +$('speed').value;
   resize();
@@ -3168,6 +3225,9 @@
       if (o.day !== undefined) opts.day = !!o.day;
       if (o.life !== undefined) opts.life = !!o.life;
       if (o.phase !== undefined) phaseTest = o.phase;
+      if (o.fx !== undefined) opts.fx = o.fx;
+      if (o.cb !== undefined) { opts.cb = !!o.cb; applyTeamColours(); }
+      if (o.big !== undefined) { opts.big = !!o.big; applyTeamColours(); resize(); }
       if (o.birds) fx.feedBirds(o.birds[0], o.birds[1]);
       lookAt(o.x !== undefined ? o.x : cam.cx, o.y !== undefined ? o.y : cam.cy);
       return { zoom: cam.zoom, cx: cam.cx, cy: cam.cy, angle: cam.angle, mode: proj.mode };

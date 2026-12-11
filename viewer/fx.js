@@ -48,7 +48,8 @@
   };
 
   Fx.prototype.add = function (p) {
-    if (this.parts.length >= MAX_PARTS) this.parts.shift();
+    // Reduced effects (viewer: View > Reduce effects): fewer at once.
+    while (this.parts.length >= (this.low ? 250 : MAX_PARTS)) this.parts.shift();
     p.age = 0;
     this.parts.push(p);
     return p;

@@ -484,3 +484,8 @@ button.short { opacity: .75; }
 @media (max-height: 820px) {
   .title-menu .row #title-mission, .title-menu .row #title-cmission { width: 220px; }
 }
+
+/* Large text (View menu): the panels, bars and messages scale up. */
+html.big-ui #side, html.big-ui header, html.big-ui footer, html.big-ui #toasts, html.big-ui #goal,
+html.big-ui #endcard .ec-inner, html.big-ui #intro .in-inner, html.big-ui #watching, html.big-ui #tip { zoom: 1.18; }
+#view-menu .mi kbd:empty { display: none; }
