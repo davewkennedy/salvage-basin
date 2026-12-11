@@ -43,6 +43,8 @@ std::string g_out;      // output not yet returned by rts_tick
 std::string g_ret;      // what rts_tick returned last
 std::string g_replay;   // what rts_replay returned last
 std::string g_verify;   // what rts_verify returned last
+std::string g_conv;     // what rts_compact / rts_expand returned last
+const char* kExpandPath = "/expand.rtsr";
 int g_aiLevel = 0;      // rts_set_ai: for the next match
 std::string g_flags;    // rts_set_flags: for the next match
 
@@ -127,6 +129,39 @@ EMSCRIPTEN_KEEPALIVE const char* rts_verify(const char* text) {
     verifyLiveReplay(text ? text : "", "replay", s, result, warnings);
     g_verify = warnings + result + "\n";
     return g_verify.c_str();
+}
+
+// The current match's replay as commands only ("RTSC 1", a few KB;
+// docs/REPLAY-FORMAT.txt). "" when there is no match.
+EMSCRIPTEN_KEEPALIVE const char* rts_compact() {
+    g_conv.clear();
+    if (!g_rf) return g_conv.c_str();
+    std::fflush(g_rf);
+    std::string text;
+    readTextFile(kReplayPath, text);
+    g_conv = compactLiveReplay(text);
+    return g_conv.c_str();
+}
+
+// A replay (commands-only or full) re-run and written out in full
+// ("RTSR 1 ..."), as rts_live --expand does. If it does not verify
+// (another build made it, or it was edited) the result is one line,
+// "error: <why>", instead. Pass big text via _malloc, as for rts_verify.
+EMSCRIPTEN_KEEPALIVE const char* rts_expand(const char* text) {
+    std::string result, warnings;
+    LiveSetup s;
+    std::FILE* out = std::fopen(kExpandPath, "wb");
+    if (!out) {
+        g_conv = "error: cannot write the expanded replay";
+        return g_conv.c_str();
+    }
+    bool ok = verifyLiveReplay(text ? text : "", "replay", s, result, warnings, out);
+    std::fclose(out);
+    g_conv.clear();
+    if (ok) readTextFile(kExpandPath, g_conv);
+    else g_conv = result.rfind("error: ", 0) == 0 ? result : "error: " + result;
+    std::remove(kExpandPath);
+    return g_conv.c_str();
 }
 
 }  // extern "C"

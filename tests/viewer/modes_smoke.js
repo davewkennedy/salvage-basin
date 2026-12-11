@@ -15,6 +15,8 @@ const base = 'http://localhost:' + port + '/rts/';
 const check = checker();
 let B;
 const evalJs = (e) => B.eval(e);
+const evalAsync = (e) => B.cdp('Runtime.evaluate', { expression: e, returnByValue: true, awaitPromise: true })
+  .then((r) => (r.exceptionDetails ? null : r.result.value));
 const shot = (name) => B.shot(path.join(shots, name));
 const STATE = `(() => { const s = window.RtsViewer && RtsViewer.state(), r = s && s.rep;
   if (!r || !r.frames.length) return null;
@@ -171,6 +173,32 @@ async function go(url) {
       st = await waitState((s) => s.map === daily.spec);
       check(st && st.map === daily.spec && /Today/.test(st.button),
         'startMatch daily: the map of the day (' + (st && st.map) + ', ' + (st && st.button) + ')');
+
+      // Commands-only replays: Download saves RTSC; it expands back in
+      // full here and on the Replays page; an edited copy is refused.
+      await sleep(2000);
+      const rt = await evalAsync(`new Promise((done) => RTS_LOCAL.compact((c) =>
+        RTS_LOCAL.expand(c, (full, err) => {
+          const bad = c.replace(/(F \\d+ )[0-9a-f]{16}\\n$/, '$10000000000000000\\n');
+          RTS_LOCAL.expand(bad, (full2, err2) => done({ c, n: c.length, full: full.slice(0, 7),
+            fullLen: full.length, err, err2 })); })))`);
+      check(rt && /^RTSC 1\n/.test(rt.c) && rt.n < 4000 && rt.full === 'RTSR 1\n' && rt.fullLen > 20 * rt.n && !rt.err,
+        'compact() saves a small RTSC that expand() re-runs in full (' + (rt && rt.n) + ' -> ' + (rt && rt.fullLen) + ' bytes ' + (rt && rt.err) + ')');
+      check(rt && /MISMATCH/.test(rt.err2), 'an edited RTSC is refused (' + (rt && rt.err2) + ')');
+      // Concede first: leaving a running match asks (and Chrome blocks
+      // that prompt without a click, and logs it).
+      await evalJs("RTS_LOCAL.post('cmd', { type: 'concede' }); 1");
+      await sleep(1500);
+      await go(base + 'replays.html');
+      await sleep(500);
+      const rp = await evalAsync(`new Promise((done) => {
+        const c = ${JSON.stringify(rt ? rt.c : '')};
+        if (!window.RTS_REPLAY) { done({ none: true }); return; }
+        RTS_REPLAY.expand(c, (err, full) => done({ compact: RTS_REPLAY.isCompact(c), err, head: full.slice(0, 7),
+          accept: document.getElementById('file').accept }));
+      })`);
+      check(rp && rp.compact && !rp.err && rp.head === 'RTSR 1\n' && /\.rtsc/.test(rp.accept),
+        'the Replays page expands an RTSC file and its Open file takes .rtsc (' + JSON.stringify(rp) + ')');
     }
   } catch (e) {
     check(false, e.message);

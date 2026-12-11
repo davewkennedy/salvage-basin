@@ -9,9 +9,14 @@
 //                                      flags = "a,b" (rts_set_flags)
 //        { type: 'input', line, gen }  rts_input(line): cmd/full/go/pause
 //        { type: 'replay', id }        rts_replay()
+//        { type: 'compact', id }       rts_compact(): this match, commands
+//                                      only ("RTSC 1")
+//        { type: 'expand', id, text }  rts_expand(text): a replay of
+//                                      either kind, re-run, in full
 //   out: { type: 'engine', name }      'wasm' or 'standin'
 //        { type: 'out', text, gen }    what rts_tick() returned
-//        { type: 'replay', id, text }
+//        { type: 'replay', id, text }  (also for compact)
+//        { type: 'expand', id, text, error }  text "" when error is set
 //        { type: 'error', message }
 // Timing: rts_tick() 20 times a second, like rts_live. After the tab
 // was throttled the worker catches up, at most CATCH_UP ticks at a
@@ -51,6 +56,14 @@ try {
   report(new Error('cannot load rts.js (' + ((e && e.message) || e) + ')'));
 }
 
+// A text argument of any size (a 'string' cwrap argument goes on the
+// wasm stack, 64 KB, which a replay overflows).
+function bigCall(M, fn, text) {
+  var n = M.lengthBytesUTF8(text) + 1, p = M._malloc(n);
+  M.stringToUTF8(text, p, n);
+  try { return M.UTF8ToString(M[fn](p)); } finally { M._free(p); }
+}
+
 // The four exports, as JS functions. cwrap is the usual way; without
 // it, call the raw exports and copy strings by hand.
 function wrap(M) {
@@ -62,7 +75,9 @@ function wrap(M) {
       setFlags: M._rts_set_flags ? M.cwrap('rts_set_flags', null, ['string']) : null,
       input: M.cwrap('rts_input', null, ['string']),
       tick: M.cwrap('rts_tick', 'string', []),
-      replay: M.cwrap('rts_replay', 'string', [])
+      replay: M.cwrap('rts_replay', 'string', []),
+      compact: M._rts_compact ? M.cwrap('rts_compact', 'string', []) : null,
+      expand: M._rts_expand ? function (text) { return bigCall(M, '_rts_expand', text); } : null
     };
   }
   var str = function (p) { return p ? M.UTF8ToString(p) : ''; };
@@ -110,6 +125,16 @@ function handle(m) {
       if (m.gen === gen && !ended) api.input(m.line);
     } else if (m.type === 'replay') {
       postMessage({ type: 'replay', id: m.id, text: api.replay() || '' });
+    } else if (m.type === 'compact') {
+      postMessage({ type: 'replay', id: m.id, text: api.compact ? api.compact() || '' : '' });
+    } else if (m.type === 'expand') {
+      if (!api.expand) {
+        postMessage({ type: 'expand', id: m.id, text: '', error: 'this engine cannot expand replays' });
+      } else {
+        var full = api.expand(String(m.text || ''));
+        var bad = /^error: /.test(full);
+        postMessage({ type: 'expand', id: m.id, text: bad ? '' : full, error: bad ? full.slice(7) : '' });
+      }
     }
   } catch (e) {
     report(e);
