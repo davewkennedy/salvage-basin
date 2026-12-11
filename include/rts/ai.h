@@ -77,6 +77,7 @@ private:
     std::vector<EntityId> badNodes_;
     int armyCap_ = 0;            // easy: no more soldiers than this (0 = none)
     uint32_t firstAttack_ = 0;   // easy: no attack before this tick
+    int trainQMax_ = 2;          // soldiers queued per trainer (easy: 1)
     int firstWave_ = 0;          // hard: size of the first attack
     bool attacked_ = false;
     int enemyArmyMax_ = 0;       // hard: most enemy soldiers seen at once
