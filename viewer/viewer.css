@@ -420,3 +420,35 @@ button.short { opacity: .75; }
   .title-menu button.big small { font-size: 11px; }
   .title-foot { position: relative; bottom: auto; padding: 4px 0 10px; }
 }
+
+/* Mission intro card: a briefing over a little dusk scene. */
+#intro {
+  position: absolute; inset: 0; z-index: 16; display: flex; align-items: center; justify-content: center;
+  background: radial-gradient(ellipse at center, rgba(20,14,10,.4), rgba(10,7,5,.8));
+  animation: ec-in .4s ease-out; transition: opacity .4s;
+}
+#intro.fade { opacity: 0; pointer-events: none; }
+#intro .in-inner {
+  position: relative; width: min(520px, 90%); max-height: 92%; overflow: auto; padding: 0 26px 18px;
+  color: var(--ink); text-align: left;
+  background: var(--grain), linear-gradient(rgba(58,46,36,.97), rgba(28,21,16,.97));
+  border: 1px solid #6b5a47; border-top: 4px solid var(--accent); border-radius: 5px;
+  box-shadow: 0 10px 40px rgba(0,0,0,.6), inset 0 1px 0 rgba(255,235,205,.1);
+  animation: ec-drop .6s cubic-bezier(.2,1.4,.4,1);
+}
+#intro-bg { display: block; width: calc(100% + 52px); height: 120px; margin: 0 -26px 12px; border-bottom: 1px solid #120d09; }
+#intro .in-kicker { margin: 0; font-size: 11px; letter-spacing: .2em; text-transform: uppercase; color: var(--muted); }
+#intro .in-done { color: #9fd08a; }
+#intro h2 { margin: 4px 0 8px; font: 700 30px/1.1 var(--font); letter-spacing: .1em; text-transform: uppercase; color: var(--accent);
+  text-shadow: 0 2px 0 #2a1d12; }
+#intro .in-story { margin: 0 0 10px; font-size: 15px; line-height: 1.45; font-style: italic; color: #f3e2c4; }
+#intro h3 { margin: 6px 0 4px; font-size: 11px; color: var(--accent); text-transform: uppercase; letter-spacing: .16em; }
+#intro ul { margin: 0 0 12px; padding-left: 18px; }
+#intro li { margin: 2px 0; }
+#intro li::marker { color: var(--accent); }
+#intro .in-btns { display: flex; gap: 8px; justify-content: flex-end; }
+#intro button.primary { border-color: var(--accent); color: #fff3dc; font-weight: 700; padding: 5px 16px; }
+@media (prefers-reduced-motion: reduce) { #intro, #intro .in-inner { animation: none; } }
+#intro-brief p { margin: 0 0 6px; font-size: 13px; line-height: 1.45; color: var(--ink); }
+#intro-brief { margin-bottom: 6px; padding-left: 10px; border-left: 2px solid rgba(224,164,88,.35); }
+#intro-brief:empty { display: none; }

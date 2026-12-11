@@ -325,6 +325,7 @@
         var fit = Math.min(canvas.width / rep.w, canvas.height / rep.h);
         cam.zoom = Math.max(2, Math.min(ZOOM_MAX, 44 * view.dpr / Math.max(1e-3, fit)));
         lookHome();
+        if (wantIntro()) showIntro();
       }
       $('scrub').max = String(r.frames[r.frames.length - 1].tick);
       st.textContent = r.end ? gameOverText(r.end.winner) : 'Live: you are Player 1';
@@ -337,7 +338,7 @@
     es.addEventListener('clock', function (ev) {
       // The clock starts when the page connects; hold it while the
       // title screen is up.
-      if (titleOpen && ev.data === 'running') { post('pause'); return; }
+      if ((titleOpen || introOpen) && ev.data === 'running') { post('pause'); return; }
       setLivePaused(ev.data === 'paused');
     });
     es.onerror = function () {
@@ -2952,6 +2953,77 @@
       requestAnimationFrame(frame);
     })(performance.now());
     $('title-skirmish').focus();
+  }
+  // --------------------------------------------------- mission intro
+  // Before a lesson or a campaign mission: a briefing card with the
+  // mission's place in the set, its story line and the objectives, over
+  // a little dusk scene. The match waits, paused, until Begin (Enter).
+  // Not in headless test browsers (as the title), nor under the title.
+  var introOpen = false;
+  function wantIntro() {
+    var L = window.RTS_LOCAL;
+    if (!L || !L.mission || titleOpen || $('intro')) return false;
+    if (/[?&]intro=1/.test(location.search)) return true;  // screenshots
+    return !navigator.webdriver && !/HeadlessChrome/.test(navigator.userAgent) && !/[?&]nointro\b/.test(location.search);
+  }
+  function showIntro() {
+    var L = window.RTS_LOCAL, list = [];
+    try { list = L.tutorials() || []; } catch (e) { list = []; }
+    var tut = /^tutorial/.test(L.mission);
+    var set = list.filter(function (m) { return /^tutorial/.test(m.id) === tut; });
+    var i = -1;
+    set.forEach(function (m, k) { if (m.id === L.mission) i = k; });
+    if (i < 0) return;
+    var m = set[i], name = String(m.title || '').replace(/^[^:]*:\s*/, '');
+    introOpen = true;
+    post('pause');
+    setLivePaused(true);
+    var card = el('div', { id: 'intro', role: 'dialog', 'aria-label': m.title });
+    card.innerHTML = '<div class="in-inner"><canvas id="intro-bg"></canvas>' +
+      '<p class="in-kicker">' + (tut ? 'Tutorial &middot; lesson ' : 'Campaign &middot; mission ') + (i + 1) + ' of ' + set.length +
+      (m.done ? ' &middot; <span class="in-done">won before</span>' : '') + '</p>' +
+      '<h2>' + esc(name || m.title) + '</h2>' +
+      '<p class="in-story">' + esc(m.blurb || '') + '</p>' +
+      '<div id="intro-brief"></div><div id="intro-objs"></div>' +
+      '<div class="in-btns"><button id="intro-go" class="primary">' + (tut ? 'Start the lesson' : 'Begin') + '</button>' +
+      '<button id="intro-title">Back to title</button></div></div>';
+    $('stage').appendChild(card);
+    var objs = function () {
+      // The opening story lines too: they would scroll past behind the card.
+      var sl = Array.isArray(L.storyLog) ? L.storyLog.slice(0, 3) : [];
+      $('intro-brief').innerHTML = sl.map(function (t) { return '<p>' + esc(t) + '</p>'; }).join('');
+      var o = Array.isArray(L.objectives) ? L.objectives : [];
+      $('intro-objs').innerHTML = o.length ? '<h3>Objectives</h3><ul>' + o.map(function (x) {
+        return '<li>' + esc(x.text) + '</li>';
+      }).join('') + '</ul>' : '';
+    };
+    objs();
+    var objTimer = setInterval(function () { if (!introOpen) { clearInterval(objTimer); return; } objs(); }, 400);
+    var close = function (go) {
+      introOpen = false;
+      document.removeEventListener('keydown', onKey, true);
+      card.classList.add('fade');
+      setTimeout(function () { card.remove(); }, 400);
+      if (go) { post('go'); setLivePaused(false); Sfx.play('ui'); }
+    };
+    var onKey = function (ev) {
+      if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); ev.stopPropagation(); close(true); }
+    };
+    document.addEventListener('keydown', onKey, true);
+    $('intro-go').onclick = function () { close(true); };
+    $('intro-title').onclick = function () { close(false); showTitle(); };
+    $('intro-go').focus();
+    var bg = $('intro-bg'), g = bg.getContext('2d');
+    (function frame(now) {
+      if (!introOpen) return;
+      var r = bg.getBoundingClientRect(), d = window.devicePixelRatio || 1;
+      if (bg.width !== Math.round(r.width * d) || bg.height !== Math.round(r.height * d)) {
+        bg.width = Math.max(1, Math.round(r.width * d));
+        bg.height = Math.max(1, Math.round(r.height * d));
+      }
+      Art.drawTitleScene(g, bg.width, bg.height, now / 1000 + (tut ? 0 : 40));
+      requestAnimationFrame(frame);
+    })(performance.now());
   }
   // Close the title. go: start the clock (the match was held paused).
   function leaveTitle(go) {
