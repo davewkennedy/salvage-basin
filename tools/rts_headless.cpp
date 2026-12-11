@@ -107,6 +107,7 @@ int main(int argc, char** argv) {
     for (int p = 1; p <= w.numPlayers(); ++p) {
         AiConfig cfg;
         if (p <= 2) cfg.thinkPhase = phase[p];
+        if (p >= 2 && w.aiLevel(p) == 0) continue;  // a scenario slot with "ai none"
         ais.emplace_back(p, seed, cfg);
     }
 

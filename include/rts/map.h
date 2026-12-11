@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "rts/data.h"
+#include "rts/scenario.h"
 
 namespace rts {
 
@@ -13,6 +14,9 @@ enum Terrain : uint8_t { T_OPEN = 0, T_BLOCKED = 1, T_WATER = 2 };
 struct MapPlayer {
     int id = 0;
     int32_t stock[NUM_RES] = {0, 0, 0, 0};
+    // Computer player for this slot when no person plays it: 0 none,
+    // 1 easy, 2 normal, 3 hard ("player ... ai none|easy|normal|hard").
+    int ai = 2;
 };
 
 struct MapEntity {
@@ -29,6 +33,7 @@ struct MapDef {
     std::vector<uint8_t> terrain;  // row-major, w*h
     std::vector<MapPlayer> players;
     std::vector<MapEntity> entities;
+    ScenarioDef scenario;  // triggers (rts/scenario.h); empty on most maps
 
     static bool parse(const std::string& text, const std::string& file, MapDef& out,
                       std::string& err);

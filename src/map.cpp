@@ -85,8 +85,14 @@ bool MapDef::parse(const std::string& text, const std::string& file, MapDef& out
             inRows = true;
         } else if (w[0] == "player") {
             MapPlayer p;
-            if (w.size() != 3 + NUM_RES || w[2] != "stock" || !toInt(w[1], p.id))
-                return fail(lineNo, "expected 'player <id> stock <a> <b> <c> <d>'");
+            bool aiPart = w.size() == 5 + NUM_RES && w[3 + NUM_RES] == "ai";
+            if ((w.size() != 3 + NUM_RES && !aiPart) || w[2] != "stock" || !toInt(w[1], p.id))
+                return fail(lineNo, "expected 'player <id> stock <a> <b> <c> <d> [ai <level>]'");
+            if (aiPart) {
+                const std::string& a = w[4 + NUM_RES];
+                p.ai = a == "none" ? 0 : a == "easy" ? 1 : a == "normal" ? 2 : a == "hard" ? 3 : -1;
+                if (p.ai < 0) return fail(lineNo, "ai must be none, easy, normal or hard");
+            }
             if (p.id != int(m.players.size()) + 1)
                 return fail(lineNo, "player ids must be 1, 2, 3... in order");
             if (p.id > 8) return fail(lineNo, "at most 8 players");
@@ -107,6 +113,12 @@ bool MapDef::parse(const std::string& text, const std::string& file, MapDef& out
             e.line = lineNo;
             m.entities.push_back(e);
         } else {
+            // Scenario lines (rts/scenario.h): title, victory, trigger,
+            // when, do.
+            std::string serr;
+            bool known = false;
+            if (parseScenarioLine(w, raw, lineNo, m.scenario, serr, known)) continue;
+            if (known) return fail(lineNo, serr);
             return fail(lineNo, "unknown directive '" + w[0] + "'");
         }
     }

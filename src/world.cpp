@@ -81,6 +81,11 @@ bool World::create(std::shared_ptr<const GameData> data, const MapDef& map, uint
                     return fail("'" + me.kind + "' overlaps a blocked tile or another footprint");
         w.spawn(uint16_t(k), me.owner, me.x, me.y, true);
     }
+    w.ai_.assign(w.players_.size(), 0);
+    for (size_t p = 1; p < w.players_.size(); ++p) w.ai_[p] = map.players[p - 1].ai;
+    w.lost_.assign(w.players_.size(), std::vector<int32_t>(w.data_->kinds.size(), 0));
+    w.scen_ = map.scenario;
+    if (!w.resolveScenario(err)) return false;
     w.updateFog();
     w.hash_ = w.computeHash();
     out = std::move(w);
@@ -499,6 +504,7 @@ void World::stopMoving(Entity& e) {
 
 void World::step() {
     events_.clear();
+    story_.clear();
     applyCommands();
     servicePaths();
     updateUnits();
@@ -506,6 +512,7 @@ void World::step() {
     resolveTerrain();
     updateBuildings();
     removeDead();
+    if (scen_.present) runTriggers();
     updateFog();
     checkVictory();
     hash_ = computeHash();
@@ -601,6 +608,7 @@ void World::kill(Entity& e) {
     if (!e.alive) return;
     e.alive = false;
     e.hp = 0;
+    if (e.owner > 0 && e.owner < lost_.size()) ++lost_[e.owner][e.kind];
     if (!K(*data_, e).isUnit()) setOccupied(e, 0);
 }
 
@@ -1478,6 +1486,14 @@ void World::updateFog() {
             for (int x = std::max(0, cx - r); x <= std::min(W - 1, cx + r); ++x)
                 if ((x - cx) * (x - cx) + (y - cy) * (y - cy) <= r2) fog[size_t(y * W + x)] |= 3;
     }
+    // Scenario "reveal": seen while the reveal lasts.
+    for (auto& r : reveals_) {
+        if (r.until <= tick_ || r.player < 1 || r.player >= int(players_.size())) continue;
+        auto& fog = players_[size_t(r.player)].fog;
+        for (int y = std::max(0, r.y0); y <= std::min(H - 1, r.y1); ++y)
+            for (int x = std::max(0, r.x0); x <= std::min(W - 1, r.x1); ++x)
+                fog[size_t(y * W + x)] |= 3;
+    }
 }
 
 void World::checkVictory() {
@@ -1486,7 +1502,10 @@ void World::checkVictory() {
         if (e.alive && e.owner) ++owned[e.owner];
     int alive = 0, last = 0;
     for (size_t p = 1; p < players_.size(); ++p) {
-        if (!players_[p].defeated && owned[p] == 0) players_[p].defeated = true;
+        // A scenario with "victory none" ends only by its triggers (or a
+        // player conceding).
+        if (!players_[p].defeated && owned[p] == 0 && scen_.standardVictory)
+            players_[p].defeated = true;
         if (!players_[p].defeated) {
             ++alive;
             last = int(p);
@@ -1557,6 +1576,7 @@ uint64_t World::computeHash() const {
             h.u32(e.rallyNode);
         }
     }
+    if (scen_.present) hashScenario(h);
     return h.value();
 }
 

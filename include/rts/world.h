@@ -8,6 +8,7 @@
 #include "rts/command.h"
 #include "rts/data.h"
 #include "rts/fixed.h"
+#include "rts/hash.h"
 #include "rts/map.h"
 #include "rts/path.h"
 #include "rts/rng.h"
@@ -190,6 +191,19 @@ public:
     // setting up scenarios before tick 0).
     EntityId spawnForSetup(uint16_t kind, int owner, int tx, int ty);
 
+    // Scenario (rts/scenario.h). Output only: what the player is told.
+    bool hasScenario() const { return scen_.present; }
+    const std::string& title() const { return scen_.title; }
+    // Lines from the last step() (messages, objective and marker changes).
+    const std::vector<StoryLine>& story() const { return story_; }
+    // Current objectives and markers (for a viewer that joins late).
+    const std::vector<StoryLine>& objectives() const { return objectives_; }
+    const std::vector<StoryLine>& marks() const { return marks_; }
+    // The map's computer player level for a slot (MapPlayer::ai).
+    int aiLevel(int p) const { return p > 0 && p < int(ai_.size()) ? ai_[size_t(p)] : 0; }
+    // Units and buildings of a kind a player has lost.
+    int32_t lost(int p, int kind) const;
+
 private:
     Entity* findMut(EntityId id);
     EntityId spawn(uint16_t kind, int owner, int tx, int ty, bool built);
@@ -215,6 +229,13 @@ private:
     void removeDead();
     void updateFog();
     void checkVictory();
+    // Scenario (src/scenario.cpp).
+    bool resolveScenario(std::string& err);
+    void runTriggers();
+    bool condHolds(const TrigCond& c) const;
+    void doAction(const TrigAct& a);
+    bool whatMatches(int what, const Entity& e) const;
+    void hashScenario(Hasher& h) const;
 
     bool inContact(const Entity& u, const Entity& t, int32_t extra) const;
     const Entity* nearestDropoff(const Entity& u, int res) const;
@@ -242,6 +263,20 @@ private:
     uint64_t hash_ = 0;
     WorldStats stats_;
     std::vector<Event> events_;
+
+    // Scenario state. Only firedAt_, reveals_ and lost_ affect play; they
+    // are hashed only on maps with a scenario, so other maps' hashes and
+    // replays are unchanged.
+    ScenarioDef scen_;
+    std::vector<uint32_t> firedAt_;  // per trigger; NEVER = not yet
+    std::vector<StoryLine> objectives_, marks_, story_;
+    struct Reveal {
+        int player, x0, y0, x1, y1;
+        uint32_t until;
+    };
+    std::vector<Reveal> reveals_;
+    std::vector<std::vector<int32_t>> lost_;  // [player][kind]
+    std::vector<int> ai_;                     // [player] MapPlayer::ai
 };
 
 }  // namespace rts

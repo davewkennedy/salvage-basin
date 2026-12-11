@@ -18,6 +18,7 @@ add_library(rts_sim STATIC
   src/world.cpp
   src/ai.cpp
   src/mapgen.cpp
+  src/scenario.cpp
 )
 target_include_directories(rts_sim PUBLIC include)
 
@@ -45,6 +46,7 @@ add_executable(rts_tests
   tests/test_determinism.cpp
   tests/test_perf.cpp
   tests/test_mapgen.cpp
+  tests/test_scenario.cpp
 )
 target_link_libraries(rts_tests PRIVATE rts_sim)
 target_compile_definitions(rts_tests PRIVATE

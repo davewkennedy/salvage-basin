@@ -27,6 +27,15 @@ struct LiveSetup {
 // "cmd <type> <units|-> <x> <y> <target> <kind> <queue>" -> Command.
 bool parseLiveCmd(const std::string& line, Command& c);
 
+// The computer players of a match: players 2+ whose map slot has an AI
+// (MapPlayer::ai; "ai none" in a scenario leaves a slot idle).
+std::vector<BasicAi> makeLiveAis(const World& w, uint64_t seed);
+
+// Scenario lines for the @T block (see tools/rts_live.cpp): the last
+// step's story lines, or with all = true the whole state ("reset", the
+// title, every objective and marker) for a viewer that joins.
+std::string storyText(const World& w, bool all);
+
 // Loads the data file and map and makes the world for a setup.
 bool makeLiveWorld(const LiveSetup& s, World& w, std::string& err);
 
