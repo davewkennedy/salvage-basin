@@ -214,7 +214,15 @@
     //                ended the match (end line " stalemate=1"), else ''
     //   campaignDone() true once every campaign mission (campaign_*)
     //                has been won in this browser (rts.done)
+    //   night        null on a day map, else { dawnTick } (sim ticks,
+    //                20 a second; 0 = no dawn given). Mission 4: 14400.
+    //   convoy       null with no scripted convoy, else { ids: [living
+    //                members], halted, since, pressOnAt, reason }
+    //                (since/pressOnAt are ticks, 0 while moving; reason
+    //                is '' then). Mission 4's bearers.
     canvasMarks: false,
+    night: null,
+    convoy: null,
     endHow: '',
     campaignDone: function () {
       var done = missionsDone();
@@ -559,7 +567,14 @@
         return rep.kinds[i] && rep.kinds[i].carry > 0;
       })) home = e;
     });
-    return home ? { x: home.x / 256, y: home.y / 256 } : null;
+    if (home) return { x: home.x / 256, y: home.y / 256 };
+    // No hall (mission 4's caravan): the middle of player 1's units.
+    var sx = 0, sy = 0, n = 0;
+    fr.ents.forEach(function (e) {
+      var k = rep.kinds[e.kind];
+      if (e.owner === 1 && k && k.cat === 'u') { sx += e.x; sy += e.y; ++n; }
+    });
+    return n ? { x: sx / n / 256, y: sy / n / 256 } : null;
   }
   // The viewer's panel look (viewer.css :root variables; fallbacks for
   // an older stylesheet): brushed metal over a dark gradient.
@@ -725,8 +740,26 @@
     lines.forEach(function (l) {
       var sp = l.indexOf(' '), tag = sp < 0 ? l : l.slice(0, sp), rest = sp < 0 ? '' : l.slice(sp + 1);
       var f = rest.split(' ');
-      if (tag === 'reset') {
+      if (tag === 'night') {
+        api.night = { dawnTick: +((rest.match(/dawn=(\d+)/) || [])[1] || 0) };
+      } else if (tag === 'convoy') {
+        var cv = api.convoy || (api.convoy = { ids: [], halted: false, since: 0, pressOnAt: 0, reason: '' });
+        if (f[0] === 'ids') {
+          cv.ids = (f[1] || '').split(',').filter(Boolean).map(Number);
+        } else if (f[0] === 'halted') {
+          var mh = rest.match(/^halted since=(\d+) press=(\d+) ?(.*)$/) || [];
+          cv.halted = true;
+          cv.since = +mh[1] || 0;
+          cv.pressOnAt = +mh[2] || 0;
+          cv.reason = mh[3] || '';
+        } else if (f[0] === 'moving') {
+          cv.halted = false;
+          cv.since = cv.pressOnAt = 0;
+          cv.reason = '';
+        }
+      } else if (tag === 'reset') {
         objs = [];
+        api.night = api.convoy = null;  // the full block says them again
         Object.keys(marks).forEach(function (id) { marks[id].el.remove(); });
         marks = {};
         if (stormEl && stormState.phase !== 'off') stormView('off', -1);

@@ -75,6 +75,8 @@ add_executable(mirror_check tools/mirror_check.cpp)
 target_link_libraries(mirror_check PRIVATE rts_sim)
 add_executable(stuck_harness tools/stuck_harness.cpp)
 target_link_libraries(stuck_harness PRIVATE rts_sim)
+add_executable(counter_sweep tools/counter_sweep.cpp)
+target_link_libraries(counter_sweep PRIVATE rts_sim)
 add_test(NAME viewer_parser
   COMMAND bash ${CMAKE_SOURCE_DIR}/tools/test_viewer_parser.sh ${CMAKE_SOURCE_DIR} ${CMAKE_BINARY_DIR})
 

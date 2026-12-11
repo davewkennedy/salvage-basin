@@ -192,6 +192,13 @@ public:
     // At night (scenario "night") sight is 3/5 all match long.
     int32_t sightOf(const KindDef& kd) const;
     bool night() const { return scen_.night; }
+    // Scenario "dawn <s>": the tick the night ends (0: none given).
+    uint32_t dawnTick() const { return uint32_t(scen_.dawnTicks); }
+    // Scenario "convoy": its members' ids ("ids 3,4,5", the living
+    // ones) and its state ("moving" or "halted since=T press=T why").
+    bool hasConvoy() const { return scen_.convoyPlayer > 0; }
+    std::string convoyIdsText() const;
+    std::string convoyStateText() const;
     int32_t speedOf(const KindDef& kd) const;
     static constexpr int32_t STORM_SPEED_PCT = 70;  // of normal speed
     // Storm timing in ticks: the first warning 5-7 minutes in; a warning
@@ -320,6 +327,13 @@ private:
     };
     std::vector<Reveal> reveals_;
     std::vector<std::vector<int32_t>> lost_;  // [player][kind]
+    // Scenario "convoy" (mission 4): members, and the halt from "do halt"
+    // until "do go" (hashed only on maps with a convoy).
+    std::vector<EntityId> convoyIds_;
+    size_t convoyAlive_ = 0;
+    bool convoyHalted_ = false;
+    uint32_t convoySince_ = 0, convoyPress_ = 0;
+    std::string convoyReason_;
     std::vector<int> ai_;                     // [player] MapPlayer::ai
 
     // Weather (hashed when on, so maps without it hash as before).

@@ -754,7 +754,15 @@ TEST(campaign_4_winnable) {
                           ": winner " + std::to_string(win) + " at " + std::to_string(when) +
                           " s, bearers " + std::to_string(b.mine("worker").size()) + " army " +
                           std::to_string(b.mine("army").size()) + ", last: " + last);
+            // Hunt: the escort goes for the ledge only once the runner
+            // tells of it (at the Narrows, where the bearers now rest up
+            // to 45 s), as Bill did; it must be in time. Without it, the
+            // horn fails the objective and takes the ledge flag down
+            // (Bill 3-1: it stayed open on the win card).
             if (hunt) CHECK_MSG(b.objective("lookouts") == 1, "seed " + std::to_string(seed));
+            else CHECK_MSG(b.objective("lookouts") != 0, "seed " + std::to_string(seed) +
+                                                             ": the lookouts objective is still open");
+            for (auto& m : b.w.marks()) CHECK_MSG(m.id != "ledge", "ledge flag still up");
             if (std::getenv("RTS_M4_DEBUG") && seed == 1 && !hunt)
                 for (auto& m : b.said) std::printf("      | %s\n", m.c_str());
             times += " " + std::to_string(when / 60) + ":" + (when % 60 < 10 ? "0" : "") +
@@ -768,6 +776,7 @@ TEST(campaign_4_rash_ends_cleanly) {
     // must end (a win, or a loss that says why), never run on: dawn at
     // 15:00 is the backstop.
     std::string ends;
+    int hornTold = 0;
     for (uint64_t seed = 1; seed <= 5; ++seed) {
         Bot b("campaign_4.txt", {}, seed);
         int when = 0;
@@ -777,10 +786,19 @@ TEST(campaign_4_rash_ends_cleanly) {
                                             last.find("Dawn") != std::string::npos)),
                   "seed " + std::to_string(seed) + ": winner " + std::to_string(win) + " at " +
                       std::to_string(when) + " s, last: " + last);
+        // The horn (lookouts alive at the Wash) fails the lookouts
+        // objective and takes its flag down (Bill 3-1).
+        bool horn = false;
+        for (auto& m : b.said) horn |= m.find("A horn from the ledge") != std::string::npos;
+        if (horn) {
+            CHECK(b.objective("lookouts") == 2);
+            for (auto& m : b.w.marks()) CHECK(m.id != "ledge");
+        }
+        hornTold += horn;
         ends += std::string(" ") + (win == 1 ? "won " : "lost ") + std::to_string(when / 60) + ":" +
                 (when % 60 < 10 ? "0" : "") + std::to_string(when % 60);
     }
-    std::printf("    rash escort:%s\n", ends.c_str());
+    std::printf("    rash escort:%s (horn in %d)\n", ends.c_str(), hornTold);
 }
 
 TEST(campaign_4_ambushers_stay_by_the_road) {
