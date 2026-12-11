@@ -153,6 +153,35 @@ async function go(url) {
       const ai = await evalJs('({ level: RTS_LOCAL.ai, meta: RtsViewer.state().rep.meta.ai, button: document.getElementById("map-button").textContent })');
       check(ai.level === 3 && ai.meta === 3 && /Hard AI/.test(ai.button),
         'startMatch: a hard AI, in the replay header too (' + JSON.stringify(ai) + ')');
+      // Free-for-all: 4 players, each computer player its own skill.
+      const badFfa = await evalJs(`RTS_LOCAL.startMatch({ kind: 'random', players: 5 })`);
+      check(badFfa === false, 'startMatch refuses 5 players');
+      await evalJs(`setTimeout(() => RTS_LOCAL.startMatch({ kind: 'random', style: 'canyon', seed: 9, players: 4, ais: ['hard', 'easy', 'normal'] }), 0); 1`);
+      await sleep(800);
+      st = await waitState((s) => s.map === 'random:canyon:9:ffa4');
+      check(st && st.map === 'random:canyon:9:ffa4', 'startMatch: a 4-player free-for-all map (' + (st && st.map) + ')');
+      let ffa = null;
+      for (let i = 0; i < 40; i++) {
+        await sleep(250);
+        ffa = await evalJs(`(() => { const r = RtsViewer.state().rep, f = r && r.frames[r.frames.length - 1];
+          return { players: r && r.meta.players, ai: r && r.meta.ai, n: RTS_LOCAL.players,
+            owners: f ? [...new Set([...f.ents.values()].map((e) => e.owner).filter((o) => o > 0))].sort() : [],
+            button: document.getElementById('map-button').textContent }; })()`);
+        if (ffa.owners.length >= 4) break;
+      }
+      check(ffa.players === 4 && ffa.ai === '3,1,2' && ffa.n === 4 && ffa.owners.join() === '1,2,3,4' &&
+        /4-player free-for-all \(Hard, Easy, Normal\)/.test(ffa.button),
+        'a free-for-all: four sides on the map, skills in the replay header (' + JSON.stringify(ffa) + ')');
+      await shot('modes-5b-ffa.png');
+      // The Map menu shows the rows for players 3 and 4.
+      await evalJs(`document.getElementById('map-button').click(); 1`);
+      await sleep(200);
+      const menu = await evalJs(`({ players: document.getElementById('mm-players').value,
+        sym: document.getElementById('mm-sym-row').hidden, a4: document.getElementById('mm-ai4-row').hidden,
+        a3: document.getElementById('mm-ai3').value })`);
+      check(menu.players === '4' && menu.sym === true && menu.a4 === false && menu.a3 === '1',
+        'the Map menu shows the free-for-all (' + JSON.stringify(menu) + ')');
+      await evalJs(`document.getElementById('map-menu').remove(); 1`);
       // Campaign mission 1: its story starts, and the storm chip is quiet.
       await evalJs(`localStorage.setItem('rts.done', JSON.stringify({ tutorial_1: 1, campaign_2: 1 })); 1`);
       await evalJs(`setTimeout(() => RTS_LOCAL.startMatch({ kind: 'tutorial', mission: 'campaign_1' }), 0); 1`);
@@ -169,6 +198,13 @@ async function go(url) {
         camp.marks.some((m) => m.id === 'hollow') && camp.storm === 'off',
         'campaign mission 1 starts with its story (' + JSON.stringify(camp) + ')');
       await shot('modes-6-campaign.png');
+      // A concede ends the mission: the end card gets a plain loss line,
+      // not the briefing it last said.
+      await evalJs("RTS_LOCAL.post('cmd', { type: 'concede' }); 1");
+      let me = null;
+      for (let i = 0; i < 20 && !me; i++) { await sleep(250); me = await evalJs('RTS_LOCAL.missionEnd'); }
+      check(me && me.won === false && /^Mission failed/.test(me.text),
+        'a conceded mission ends on a loss line (' + JSON.stringify(me) + ')');
       const fl = await evalJs('RTS_LOCAL.flags');
       check(fl === 'won_tutorial_1,won_campaign_2', 'won missions go to the next mission as flags (' + fl + ')');
       // Today's map: a link that everyone shares.

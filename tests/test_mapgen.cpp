@@ -161,3 +161,68 @@ TEST(ai_levels_differ) {  // SRS-AI-007: easy < normal < hard economies
               std::to_string(workers[1]) + " " + std::to_string(workers[2]) + " " +
                   std::to_string(workers[3]));
 }
+
+TEST(mapgen_ffa_layouts) {  // SRS-FFA-001..003: 3-4 players, 4-way symmetry
+    MapGenParams p;
+    CHECK(parseMapSpec("random:basin:5:ffa4", p));
+    CHECK(p.sym == MapSym::Quad && p.players == 4 && mapSpecName(p) == "random:basin:5:ffa4");
+    CHECK(parseMapSpec("random:lakes:5:ffa3", p));
+    CHECK(p.sym == MapSym::Quad && p.players == 3 && mapSpecName(p) == "random:lakes:5:ffa3");
+    CHECK(!parseMapSpec("random:lakes:5:ffa5", p));
+    for (int st = 0; st < 3; ++st)
+        for (int np = 3; np <= 4; ++np)
+            for (uint32_t s = 1; s <= 6; ++s) {
+                p = MapGenParams();
+                p.style = MapStyle(st);
+                p.sym = MapSym::Quad;
+                p.players = np;
+                p.seed = s;
+                MapDef m;
+                MapGenReport r;
+                std::string err, why;
+                REQUIRE(generateMap(p, m, err, &r));
+                std::string name = mapSpecName(p);
+                CHECK_MSG(checkMapReachable(m, why), name + ": " + why);
+                for (int q = 1; q < np; ++q) CHECK_MSG(r.nearAmount[q] == r.nearAmount[0], name);
+                // Terrain is the same under both flips (so under all four
+                // corner images).
+                bool sym = true;
+                for (int y = 0; y < m.h && sym; ++y)
+                    for (int x = 0; x < m.w && sym; ++x) {
+                        auto t = m.terrain[size_t(y * m.w + x)];
+                        sym = t == m.terrain[size_t(y * m.w + m.w - 1 - x)] &&
+                              t == m.terrain[size_t((m.h - 1 - y) * m.w + x)];
+                    }
+                CHECK_MSG(sym, name + " terrain not symmetric");
+                int hq[5] = {}, wk[5] = {};
+                for (auto& e : m.entities) {
+                    if (e.owner < 0 || e.owner > 4) continue;
+                    hq[e.owner] += e.kind == "hq";
+                    wk[e.owner] += e.kind == "worker";
+                }
+                CHECK_MSG(int(m.players.size()) == np, name);
+                for (int q = 1; q <= 4; ++q)
+                    CHECK_MSG(hq[q] == (q <= np) && wk[q] == (q <= np ? 3 : 0), name);
+            }
+}
+
+TEST(mapgen_ffa_world_plays) {  // SRS-FFA-004: four AIs, each its own skill
+    MapDef m;
+    std::string err;
+    REQUIRE(MapDef::loadFile("random:basin:4:ffa4", m, err));
+    World w;
+    REQUIRE(World::create(t::data(), m, 4, w, err));
+    REQUIRE(w.numPlayers() == 4);
+    std::vector<BasicAi> ais;
+    for (int p = 1; p <= 4; ++p) {
+        AiConfig cfg;
+        cfg.level = p == 1 ? 2 : p - 1;  // normal, easy, normal, hard
+        ais.emplace_back(p, 4, cfg);
+    }
+    for (int i = 0; i < 3600; ++i) {
+        for (auto& a : ais)
+            for (auto& c : a.think(w)) w.submit(c);
+        w.step();
+    }
+    for (int p = 1; p <= 4; ++p) CHECK_MSG(w.player(p).pop > 5, "player " + std::to_string(p));
+}

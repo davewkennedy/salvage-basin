@@ -51,7 +51,7 @@ int main(int argc, char** argv) {
     int minutes = 30;
     bool swapSides = false;
     int phase[3] = {0, 0, 0};  // diagnostics: AI think phase per player
-    int level[3] = {2, 2, 2};  // AI skill per player (--ai A,B)
+    int level[5] = {2, 2, 2, 2, 2};  // AI skill per player (--ai A,B[,C,D])
     std::string replayPath, namesPath = "data/names-salvage-basin.txt";
     int every = 10;
     for (int i = 1; i < argc; ++i) {
@@ -68,8 +68,8 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(argv[i], "--minutes")) minutes = std::atoi(next());
         else if (!std::strcmp(argv[i], "--swap-sides")) swapSides = true;
         else if (!std::strcmp(argv[i], "--ai")) {
-            if (std::sscanf(next(), "%d,%d", &level[1], &level[2]) != 2) {
-                std::fprintf(stderr, "--ai wants A,B (1 easy, 2 normal, 3 hard)\n");
+            if (std::sscanf(next(), "%d,%d,%d,%d", &level[1], &level[2], &level[3], &level[4]) < 2) {
+                std::fprintf(stderr, "--ai wants A,B[,C,D] (1 easy, 2 normal, 3 hard)\n");
                 return 2;
             }
         }
@@ -114,7 +114,7 @@ int main(int argc, char** argv) {
     for (int p = 1; p <= w.numPlayers(); ++p) {
         AiConfig cfg;
         if (p <= 2) cfg.thinkPhase = phase[p];
-        if (p <= 2) cfg.level = level[p];
+        if (p <= 4) cfg.level = level[p];
         if (p >= 2 && w.aiLevel(p) == 0) continue;  // a scenario slot with "ai none"
         ais.emplace_back(p, seed, cfg);
     }

@@ -5,7 +5,9 @@
 // whole match, with every command, is saved as a replay file.
 //
 //   rts_live [--map F] [--data F] [--seed N] [--names F] [--every N]
-//            [--out F] [--rate TICKS_PER_SECOND] [--ai 1|2|3]
+//            [--out F] [--rate TICKS_PER_SECOND] [--ai 1|2|3 | --ai A,B,C]
+//                           (one skill for every AI, or one each for
+//                           players 2, 3, ...: free-for-all)
 //            [--flags a,b]  match flags for the scenario ("when flag")
 //   rts_live --verify F     re-run a saved live replay from its commands
 //                           and check the final hash (determinism).
@@ -122,7 +124,11 @@ int main(int argc, char** argv) {
             return argv[++i];
         };
         if (!std::strcmp(argv[i], "--map")) s.mapPath = next();
-        else if (!std::strcmp(argv[i], "--ai")) s.aiLevel = std::atoi(next());
+        else if (!std::strcmp(argv[i], "--ai")) {
+            std::string v = next();
+            if (v.find(',') != std::string::npos) s.aiLevels = parseAiLevels(v);
+            else s.aiLevel = std::atoi(v.c_str());
+        }
         else if (!std::strcmp(argv[i], "--flags")) s.flags = next();
         else if (!std::strcmp(argv[i], "--data")) s.dataPath = next();
         else if (!std::strcmp(argv[i], "--seed")) s.seed = std::strtoull(next(), nullptr, 10);

@@ -693,6 +693,9 @@ localStorage). CMP-003 built as match flags: a scenario tests
 "when flag won_<mission>"; the web build sets one per won mission, and
 the replay records them. Mission 3, maps/campaign_3.txt, "Three
 Springs" (hold three springs at three watches, or raze the rival).
+Status 2026-12-11: every win and lose trigger says its own closing
+line (test mission_endings_have_their_own_words); every flag is
+reachable (mission_marks_are_reachable). Bill playtest batch 1 fixed.
 
 4.3 Phase 4: random maps  (area RMG)
 SRS-RMG-001  The game shall generate a playable map from a seed and a
@@ -734,6 +737,27 @@ SRS-WTH-006  Random maps shall have storms and refilling springs.
 Source: David (2026-12-10: "dust storms and water as the key
 resource"). Priority: P2. Verify: T (tests/test_weather.cpp).
 Status 2026-12-10: built; campaign mission 1 has both too.
+
+4.3b Free-for-all  (area FFA)
+SRS-FFA-001  A random map shall be able to seat three or four players
+             ("random:<style>:<seed>:ffa3|ffa4"), each start the image
+             of every other under four-way symmetry (both mirrors).
+SRS-FFA-002  Every start shall reach every other start and every
+             resource, and each shall have the same resources nearby.
+SRS-FFA-003  With three players, the fourth corner shall stay empty
+             land, not a missing or blocked start.
+SRS-FFA-004  Each computer player shall have its own skill, chosen
+             before the match and recorded in the replay, so the
+             replay verifies with the same skills only.
+SRS-FFA-005  The player shall choose 2, 3 or 4 players and each
+             rival's skill from the Map menu.
+SRS-FFA-006  A defeated player shall drop out; the match shall go on
+             until one side is left.
+Source: Hank (2026-12-10: "3-4 player free-for-all on random maps").
+Priority: P2. Verify: T (tests/test_mapgen.cpp mapgen_ffa_*,
+tools/test_live_verify.sh part 5, rts_mapgen --check, modes smoke).
+Status 2026-12-11: built. 88 x 72 maps; ffa3 leaves the bottom-left
+corner empty. Two-player maps and their hashes are unchanged.
 
 4.4 Phase 5: multiplayer  (area NET)
 SRS-NET-001  Two to eight players shall be able to play one match over a
