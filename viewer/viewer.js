@@ -179,6 +179,21 @@
       o.textContent = 'Player ' + p + ' view';
       fsel.appendChild(o);
     }
+    syncFogMenu();
+  }
+  // Live play shows only your own view (Bill CHECK 8: "All" or another
+  // player's view against the computer is a one-click map hack). The
+  // full menu comes back once the match is over, or once you are out of
+  // a free-for-all and watching.
+  function syncFogMenu() {
+    var fsel = $('fog'), lock = live && !(rep && rep.end) && !watching;
+    Array.prototype.forEach.call(fsel.options, function (o) {
+      var mine = o.value === '1';
+      o.hidden = lock && !mine;
+      o.disabled = lock && !mine;
+    });
+    fsel.title = lock ? 'In a match you see what your side sees; the other views open when it ends' : '';
+    if (lock && fogView !== 1) { fogView = 1; fsel.value = '1'; }
   }
 
   // Map key: the four resource symbols (drawn by art.js, so they match
@@ -259,7 +274,7 @@
       sel.appendChild(o);
     });
     sel.onchange = function () {
-      var s = list[+sel.value];
+      var s = /^f/.test(sel.value) ? opened[+sel.value.slice(1)] : list[+sel.value];
       if (s) loadText(s.text, s.name);
     };
     // Optional link parameters: #sample=1&t=6000&fog=2&sel=12&speed=8
@@ -282,6 +297,29 @@
     if (h.sel) selected = h.sel.split(',').map(Number);
   }
 
+  // Files opened this visit join the Replay menu, named for themselves
+  // (Bill CHECK 10: it kept showing the sample's name).
+  var opened = [];
+  function loadOpened(text, name) {
+    var before = rep;
+    loadText(text, name);
+    if (rep === before || !rep) return;
+    var sel = $('sample'), last = rep.frames[rep.frames.length - 1].tick;
+    var e = rep.end, who = e ? (e.winner > 0 ? 'P' + e.winner + ' wins' : 'no winner') : 'unfinished';
+    opened.push({ name: name, text: text });
+    var o = document.createElement('option');
+    o.value = 'f' + (opened.length - 1);
+    o.textContent = name + ' (' + fmtTime(last) + ', ' + who + ')';
+    var first = sel.querySelector('option[value^="f"]');
+    if (!first) {
+      var sep = document.createElement('option');
+      sep.disabled = true;
+      sep.textContent = '-- opened files --';
+      sel.appendChild(sep);
+    }
+    sel.appendChild(o);
+    sel.value = o.value;
+  }
   var fileSeq = 0;
   $('file').onchange = function (ev) {
     var f = ev.target.files[0];
@@ -292,7 +330,7 @@
       // A commands-only replay (what Download replay saves): the engine
       // re-runs the match to rebuild the full replay (replay-tools.js,
       // on the web build's Replays page). A long match takes seconds.
-      if (window.RTS_REPLAY ? !RTS_REPLAY.isCompact(t) : !/^RTSC /.test(t)) { loadText(t, f.name); return; }
+      if (window.RTS_REPLAY ? !RTS_REPLAY.isCompact(t) : !/^RTSC /.test(t)) { loadOpened(t, f.name); return; }
       if (!window.RTS_REPLAY) {
         showMsg(f.name + ' is a commands-only replay: open it on the Replays page of the web build, which can re-run it.');
         return;
@@ -306,7 +344,7 @@
           showMsg('Cannot open ' + f.name + ': it does not re-run the same way. It was edited, ' +
                   'or another version of the game saved it.');
         } else if (err) showMsg('Cannot open ' + f.name + ': ' + err);
-        else loadText(full, f.name);
+        else loadOpened(full, f.name);
       });
     };
     rd.onerror = function () { showMsg('Could not read ' + f.name); };
@@ -318,6 +356,7 @@
     live = true;
     fogView = 1;
     $('fog').value = '1';
+    syncFogMenu();
     $('sample').parentNode.hidden = true;
     $('file').parentNode.hidden = true;
     // Live play has one speed (real time) and no scrubbing: hide both
@@ -563,6 +602,7 @@
     if ($('concede')) $('concede').hidden = true;
     fogView = 0;
     $('fog').value = '0';
+    syncFogMenu();
     var b = el('div', { id: 'watching', role: 'status' },
       '<b>You were defeated.</b> The others fight on: watching with the fog lifted.' +
       ' <button id="watch-leave">Leave</button> <button id="watch-new">New match</button>');
@@ -636,6 +676,26 @@
     return r.title + ' — ' + r.detail;
   }
 
+  // Who played, from the replay's meta line: "mode=ai" is computer
+  // against computer; "mode=live ai=1" (or "ai=3,1,2" in a
+  // free-for-all) is a person as Player 1 against those levels.
+  function missionFile() {
+    return String(rep && rep.meta.map || '').replace(/^.*[\\/]/, '').replace(/\.txt$/, '');
+  }
+  function replayWho() {
+    var m = rep.meta, np = m.players || 2;
+    if (m.mode !== 'live') return np + ' AI players';
+    var mf = missionFile(), mm = /^(tutorial|campaign)_(\d+)$/.exec(mf);
+    if (mm) return 'your ' + (mm[1] === 'tutorial' ? 'Tutorial lesson ' : 'Campaign mission ') + mm[2];
+    var names = { 1: 'Easy', 2: 'Normal', 3: 'Hard' };
+    var lv = String(m.ai == null ? 2 : m.ai).split(',').map(function (v) { return names[+v] || 'Normal'; });
+    while (lv.length < np - 1) lv.push(lv[lv.length - 1]);
+    if (np <= 2) return 'You vs ' + lv[0] + ' AI';
+    var same = lv.every(function (v) { return v === lv[0]; });
+    return 'You vs ' + (np - 1) + ' ' + (same ? lv[0] + ' ' : '') + 'AIs' + (same ? '' : ' (' + lv.join(', ') + ')') +
+      ', free-for-all';
+  }
+
   // The goal, shown when a match or replay starts; it fades after a
   // while or at the first click on the map.
   var goalUntil = 0;
@@ -646,7 +706,8 @@
       ? (np > 2 ? '<b>Free-for-all: be the last side standing.</b><br>You are Player 1 (' + teamWord(1) + ') against ' + (np - 1) +
          ' computer players, who fight each other too.<br>You lose if all of yours are destroyed.'
          : '<b>Goal: destroy every enemy unit and building.</b><br>You are Player 1 (' + teamWord(1) + '). Gather resources, build, train an army, and attack.<br>You lose if all of yours are destroyed.')
-      : '<b>Replay: ' + np + ' AI players.</b><br>Goal of the match: destroy every enemy unit and building.';
+      : '<b>Replay: ' + esc(replayWho()) + '.</b><br>' + (/^(tutorial|campaign)_/.test(missionFile())
+        ? 'A mission, played to its own objectives.' : 'Goal of the match: destroy every enemy unit and building.');
     g.hidden = false;
     g.classList.remove('fade');
     goalUntil = Date.now() + (live ? 12000 : 6000);
@@ -2098,11 +2159,17 @@
   }
 
   var hudKey = '';
+  // A mission with nobody on the other side yet (tutorial 1) gets no
+  // "Player 2 (hidden by fog)" panel; it appears once that side has
+  // anything at all (Bill CHECK 18).
+  var sideSeen = { rep: null };
   function updateHud() {
     if (!rep) return;
     var fr = rep.frames[frameIndex()];
     var html = '';
     var np = rep.meta.players || 0;
+    if (sideSeen.rep !== rep) sideSeen = { rep: rep };
+    var quietSides = live && !!(window.RTS_LOCAL && RTS_LOCAL.mission);
     for (var p = 1; p <= np; p++) {
       var P = fr.players[p];
       if (!P) continue;
@@ -2114,6 +2181,8 @@
         else if (k.carry > 0) wk++;
         else army++;
       });
+      if (wk + army + bld > 0) sideSeen[p] = true;
+      if (quietSides && p !== 1 && !sideSeen[p]) continue;
       html += '<div class="pl p' + p + '"><div class="name">Player ' + p +
         (live && p === 1 ? ' (you)' : '') + (P.defeated ? ' <span class="defeated">defeated</span>' : '') + '</div>';
       if (fogView && p !== fogView) {
@@ -2293,21 +2362,29 @@
   // judged only from what player 1 can see: a hidden enemy building
   // must not turn the ghost red (Peggy F5). If one is there, the sim
   // refuses the order and the player is told.
+  // placeBlocks lists what is in the way ([x, y, w, h] in tiles) so
+  // the ghost can mark it (Bill CHECK 19: the one-tile resource rings
+  // next to the HQ were easy to miss).
+  var placeBlocks = [];
   function placeProblem(g) {
-    var k = rep.kinds[placing], fr = rep.frames[frameIndex()], why = null;
+    var k = rep.kinds[placing], fr = rep.frames[frameIndex()], why = null, wet = null;
+    placeBlocks = [];
     for (var y = g.y; y < g.y + k.size; y++)
       for (var x = g.x; x < g.x + k.size; x++) {
         if (x < 0 || y < 0 || x >= rep.w || y >= rep.h) return 'outside the map';
         if (!fr.exp[1][y * rep.w + x]) why = 'not explored yet';
-        else if (rep.terrain[y * rep.w + x] !== 0 && !why) why = 'rock or water in the way';
+        else if (rep.terrain[y * rep.w + x] !== 0) { wet = 'rock or water in the way'; placeBlocks.push([x, y, 1, 1]); }
       }
-    if (why) return why;
+    if (why) { placeBlocks = []; return why; }
+    if (wet) return wet;
     fr.ents.forEach(function (e) {
       var ek = rep.kinds[e.kind];
-      if (ek.cat === 'u' || why || !canSee(fr, 1, e)) return;
+      if (ek.cat === 'u' || !canSee(fr, 1, e)) return;
       var ex = Math.round(e.x / sub() - ek.size / 2), ey = Math.round(e.y / sub() - ek.size / 2);
-      if (ex < g.x + k.size && g.x < ex + ek.size && ey < g.y + k.size && g.y < ey + ek.size)
-        why = (ek.cat === 'n' ? 'a resource' : 'a building') + ' is in the way';
+      if (ex < g.x + k.size && g.x < ex + ek.size && ey < g.y + k.size && g.y < ey + ek.size) {
+        placeBlocks.push([ex, ey, ek.size, ek.size]);
+        if (!why) why = (ek.cat === 'n' ? 'a ' + kindName(e.kind) : 'a building') + ' is in the way';
+      }
     });
     return why;
   }
@@ -2329,23 +2406,41 @@
     ctx.lineDashOffset = -animT * 0.4;
     ctx.strokeRect(g.x, g.y, k.size, k.size);
     ctx.setLineDash([]);
+    // What is in the way: a bright pulsing frame and a cross on it.
+    if (placeBlocks.length) {
+      var pulse = 0.65 + 0.35 * Math.sin(animT * 6);
+      ctx.strokeStyle = 'rgba(255,70,50,' + pulse.toFixed(2) + ')';
+      ctx.lineWidth = Math.max(0.06, 2.5 * view.dpr / view.tile);
+      ctx.beginPath();
+      placeBlocks.forEach(function (b) {
+        var i = 0.08;
+        ctx.rect(b[0] + i, b[1] + i, b[2] - 2 * i, b[3] - 2 * i);
+        ctx.moveTo(b[0] + 0.25, b[1] + 0.25); ctx.lineTo(b[0] + b[2] - 0.25, b[1] + b[3] - 0.25);
+        ctx.moveTo(b[0] + b[2] - 0.25, b[1] + 0.25); ctx.lineTo(b[0] + 0.25, b[1] + b[3] - 0.25);
+      });
+      ctx.stroke();
+    }
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    // Why not, said right under the footprint.
+    // Why not, said right under the footprint, on a solid plate in big
+    // enough type to read over busy ground (Bill: hard to read).
     if (why && typeof why === 'string') {
       var d = view.dpr, p = proj.toScreen(g.x + k.size / 2, g.y + k.size, 0);
-      ctx.font = Math.round(12 * d) + 'px Bahnschrift, "Segoe UI", sans-serif';
+      ctx.font = '600 ' + Math.round(14 * d) + 'px Bahnschrift, "Segoe UI", sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       why = why.charAt(0).toUpperCase() + why.slice(1);
-      var tw = ctx.measureText(why).width + 14 * d, ty = p.y + 14 * d;
-      ctx.fillStyle = 'rgba(40,16,10,.85)';
-      Art.roundRect(ctx, p.x - tw / 2, ty - 9 * d, tw, 18 * d, 3 * d);
+      var tw = ctx.measureText(why).width + 20 * d, ty = p.y + 18 * d;
+      ctx.fillStyle = 'rgba(0,0,0,.35)';
+      Art.roundRect(ctx, p.x - tw / 2 + 2 * d, ty - 11 * d + 2 * d, tw, 22 * d, 4 * d);
+      ctx.fill();
+      ctx.fillStyle = '#3a120c';
+      Art.roundRect(ctx, p.x - tw / 2, ty - 11 * d, tw, 22 * d, 4 * d);
       ctx.fill();
       ctx.strokeStyle = '#ff7a6a';
-      ctx.lineWidth = Math.max(1, d);
+      ctx.lineWidth = Math.max(1, 1.5 * d);
       ctx.stroke();
-      ctx.fillStyle = '#ffd2c8';
-      ctx.fillText(why, p.x, ty);
+      ctx.fillStyle = '#fff1ec';
+      ctx.fillText(why, p.x, ty + 0.5 * d);
     }
   }
 
@@ -2831,6 +2926,7 @@
   }
   function liveOver() {
     if ($('watching')) $('watching').remove();
+    syncFogMenu();
     if (!endSounded && rep && rep.end) {
       endSounded = true;
       Sfx.play(rep.end.winner === 1 ? 'victory' : 'defeat');
@@ -2861,7 +2957,7 @@
   $('play').onclick = togglePlay;
   $('speed').onchange = function () { speed = +$('speed').value; };
   $('scrub').oninput = function () { headTick = +$('scrub').value; };
-  $('fog').onchange = function () { fogView = +$('fog').value; };
+  $('fog').onchange = function () { fogView = +$('fog').value; syncFogMenu(); };
 
   function tick(now) {
     var dt = lastTime ? Math.min(0.25, (now - lastTime) / 1000) : 0;
@@ -3092,6 +3188,14 @@
     menu.appendChild(turn);
     vb.onclick = function (ev) { ev.stopPropagation(); menu.hidden = !menu.hidden; vb.blur(); };
     document.addEventListener('click', function (ev) { if (!menu.contains(ev.target)) menu.hidden = true; });
+    // Esc closes the menu (Bill CHECK 17) and does nothing else: the
+    // capture phase runs before the map's own Esc (deselect).
+    window.addEventListener('keydown', function (ev) {
+      if (ev.key !== 'Escape' || menu.hidden) return;
+      menu.hidden = true;
+      ev.stopPropagation();
+      ev.preventDefault();
+    }, true);
     box.appendChild(vb);
     box.appendChild(menu);
     viewMenuState();
