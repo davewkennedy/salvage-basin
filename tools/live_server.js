@@ -119,7 +119,7 @@ function toSim(line) {
 }
 
 // --------------------------------------------------------------- commands
-const TYPES = { move: 0, stop: 1, gather: 2, attack: 3, build: 4, train: 5, rally: 6, concede: 7 };
+const TYPES = { move: 0, stop: 1, gather: 2, attack: 3, build: 4, train: 5, rally: 6, concede: 7, attackmove: 8 };
 function int(v, lo, hi) {
   const n = Number(v);
   if (!Number.isInteger(n) || n < lo || n > hi) throw new Error('bad number ' + v);

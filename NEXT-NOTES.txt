@@ -601,6 +601,10 @@ WHAT'S NEW
      The AIs do not use it, so every AI hash is unchanged. For
      Boomhauer: bind A+click to send type 8 like a move. Test
      attack_move_fights_on_the_way_then_walks_on.
+     By name: RTS_LOCAL.post('cmd', { type: 'attackmove', units, x, y,
+     queue }) in the web build, and the same in live_server.js (both
+     TYPES maps have attackmove: 8). Modes smoke posts one and sees
+     the unit walk with order 6.
 
 THE SECOND ARC: "THE WET SEASON" (missions 6-10)
 ------------------------------------------------------------------------------
