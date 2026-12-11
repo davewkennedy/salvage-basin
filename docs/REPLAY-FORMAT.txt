@@ -60,7 +60,8 @@ FRAMES (one every <every> ticks, plus the first and the last tick)
   <runs> is a run-length code over the w*h tiles in row order: run
   lengths alternating "not set", "set", "not set" ..., starting with
   "not set" (so it may start with 0), comma-separated; they sum to w*h.
-  <order>: 0 Idle, 1 Move, 2 Gather, 3 Return, 4 Attack, 5 Construct.
+  <order>: 0 Idle, 1 Move, 2 Gather, 3 Return, 4 Attack, 5 Construct,
+  6 AttackMove (12-11: walking to x, y; it fights on the way as 4).
   <ox> <oy>: the order's x/y (Move: target tile; Gather/Return: x is
   the resource kind). <trainQ>: "-" or "kind:ticksLeft,...".
   <queued>: number of queued follow-up orders.
@@ -80,7 +81,9 @@ OTHER RECORDS
                                            5 Train, 6 Rally (units =
                                            buildings, target = node
                                            or 0), 7 Concede (round
-                                           3; no other fields)
+                                           3; no other fields),
+                                           8 AttackMove (12-11: to
+                                           x, y, fighting on the way)
   T <tick> night dawn=<tick>               a "night" map (mission 4):
                                            when the night ends (0 =
                                            none given); at tick 0

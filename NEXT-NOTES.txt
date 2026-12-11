@@ -552,6 +552,56 @@ WHAT'S NEW
    free-for-all's hard and easy get picks, normal none; a bad style is
    refused).
 
+34. Bill's playtest round 5, batch 1 (missions 6 and 7, via Hank):
+   - MED (M6) "The river falls" came at 7:35, 10 s before high water:
+     the map's "trigger low every 140" drifted off the 225 s tide. The
+     tide now says both turns itself, on the tick (World::runTide):
+     "High water: the fords are under for 1:15. Low water at 5:15." and
+     "The river falls: the fords are open for 2:30. High water again
+     at 7:45." The map's high and low triggers are gone. The raft
+     triggers keep "every 200": once per high water, because 200 is
+     longer than the 75 s high and shorter than the 225 s cycle (the
+     new test checks one landing per high water, at its start).
+   - MED (M6) Tide clock while the water is low: the hook already has
+     it. RTS_LOCAL.fords[i].nextTick is always the next tide change: on
+     a dry ford it is the next high water (before 4:00 it is 4800, the
+     first one); on a flooded ford it is when the water falls (the next
+     high is 150 s after that in M6). Boomhauer's chip shows the high
+     water only in its last 20 s; it can show "High water in m:ss"
+     whenever a ford is dry. The tip at 0:20 now gives the times: first
+     at 4:00, then every 3:45, for 75 s.
+   - LOW-MED (M6) Weir count: the objective reads "... before the
+     season turns: 412/800 (m:ss left)". New objective tag "{gathered
+     <p> <res>}"; the World re-says the objective when the count moves
+     (once a second at most; not hashed). The end card's objective
+     rows are Boomhauer's: RTS_LOCAL.objectives has the line with the
+     count, so a "Scrap for the weir" row can read it there.
+   - LOW (M7) The win came at 14 home, before the Mill Meadow drained,
+     so its four could never be saved. My call (JUDGEMENT CALLS): the
+     win waits while any group is still out on a knoll. At 14 home a
+     line says so ("Fourteen are home ... Fetch them, or wait on the
+     Ridge until the last dyke goes under at 13:00"), and at 13:00 14
+     home still wins. The plain plan now saves all five groups and
+     wins at 6:57-6:59 (was 5:16, four groups); the test checks five
+     and the line. The rash plan still loses at 7:46.
+   - LOW (M7 text) The field objectives say "under water, drains at
+     4:30", then on draining "open now, floods in 4:00" (new view tag
+     "{in <s>}": "in m:ss" while open, "at m:ss" where there is no live
+     clock, as in RTS_LOCAL.objectives). Saved, cut off and taken
+     groups say so in their line.
+   - Feature: attack-move (SRS-CMD-007). Command type 8: "cmd 8
+     <ids> <x> <y> 0 0 <queue>" in the live language (rts_live stdin,
+     RTS_LOCAL.post / the wasm input), "C ... 8 ..." in replays. Units
+     walk to x, y; every 8 ticks they look as an idle soldier does, but
+     take any unit before any building; they fight it (an
+     auto-acquired Attack, order 4) with the walk waiting at the front
+     of their queue, then walk on. A building target gives way to a
+     unit that comes in sight. Workers just walk. The order type in
+     frames is 6 while walking. No group flow (each unit paths alone).
+     The AIs do not use it, so every AI hash is unchanged. For
+     Boomhauer: bind A+click to send type 8 like a move. Test
+     attack_move_fights_on_the_way_then_walks_on.
+
 THE SECOND ARC: "THE WET SEASON" (missions 6-10)
 ------------------------------------------------------------------------------
 Missions 1-5 close the Long Well story: the dry season ends and the well
@@ -633,7 +683,8 @@ HOW TO TRY IT
 
 TESTS
 ------------------------------------------------------------------------------
-132 unit tests, --skip-perf (the three ai_style tests,
+134 unit tests, --skip-perf (attack-move, the M6 tide lines, the three
+ai_style tests,
 campaign_5_other_clan_razes_a_hall,
 mapgen_daily_mods, mission_concede_ends_it;
 mission 10 added 2, plain and rash; mission 9 added 3: plain, rash and "held";
@@ -801,6 +852,16 @@ JUDGEMENT CALLS (David: change any of these)
   the card to read as an ending. The alternative was a separate
   "second campaign" menu entry, but one list is simpler and a player
   can start mission 6 fresh.
+- Mission 7's win waits while folk are still out (Bill round 5): a
+  player who has 14 home can fetch the rest, or wait on the Ridge for
+  13:00, which still wins. The other choice was to keep the win at 14
+  and add an "All twenty" medal hook; but then the last groups could
+  never be saved at all, which was Bill's complaint.
+- AI personalities (item 33): hard rusher and turtle beat normal
+  158-1 and 154-3, far more than plain hard (104-49). Hard is meant to
+  be strong, and the raids are what makes them fun to face, so I left
+  them. The lever, if hard is too hard for people: the raid micro
+  (hard raiders go for workers first).
 - Mission 8: the horn is "once", kept as player 2's crops (stock
   res_d): each horn trigger gives one, and every horn and patrol
   trigger needs it at 0. No new engine state for a flag.

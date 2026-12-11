@@ -426,7 +426,13 @@ slot blocked). Measured: 300 units through two 7-tile gaps on 128 x
                             Rally (round 2: units = buildings; new
                             units go to x, y, or gather `target`),
                             Concede (round 3: the player is defeated
-                            at once; no other fields)
+                            at once; no other fields), AttackMove
+                            (12-11, SRS-CMD-007: walk to x, y; every 8
+                            ticks, the same scan as an idle soldier's,
+                            but any unit before any building; while it
+                            fights, the AttackMove waits at the front
+                            of the queue, and a building target gives
+                            way to a unit that comes in sight)
         vector<EntityId> units;
         int32 x, y;         tile target (Move, Build)
         EntityId target;    entity target (Gather, Attack, Train
@@ -777,6 +783,15 @@ Bill's playtest 4 (2026-12-11):
   World::step); orders and other sides are unchanged. Constant, not
   hashed. Header line "pcivil <p>" (replay and @H);
   RTS_LOCAL.civilSides. Mission 7's field folk.
+- Bill round 5 (12-11). The tide says both turns itself, on the tick
+  (World::runTide): "High water: the fords are under for 1:15. Low
+  water at 5:15." and "The river falls: the fords are open for 2:30.
+  High water again at 7:45." Mission 6's "every 140" trigger drifted
+  off the 225 s cycle and said the river fell 10 s before high water.
+  An objective's text may hold "{gathered <p> <res>}": the World says
+  it with the count (refreshObjectives, once a second, only when the
+  count moved); not hashed. The view's "{in <s>}" reads "in 4:00"
+  while an objective is open, else "at 8:30" (local-engine.js).
 - "player <id> style <plain|rusher|boomer|turtle>" (map, id 2+): the AI
   personality for that slot (section 11). Missions are plain without
   it. Constant, not hashed.
