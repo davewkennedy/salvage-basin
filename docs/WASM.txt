@@ -73,6 +73,10 @@ INTERFACE (extern "C", all exported)
       missions keep theirs). Recorded in the replay only when set
       ("style=turtle"). The header names each one: "pstyle 2 turtle
       Wall-keepers|They hide ...".
+  void rts_set_mopup(int on)                (added 12-11)
+      1 = every computer player of the next start ends a lost match
+      (AiConfig::mopUp: a last stand, then it concedes); 0 = off, the
+      default. Recorded in the replay only when on ("mopup=1").
   const char* rts_compact()    (added 12-10)
       The current match as a commands-only replay ("RTSC 1", a few
       KB; docs/REPLAY-FORMAT.txt). "" when there is no match.

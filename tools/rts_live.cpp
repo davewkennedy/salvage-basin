@@ -10,6 +10,8 @@
 //                           players 2, 3, ...: free-for-all)
 //            [--flags a,b]  match flags for the scenario ("when flag")
 //            [--style S[,S...]]  AI personality: plain|rusher|boomer|turtle|auto
+//            [--mopup]      a beaten AI ends the match (last stand, then
+//                           concede; meta mopup=1)
 //   rts_live --verify F     re-run a saved live replay from its commands
 //                           and check the final hash (determinism).
 //                           F may be a full replay or commands-only.
@@ -133,6 +135,7 @@ int main(int argc, char** argv) {
         }
         else if (!std::strcmp(argv[i], "--flags")) s.flags = next();
         else if (!std::strcmp(argv[i], "--style")) s.styles = next();
+        else if (!std::strcmp(argv[i], "--mopup")) s.mopUp = true;
         else if (!std::strcmp(argv[i], "--data")) s.dataPath = next();
         else if (!std::strcmp(argv[i], "--seed")) s.seed = std::strtoull(next(), nullptr, 10);
         else if (!std::strcmp(argv[i], "--names")) s.namesPath = next();

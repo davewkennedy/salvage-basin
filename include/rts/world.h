@@ -222,6 +222,9 @@ public:
     // Flood story line says it ("<id> <0|1> x0 y0 x1 y1 next=T name").
     size_t fordCount() const { return scen_.fords.size(); }
     std::string fordText(size_t i) const;
+    size_t zoneCount() const { return scen_.zones.size(); }
+    std::string zoneText(size_t i) const;
+    int holderOf(int x0, int y0, int x1, int y1) const;
     bool fordFlooded(size_t i) const { return i < fordUp_.size() && fordUp_[i] != 0; }
     // A tile inside any ford's rectangle (no building may stand there).
     bool inFord(int x, int y) const;
@@ -394,6 +397,8 @@ private:
     // Scenario fords (mission 6): flooded or not, their open tiles, and
     // the tick of the next tide change (hashed only on maps with fords).
     std::vector<uint8_t> fordUp_;
+    std::vector<uint32_t> fordNext_;  // scripted fords: the next turn (0 none)
+    std::vector<int> zoneHolder_;     // "zone": holderOf, as last said
     std::vector<std::vector<int>> fordTiles_;
     uint32_t tideNext_ = 0;
     bool usesGathered_ = false;  // a trigger asks "when gathered"

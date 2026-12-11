@@ -598,7 +598,7 @@ WHAT'S NEW
    AI personalities for easy and hard (rusher, boomer, turtle), picked
    by seed, with normal frozen (its hash a3477cae2c731791 must not
    move). Done: item 33. (c) normal-level mop-up as a separate level
-   so old replays stay valid: not started.
+   so old replays stay valid: done, item 36 (a knob, not a level).
 
 33. AI personalities for easy and hard (SRS-AI-008; SDD 11). Normal has
    none and is unchanged (hash a3477cae2c731791).
@@ -733,6 +733,70 @@ WHAT'S NEW
      TYPES maps have attackmove: 8). Modes smoke posts one and sees
      the unit walk with order 6.
 
+35. Bill's playtest round 5, batch 2 (missions 8-10, via Hank):
+   - HIGH-MED (M10) Scripted fords said next=0, so there was no
+     countdown or pulse (12 drowned at 7:46 in the Works Ford). Maps
+     may now write "do flood|drain <ford> next=<s>": when the script
+     turns it again. M10's fords say it (first high water 4:00, then
+     every 3:45 for 75 s), so RTS_LOCAL.fords[i].nextTick works as in
+     M6. A gate's drain has no next=: next=0, dry for good. Text only:
+     the sim and the plain plan's results are unchanged (M10 plain wins
+     all 10, 7:46-19:31). Test campaign_10_fords_say_next_and_raids_
+     are_told.
+   - MED (M10) Rider raids at home said nothing. New trigger "raidhome"
+     (every 90, when Iron Ferry riders are within the home area, tiles
+     0-22 x 12-40): "Iron Ferry raiders at our hall! Their riders go for
+     the workers." The view's raid alert matches "raiders at our", so
+     its arrow and J work.
+   - For Boomhauer (M9) The Stones: new map line "zone <id> <x0> <y0>
+     <x1> <y1> <name>"; M9 has "zone stones 36 21 44 29 The Market
+     Stones". Hook RTS_LOCAL.zones = [{ id, name, x0, y0, x1, y1,
+     holder }] (tiles inclusive), zonesVersion goes up on each change.
+     holder: 1 us, 2 or 3 that player alone, 0 nobody (empty, or no
+     soldier there), -1 contested. It is "when held"'s rule exactly
+     (World::holderOf), so the zone shows what the watches will see.
+     Said at the start and when the holder changes (checked each
+     second). Test campaign_9_stones_zone_says_its_holder.
+   - For Boomhauer (end cards) MISSIONS entries have kind: tutorial,
+     race (M1), hold (M2, M3, M9), escort (M4), battle (M5), gather
+     (M6), rescue (M7), raid (M8), siege (M10). RTS_LOCAL.missionKind
+     ('' in a skirmish), and tutorials() entries carry kind too.
+   - LOW-MED (M8, my call; JUDGEMENT CALLS) "They run for the
+     causeway" met nobody on the north way home. I tried riders at the
+     Reed Bank's end: three sent riders lost the plain plan 7 seeds in
+     10, two waiting there lost 1, one still lost 1. So no new enemies:
+     the line now says "The Reed Bank may still be open, if we are
+     quick", which is true and rewards the north way. Plain plan still
+     wins 10 of 10 (4:05-5:45).
+
+36. Mop-up as its own setting (option c of item 32). AiConfig::mopUp,
+   off by default, so normal's frozen play and hash (a3477cae2c731791)
+   and every old replay are untouched. With it on:
+   - normal gets easy and hard's last stand: with no way to grow (no
+     hall, or under 3 workers, and nothing it can pay for) its idle
+     soldiers go at the nearest enemy building it knows of;
+   - any level concedes once it has no hall, no soldiers, and no
+     workers or no soldier it can pay for at a trainer. A beaten AI
+     then ends the match instead of leaving a shed and a straggler to
+     be hunted down.
+   Setting: rts_live --mopup, rts_headless --mopup A,B,
+   ai_levels.sh "2m" (normal with mop-up), wasm rts_set_mopup,
+   startMatch({ mopUp: true }) (remembered in localStorage rts.mopup;
+   skirmish and random maps only, never missions), RTS_LOCAL.mopUp.
+   Replays: meta "mopup=1" only when on (verify part 8). For Boomhauer:
+   a Map menu checkbox, e.g. "End it when they're beaten".
+   160 matches each (ai_levels.sh 20 45; "2m" = normal with mop-up):
+     normal mirror      51-86, 23 none, 21.8 min
+     mop-up mirror      58-92, 10 none, 20.8 min
+     hard v normal     156-2,   2 none, 15.0 min
+     hard v mop-up     156-2,   2 none, 14.4 min
+     easy v normal      28-123, 9 none, 21.2 min
+     easy v mop-up      36-119, 5 none, 20.6 min
+   Draws fall by half and decided matches end about a minute sooner.
+   Easy wins a few more against it (its last stand spends soldiers it
+   might have saved), so it is a choice, not the new normal. Test
+   mop_up_concedes_a_lost_match_only_when_asked.
+
 THE SECOND ARC: "THE WET SEASON" (missions 6-10)
 ------------------------------------------------------------------------------
 Missions 1-5 close the Long Well story: the dry season ends and the well
@@ -814,7 +878,8 @@ HOW TO TRY IT
 
 TESTS
 ------------------------------------------------------------------------------
-134 unit tests, --skip-perf (attack-move, the M6 tide lines, the three
+137 unit tests, --skip-perf (mop-up, M10 fords and raid line, M9 zone,
+attack-move, the M6 tide lines, the three
 ai_style tests,
 campaign_5_other_clan_razes_a_hall,
 mapgen_daily_mods, mission_concede_ends_it;
@@ -982,6 +1047,9 @@ JUDGEMENT CALLS (David: change any of these)
   the card to read as an ending. The alternative was a separate
   "second campaign" menu entry, but one list is simpler and a player
   can start mission 6 fresh.
+- Mission 8's north way home stays open (Bill round 5): riders there
+  lost the plain plan 1 seed in 10 even when only one waited, so the
+  wake-up line says the Reed Bank may be open instead (item 35).
 - Mission 7's win waits while folk are still out (Bill round 5): a
   player who has 14 home can fetch the rest, or wait on the Ridge for
   13:00, which still wins. The other choice was to keep the win at 14
@@ -1016,7 +1084,8 @@ KNOWN GAPS / NEXT
 - Won missions are remembered per browser only (localStorage).
 - Only hard uses storms (it attacks under their cover). Easy and hard
   now fight on with soldiers when the hall and workers are gone, but
-  frozen normal still has no mop-up (23 draws in 160 normal mirrors).
+  frozen normal has no mop-up unless asked (item 36: 23 draws in 160
+  normal mirrors, 10 with it).
 - The unit counter proposal (JUDGEMENT CALLS) waits on David.
 - The second arc is built (6-10). Missions 8-10 want a hand-played try.
 - Mission 8 wants a hand-played try: whether a person can find the

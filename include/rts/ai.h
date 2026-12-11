@@ -45,6 +45,16 @@ struct AiConfig {
     // Diagnostics (tools/mirror_check): the same random stream for
     // every player.
     bool sharedRng = false;
+    // Mop-up (opt-in, any level; meant for normal, whose own play is
+    // frozen). Normal gets easy and hard's last stand: with no way to
+    // grow (no hall, or under 3 workers, and nothing it can pay for),
+    // its soldiers go at the nearest enemy building it knows of. And
+    // with no hall and no soldiers, when it cannot pay for a soldier
+    // (or has no workers either), any level concedes. A beaten AI then
+    // ends the match instead of leaving a lone shed or an idle
+    // straggler to be found. Off by default, so every old replay and
+    // the normal hash stay as they were (live meta: mopup=1).
+    bool mopUp = false;
 };
 
 // AI personalities (SRS-AI-008). The id is a key (map lines, links,

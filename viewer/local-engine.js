@@ -96,21 +96,26 @@
   // Missions (maps/<id>.txt, with scenario triggers). A mission started
   // from startMatch stays for this tab (sessionStorage), so New match
   // restarts it; a skirmish or random start clears it.
+  // kind: what the mission asks, for the end card's rows (Bill round 5):
+  // tutorial, race (first to a place), hold (an area or a time), escort
+  // (bring someone through), battle (beat an army), gather (fetch an
+  // amount), rescue (bring folk home), raid (burn targets and get out),
+  // siege (take works and burn a hall). RTS_LOCAL.missionKind.
   var MISSIONS = [
-    { id: 'tutorial_1', title: 'Tutorial 1: First steps', blurb: 'Select and move units, look around the map, scout.' },
-    { id: 'tutorial_2', title: 'Tutorial 2: Water and scrap', blurb: 'Gather resources and train workers.' },
-    { id: 'tutorial_3', title: 'Tutorial 3: Build a camp', blurb: 'Housing, a drop-off by distant scrap, a trainer.' },
-    { id: 'tutorial_4', title: 'Tutorial 4: Hold the line', blurb: 'Train soldiers, learn the counters, beat a raid and strike back.' },
-    { id: 'campaign_1', arc: 1, title: 'Mission 1: The Dry Season', blurb: 'Race the Rust Gate clan to the springs of the Green Hollow. Dust storms.' },
-    { id: 'campaign_2', arc: 1, title: 'Mission 2: The Salt Road', blurb: 'Hold the canyon camp for eight minutes while raiders come up the Salt Road.' },
-    { id: 'campaign_3', arc: 1, title: 'Mission 3: Three Springs', blurb: 'Take and hold all three springs of the basin. The Rust Gate comes with everything.' },
-    { id: 'campaign_4', arc: 1, title: 'Mission 4: The Night Caravan', blurb: 'Escort six water bearers to Lantern Rock by night. The Ash Wind waits along the road.' },
-    { id: 'campaign_5', arc: 1, arcEnd: true, title: 'Mission 5: The Long Well', blurb: 'The finale. The Ash Wind and the Rust Gate both march for the springs, and fight each other too.' },
-    { id: 'campaign_6', arc: 2, title: 'Mission 6: High Water', blurb: 'The rains came. Fetch scrap from the Drowned Market across the Old Channel, whose fords flood with the tide.' },
-    { id: 'campaign_7', arc: 2, title: 'Mission 7: The Drowned Fields', blurb: 'Twenty field folk are stranded on knolls in the flood. Fetch them home before the water and the Iron Ferry take them.' },
-    { id: 'campaign_8', arc: 2, title: 'Mission 8: The Pump House', blurb: "A night raid with nine. Burn the Iron Ferry's three rafts at their island camp and get home before first light. Do not wake the watchers." },
-    { id: 'campaign_9', arc: 2, title: 'Mission 9: Turncoats', blurb: 'The Rust Gate will side with whoever holds the Market Stones alone at the third watch. Hold them, then burn the Iron Ferry\'s hall.' },
-    { id: 'campaign_10', arc: 2, arcEnd: true, title: 'Mission 10: The Drowned Works', blurb: 'The finale of the Wet Season. Take the three sluice gates of the Old Channel at low water, then burn the Iron Ferry\'s hall.' }
+    { id: 'tutorial_1', kind: 'tutorial', title: 'Tutorial 1: First steps', blurb: 'Select and move units, look around the map, scout.' },
+    { id: 'tutorial_2', kind: 'tutorial', title: 'Tutorial 2: Water and scrap', blurb: 'Gather resources and train workers.' },
+    { id: 'tutorial_3', kind: 'tutorial', title: 'Tutorial 3: Build a camp', blurb: 'Housing, a drop-off by distant scrap, a trainer.' },
+    { id: 'tutorial_4', kind: 'tutorial', title: 'Tutorial 4: Hold the line', blurb: 'Train soldiers, learn the counters, beat a raid and strike back.' },
+    { id: 'campaign_1', kind: 'race', arc: 1, title: 'Mission 1: The Dry Season', blurb: 'Race the Rust Gate clan to the springs of the Green Hollow. Dust storms.' },
+    { id: 'campaign_2', kind: 'hold', arc: 1, title: 'Mission 2: The Salt Road', blurb: 'Hold the canyon camp for eight minutes while raiders come up the Salt Road.' },
+    { id: 'campaign_3', kind: 'hold', arc: 1, title: 'Mission 3: Three Springs', blurb: 'Take and hold all three springs of the basin. The Rust Gate comes with everything.' },
+    { id: 'campaign_4', kind: 'escort', arc: 1, title: 'Mission 4: The Night Caravan', blurb: 'Escort six water bearers to Lantern Rock by night. The Ash Wind waits along the road.' },
+    { id: 'campaign_5', kind: 'battle', arc: 1, arcEnd: true, title: 'Mission 5: The Long Well', blurb: 'The finale. The Ash Wind and the Rust Gate both march for the springs, and fight each other too.' },
+    { id: 'campaign_6', kind: 'gather', arc: 2, title: 'Mission 6: High Water', blurb: 'The rains came. Fetch scrap from the Drowned Market across the Old Channel, whose fords flood with the tide.' },
+    { id: 'campaign_7', kind: 'rescue', arc: 2, title: 'Mission 7: The Drowned Fields', blurb: 'Twenty field folk are stranded on knolls in the flood. Fetch them home before the water and the Iron Ferry take them.' },
+    { id: 'campaign_8', kind: 'raid', arc: 2, title: 'Mission 8: The Pump House', blurb: "A night raid with nine. Burn the Iron Ferry's three rafts at their island camp and get home before first light. Do not wake the watchers." },
+    { id: 'campaign_9', kind: 'hold', arc: 2, title: 'Mission 9: Turncoats', blurb: 'The Rust Gate will side with whoever holds the Market Stones alone at the third watch. Hold them, then burn the Iron Ferry\'s hall.' },
+    { id: 'campaign_10', kind: 'siege', arc: 2, arcEnd: true, title: 'Mission 10: The Drowned Works', blurb: 'The finale of the Wet Season. Take the three sluice gates of the Old Channel at low water, then burn the Iron Ferry\'s hall.' }
   ];
   // Story arcs by number (MISSIONS arc). arcEnd marks the mission that
   // closes one.
@@ -140,6 +145,12 @@
     if (al.length === 3 && al.every(function (v) { return AI_NAMES[v]; })) aiList = al;
   } catch (e) { /* no storage */ }
   aiList[0] = aiLevel;
+  // Mop-up (AiConfig::mopUp): a beaten opponent ends the match (a last
+  // stand, then it concedes) instead of leaving stragglers to find.
+  // Off unless chosen (startMatch({ mopUp: true })); remembered.
+  // Skirmish and random maps only; missions keep their own AI.
+  var MOPUP_KEY = 'rts.mopup', mopUp = false;
+  try { mopUp = localStorage.getItem(MOPUP_KEY) === '1'; } catch (e) { /* no storage */ }
   // AI personalities (SRS-AI-008) for this tab's matches: '' = the
   // engine's default (the seed picks one for easy and hard on skirmish
   // and random maps; missions keep theirs). Else "rusher" or one per
@@ -263,6 +274,7 @@
     map: mapSpec,    // the map being played ('' = the hand-made map)
     sent: [],        // lines sent to the engine (test hook; last 200)
     mission: mission ? mission.id : '',  // the mission being played
+    missionKind: mission ? mission.kind || '' : '',  // its MISSIONS kind ('' skirmish)
     storyTitle: '',  // mission state from @T blocks (test hooks)
     storyLog: [],
     objectives: [],
@@ -320,6 +332,14 @@
     //                (inclusive) that flood at high water; nextTick is
     //                the tick of the next tide change (0 none). Mission 6.
     //   fordsVersion goes up by one on every ford change
+    //   zones        null on a map without zones, else [{ id, name, x0,
+    //                y0, x1, y1, holder }]: tile rectangles (inclusive)
+    //                the view can draw, and who holds each by "when
+    //                held"'s rule: 1 us, 2+ that player alone, 0 nobody
+    //                (empty, or no soldier there), -1 contested. Said
+    //                at the start and when the holder changes (checked
+    //                once a second). Mission 9: the Market Stones.
+    //   zonesVersion goes up by one on every zone change
     //   mapMod       null, or the twist of a random map that has one
     //                (the daily challenge, or its shared link):
     //                { id, name, text }, e.g. { id: 'squalls', name:
@@ -329,9 +349,12 @@
     convoy: null,
     fords: null,
     fordsVersion: 0,
+    zones: null,
+    zonesVersion: 0,
     playerNames: {},
     aiStyle: {},
     aiStyles: aiStyles,
+    mopUp: mopUp,     // this tab's mop-up choice (startMatch({ mopUp }))
     civilSides: [],
     mapMod: modInfo(mapSpec),
     endHow: '',
@@ -366,6 +389,8 @@
     //     'rot' | 'mirror', seed 0..4294967295 (missing: a random one).
     //     tutorial: mission = an id from tutorials(). ai (skirmish and
     //     random): 'easy' | 'normal' | 'hard' or 1..3, remembered;
+    //     missing = as before. mopUp: true | false, remembered (a
+    //     beaten opponent concedes; skirmish and random maps only);
     //     missing = as before. Returns false (and does nothing) for a
     //     bad choice.
     //   startMatch({ kind: 'daily', ai }) plays today's map (?map=daily).
@@ -384,14 +409,14 @@
         sessionStorage.setItem(SCRIPT_KEY, JSON.stringify({ text: String(text), fast: !!fast }));
       } catch (e) { /* no storage */ }
     },
-    //   tutorials()  [{ id, title, blurb, done, arc }] in play order; done =
+    //   tutorials()  [{ id, title, blurb, done, arc, kind }] in play order; done =
     //     won at least once in this browser (localStorage rts.done); arc =
-    //     the story arc (1: missions 1-5, 2: 6-10; 0 for a tutorial)
+    //     the story arc (1: missions 1-5, 2: 6-10; 0 for a tutorial); kind as MISSIONS
     startMatch: startMatch,
     tutorials: function () {
       var done = missionsDone();
       return MISSIONS.map(function (m) {
-        return { id: m.id, title: m.title, blurb: m.blurb, done: !!done[m.id], arc: m.arc || 0 };
+        return { id: m.id, title: m.title, blurb: m.blurb, done: !!done[m.id], arc: m.arc || 0, kind: m.kind || '' };
       });
     }
   };
@@ -410,7 +435,7 @@
     api.flags = flags;
     var ais = ffaPlayers(mapSpec) > 2 ? aiList.slice(0, ffaPlayers(mapSpec) - 1).join(',') : '';
     worker.postMessage({ type: 'start', seed: seed, gen: gen, map: mapSpec, ai: mission ? 0 : aiLevel,
-      flags: flags, ais: ais, styles: mission ? '' : aiStyles });
+      flags: flags, ais: ais, styles: mission ? '' : aiStyles, mopUp: !mission && mopUp });
     var sc = null;
     try {
       sc = JSON.parse(sessionStorage.getItem(SCRIPT_KEY));
@@ -923,9 +948,21 @@
           if (at < 0) list.push(fd); else list[at] = fd;
           api.fordsVersion++;
         }
+      } else if (tag === 'zone') {
+        // "zone <id> <holder> <x0> <y0> <x1> <y1> <name>": holder 0 nobody,
+        // -1 contested, else the player who holds it alone (1 = us).
+        var mz = rest.match(/^(\S+) (-?\d+) (\d+) (\d+) (\d+) (\d+) ?(.*)$/);
+        if (mz) {
+          var zn = { id: mz[1], name: mz[7], x0: +mz[3], y0: +mz[4], x1: +mz[5], y1: +mz[6],
+            holder: +mz[2] };
+          var zl = api.zones || (api.zones = []), zat = -1;
+          zl.forEach(function (o, i) { if (o.id === zn.id) zat = i; });
+          if (zat < 0) zl.push(zn); else zl[zat] = zn;
+          api.zonesVersion++;
+        }
       } else if (tag === 'reset') {
         objs = [];
-        api.night = api.convoy = api.fords = null;  // the full block says them again
+        api.night = api.convoy = api.fords = api.zones = null;  // the full block says them again
         Object.keys(marks).forEach(function (id) { marks[id].el.remove(); });
         marks = {};
         if (stormEl && stormState.phase !== 'off') stormView('off', -1);
@@ -1072,6 +1109,7 @@
         localStorage.setItem(AI_KEY, String(lv));
         sessionStorage.removeItem(MISSION_KEY);
         if (ast) sessionStorage.setItem(AISTYLE_KEY, ast); else sessionStorage.removeItem(AISTYLE_KEY);
+        if (c.mopUp !== undefined && c.mopUp !== null) localStorage.setItem(MOPUP_KEY, c.mopUp ? '1' : '0');
       } catch (e) { /* no storage */ }
       newMatchReload = true;
       location.href = location.pathname + '?map=' + (kind === 'daily' ? 'daily' : 'challenge') + location.hash;
@@ -1091,6 +1129,7 @@
     try {
       if (ast) sessionStorage.setItem(AISTYLE_KEY, ast);
       else sessionStorage.removeItem(AISTYLE_KEY);
+      if (c.mopUp !== undefined && c.mopUp !== null) localStorage.setItem(MOPUP_KEY, c.mopUp ? '1' : '0');
       if (kind === 'tutorial') {
         sessionStorage.setItem(MISSION_KEY, c.mission);
       } else {

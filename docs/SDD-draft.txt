@@ -617,6 +617,14 @@ raidFrom_, stream_), whose defaults are the plain levels above:
                          (the fastest trainable kind) raid in twos /
                          threes from 8:00 / 4:00; the main army goes at
                          10:00 / 12:00.
+Mop-up (option c, 12-11; AiConfig::mopUp, off by default): normal
+gets easy and hard's last stand (no way to grow: its idle soldiers go
+at the nearest enemy building it knows of), and any level with it on
+concedes once it has no hall, no soldiers, and no workers or no
+soldier it can pay for at a trainer. Normal's own play stays frozen
+(a3477cae2c731791) because it is a separate knob: rts_live --mopup,
+rts_headless --mopup A,B, wasm rts_set_mopup, startMatch({ mopUp });
+meta "mopup=1" only when on, so old replays verify as before.
 Raids: a raid group walks to the nearest drop-off it has seen, where
 the enemy's workers are. Hard raiders that are idle, on the way, or
 hitting a building take the nearest enemy unit in view within 7 tiles,
@@ -775,6 +783,19 @@ Mission 7 added (2026-12-11):
 - "do flood <ford>" / "do drain <ford>": setFord by trigger, said as
   a Flood line (next=0 with no tide); a repeat does nothing. A map
   should not mix them with "tide", which moves every ford at once.
+  Bill round 5: "do flood|drain <ford> next=<s>" says when the script
+  will turn the ford again (fordNext_, not hashed), so the view's
+  countdown and warning work as with a tide; without next= the ford
+  stays as it is (a gate's drain: dry for good). A repeat that only
+  changes next= is said again. Mission 10 uses it.
+- "zone <id> <x0> <y0> <x1> <y1> <name>" (Bill round 5, mission 9): a
+  rectangle the view draws with who holds it, by "when held"'s rule
+  (World::holderOf: the one player with a soldier there and no one
+  else's units; 0 nobody, -1 contested). Checked once a second and
+  said as a Zone story line "<id> <holder> <x0> <y0> <x1> <y1>
+  <name>" at tick 0 and on each change ("zone ..." in the @T block and
+  keyframes; not in replay files yet). Not hashed. The web build keeps
+  RTS_LOCAL.zones and zonesVersion.
 Bill's playtest 4 (2026-12-11):
 - A "do halt" within 10 s of the "do go" that ended the last halt
   takes up that halt's since and press ticks and says no message
