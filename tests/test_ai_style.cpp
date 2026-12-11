@@ -182,3 +182,25 @@ TEST(ai_styles_play_their_plans) {  // SRS-AI-008
         CHECK_MSG(turtle.forward >= (level == 3 ? 5 : 1) && turtle.forward > plain.forward, all);
     }
 }
+
+TEST(mop_up_concedes_a_lost_match_only_when_asked) {
+    // Option (c): a beaten AI (no hall, no soldiers, nothing to train
+    // one with) concedes when its mop-up is on, so a won match ends.
+    // Off (the default, and normal's frozen play) it waits as before.
+    for (int on = 0; on <= 1; ++on) {
+        World w = t::makeWorld(t::mapFromRows(std::vector<std::string>(20, std::string(30, '.')), 2));
+        w.spawnForSetup(t::kind("hq"), 1, 3, 3);
+        w.spawnForSetup(t::kind("shelter"), 2, 24, 15);
+        w.spawnForSetup(t::kind("worker"), 2, 22, 15);
+        AiConfig cfg;
+        cfg.level = 2;
+        cfg.mopUp = on != 0;
+        BasicAi ai(2, 1, cfg);
+        for (int i = 0; i < 60 * TICKS_PER_SEC && w.winner() < 0; ++i) {
+            for (auto& c : ai.think(w)) w.submit(c);
+            w.step();
+        }
+        CHECK_MSG((w.winner() == 1) == (on != 0),
+                  std::string(on ? "on" : "off") + ": winner " + std::to_string(w.winner()));
+    }
+}

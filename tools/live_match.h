@@ -36,6 +36,10 @@ struct LiveSetup {
     // Match flags for the scenario ("when flag"), comma-separated, e.g.
     // "won_campaign_1,won_campaign_2". Saved in the meta line as flags=.
     std::string flags;
+    // Mop-up (AiConfig::mopUp) for every computer player: a beaten AI
+    // makes a last stand, then concedes. Meta line: mopup=1 (only when
+    // on, so older replays verify as before).
+    bool mopUp = false;
 };
 
 // "cmd <type> <units|-> <x> <y> <target> <kind> <queue>" -> Command.
@@ -45,7 +49,7 @@ bool parseLiveCmd(const std::string& line, Command& c);
 // (MapPlayer::ai; "ai none" in a scenario leaves a slot idle).
 std::vector<BasicAi> makeLiveAis(const World& w, uint64_t seed, int aiLevel = 0,
                                  const std::vector<int>& aiLevels = {},
-                                 const std::string& styles = "");
+                                 const std::string& styles = "", bool mopUp = false);
 // "rusher,auto" -> {1, -1}; unknown names become -1 (auto).
 std::vector<int> parseAiStyles(const std::string& s);
 // Header lines naming each computer player's personality, for the view:

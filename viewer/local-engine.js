@@ -145,6 +145,12 @@
     if (al.length === 3 && al.every(function (v) { return AI_NAMES[v]; })) aiList = al;
   } catch (e) { /* no storage */ }
   aiList[0] = aiLevel;
+  // Mop-up (AiConfig::mopUp): a beaten opponent ends the match (a last
+  // stand, then it concedes) instead of leaving stragglers to find.
+  // Off unless chosen (startMatch({ mopUp: true })); remembered.
+  // Skirmish and random maps only; missions keep their own AI.
+  var MOPUP_KEY = 'rts.mopup', mopUp = false;
+  try { mopUp = localStorage.getItem(MOPUP_KEY) === '1'; } catch (e) { /* no storage */ }
   // AI personalities (SRS-AI-008) for this tab's matches: '' = the
   // engine's default (the seed picks one for easy and hard on skirmish
   // and random maps; missions keep theirs). Else "rusher" or one per
@@ -348,6 +354,7 @@
     playerNames: {},
     aiStyle: {},
     aiStyles: aiStyles,
+    mopUp: mopUp,     // this tab's mop-up choice (startMatch({ mopUp }))
     civilSides: [],
     mapMod: modInfo(mapSpec),
     endHow: '',
@@ -382,6 +389,8 @@
     //     'rot' | 'mirror', seed 0..4294967295 (missing: a random one).
     //     tutorial: mission = an id from tutorials(). ai (skirmish and
     //     random): 'easy' | 'normal' | 'hard' or 1..3, remembered;
+    //     missing = as before. mopUp: true | false, remembered (a
+    //     beaten opponent concedes; skirmish and random maps only);
     //     missing = as before. Returns false (and does nothing) for a
     //     bad choice.
     //   startMatch({ kind: 'daily', ai }) plays today's map (?map=daily).
@@ -426,7 +435,7 @@
     api.flags = flags;
     var ais = ffaPlayers(mapSpec) > 2 ? aiList.slice(0, ffaPlayers(mapSpec) - 1).join(',') : '';
     worker.postMessage({ type: 'start', seed: seed, gen: gen, map: mapSpec, ai: mission ? 0 : aiLevel,
-      flags: flags, ais: ais, styles: mission ? '' : aiStyles });
+      flags: flags, ais: ais, styles: mission ? '' : aiStyles, mopUp: !mission && mopUp });
     var sc = null;
     try {
       sc = JSON.parse(sessionStorage.getItem(SCRIPT_KEY));
@@ -1100,6 +1109,7 @@
         localStorage.setItem(AI_KEY, String(lv));
         sessionStorage.removeItem(MISSION_KEY);
         if (ast) sessionStorage.setItem(AISTYLE_KEY, ast); else sessionStorage.removeItem(AISTYLE_KEY);
+        if (c.mopUp !== undefined && c.mopUp !== null) localStorage.setItem(MOPUP_KEY, c.mopUp ? '1' : '0');
       } catch (e) { /* no storage */ }
       newMatchReload = true;
       location.href = location.pathname + '?map=' + (kind === 'daily' ? 'daily' : 'challenge') + location.hash;
@@ -1119,6 +1129,7 @@
     try {
       if (ast) sessionStorage.setItem(AISTYLE_KEY, ast);
       else sessionStorage.removeItem(AISTYLE_KEY);
+      if (c.mopUp !== undefined && c.mopUp !== null) localStorage.setItem(MOPUP_KEY, c.mopUp ? '1' : '0');
       if (kind === 'tutorial') {
         sessionStorage.setItem(MISSION_KEY, c.mission);
       } else {

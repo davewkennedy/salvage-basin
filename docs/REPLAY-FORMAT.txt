@@ -120,7 +120,8 @@ COMMANDS-ONLY REPLAY ("RTSC", version 1; added 2026-12-10)
                                            (10 s) and the last frame
   end tick=<t> winner=<p> hash=<16 hex>
   Live matches only: the computer players and the scenario re-run from
-  the meta line (seed, map, mode with ai= and flags=). Made by
+  the meta line (seed, map, mode with ai=, flags=, style= and
+  mopup=1). Made by
   rts_live --compact F OUT; rts_live --verify reads either kind;
   rts_live --expand F OUT re-runs it and writes the full RTSR, byte for
   byte the original for a replay that verifies. A 16-minute match with

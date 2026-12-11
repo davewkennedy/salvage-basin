@@ -614,6 +614,14 @@ raidFrom_, stream_), whose defaults are the plain levels above:
                          (the fastest trainable kind) raid in twos /
                          threes from 8:00 / 4:00; the main army goes at
                          10:00 / 12:00.
+Mop-up (option c, 12-11; AiConfig::mopUp, off by default): normal
+gets easy and hard's last stand (no way to grow: its idle soldiers go
+at the nearest enemy building it knows of), and any level with it on
+concedes once it has no hall, no soldiers, and no workers or no
+soldier it can pay for at a trainer. Normal's own play stays frozen
+(a3477cae2c731791) because it is a separate knob: rts_live --mopup,
+rts_headless --mopup A,B, wasm rts_set_mopup, startMatch({ mopUp });
+meta "mopup=1" only when on, so old replays verify as before.
 Raids: a raid group walks to the nearest drop-off it has seen, where
 the enemy's workers are. Hard raiders that are idle, on the way, or
 hitting a building take the nearest enemy unit in view within 7 tiles,

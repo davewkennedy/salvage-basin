@@ -7,6 +7,8 @@
 //                [--style A,B[,C,D]] (plain|rusher|boomer|turtle|auto, per
 //                player; easy and hard only; default auto: the seed's
 //                pick on a skirmish map, plain on a mission)
+//                [--mopup A,B[,C,D]] (1 = that AI ends a lost match:
+//                last stand, then concede; AiConfig::mopUp)
 //                [--replay F [--every N] [--names F]]
 // --swap-sides gives player 1 the units, buildings and stock of player
 // 2 and vice versa (2-player maps), to separate a map-side bias from a
@@ -61,6 +63,7 @@ int main(int argc, char** argv) {
     int every = 10;
     std::string flags;  // --flags a,b: match flags (mission carry-over)
     int style[5] = {-1, -1, -1, -1, -1};  // --style: AI personality per player (-1 auto)
+    int mop[5] = {0, 0, 0, 0, 0};          // --mopup: 1 = mop-up on, per player
     for (int i = 1; i < argc; ++i) {
         auto next = [&]() -> const char* {
             if (i + 1 >= argc) {
@@ -91,6 +94,12 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(argv[i], "--every")) every = std::atoi(next());
         else if (!std::strcmp(argv[i], "--names")) namesPath = next();
         else if (!std::strcmp(argv[i], "--flags")) flags = next();
+        else if (!std::strcmp(argv[i], "--mopup")) {
+            if (std::sscanf(next(), "%d,%d,%d,%d", &mop[1], &mop[2], &mop[3], &mop[4]) < 1) {
+                std::fprintf(stderr, "--mopup wants A,B[,C,D] (0 or 1)\n");
+                return 2;
+            }
+        }
         else if (!std::strcmp(argv[i], "--style")) {
             std::string v = next();
             size_t a = 0;
@@ -155,6 +164,7 @@ int main(int argc, char** argv) {
         AiConfig cfg;
         if (p <= 2) cfg.thinkPhase = phase[p];
         if (p <= 4) cfg.level = level[p];
+        if (p <= 4) cfg.mopUp = mop[p] != 0;
         if (p >= 2 && w.aiLevel(p) == 0) continue;  // a scenario slot with "ai none"
         cfg.style = resolveAiStyle(w, p, cfg.level, seed, p <= 4 ? style[p] : -1);
         ais.emplace_back(p, seed, cfg);
