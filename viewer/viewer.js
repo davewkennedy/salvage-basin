@@ -5252,8 +5252,86 @@
       } catch (e) { /* skip it */ }
     });
     if (!out.length) return '';
-    return '<div class="jr-album" aria-label="Postcards"><span>Postcards (' + out.length + ') &middot; click one to open it</span><div>' +
+    return '<div class="jr-album" aria-label="Postcards"><span>Postcards (' + out.length + ') &middot; click one to open it' +
+      ' <button id="jr-sheet" class="link" title="Every postcard on one sheet, saved as a picture">Print the album</button></span><div>' +
       out.reverse().join('') + '</div></div>';
+  }
+  // The whole album on one sheet of paper (a PNG): four postcards to a
+  // row, newest first, each with its map, place, date, result and the
+  // day's twist badge. Drawn from the stored data alone.
+  function albumSheet() {
+    var a = cardsLoad().slice().reverse();
+    if (!a.length) return Promise.resolve(null);
+    var ids = [];
+    a.forEach(function (D) { if (D.mod && ids.indexOf(D.mod) < 0) ids.push(D.mod); });
+    return Promise.all(ids.map(function (id) { return scLoad(modIcon(id)); })).then(function (ims) {
+      var badge = {};
+      ids.forEach(function (id, i) { badge[id] = ims[i]; });
+      var COLS = 4, CW = 380, CH = 300, GAP = 26, M = 60, TOP = 150;
+      var rows = Math.ceil(a.length / COLS);
+      var c = document.createElement('canvas');
+      c.width = M * 2 + COLS * CW + (COLS - 1) * GAP;
+      c.height = TOP + rows * (CH + GAP) - GAP + M;
+      var g = c.getContext('2d'), rnd = scRand(a.length * 977 + (a[0].seed || 7));
+      var gr = g.createLinearGradient(0, 0, 0, c.height);
+      gr.addColorStop(0, '#efe4cc'); gr.addColorStop(1, '#e1d1b0');
+      g.fillStyle = gr; g.fillRect(0, 0, c.width, c.height);
+      for (var i = 0; i < c.width * c.height / 900; i++) {
+        g.fillStyle = rnd() < 0.5 ? 'rgba(120,90,50,.06)' : 'rgba(255,255,240,.09)';
+        g.fillRect(rnd() * c.width, rnd() * c.height, 1 + rnd() * 2, 1 + rnd() * 2);
+      }
+      g.fillStyle = '#2b2a4a'; g.textBaseline = 'alphabetic'; g.textAlign = 'left';
+      g.font = '700 46px ' + SC_HAND;
+      g.fillText('Field postcards', M, 88);
+      g.font = '600 18px ' + SC_TYPE; g.fillStyle = 'rgba(70,45,25,.7)';
+      var won = a.filter(function (D) { return D.won; }).length;
+      g.fillText('SALVAGE BASIN \u00b7 ' + a.length + (a.length === 1 ? ' MATCH' : ' MATCHES') + ' \u00b7 ' + won + ' WON \u00b7 ' +
+        a[a.length - 1].day + ' TO ' + a[0].day, M, 122);
+      a.forEach(function (D, k) {
+        var x = M + (k % COLS) * (CW + GAP), y = TOP + Math.floor(k / COLS) * (CH + GAP);
+        g.save();
+        g.translate(x + CW / 2, y + CH / 2); g.rotate((rnd() - 0.5) * 0.03); g.translate(-CW / 2, -CH / 2);
+        g.shadowColor = 'rgba(40,25,10,.35)'; g.shadowBlur = 10; g.shadowOffsetY = 4;
+        g.fillStyle = '#fbf8f0'; g.fillRect(0, 0, CW, CH);
+        g.shadowColor = 'transparent';
+        // The map, in tile colours, with the buildings and people.
+        var mw = CW - 28, mh = 190, T = unpackTerrain(D.t, D.w * D.h), sc = Math.min(mw / D.w, mh / D.h);
+        var ox = 14 + (mw - D.w * sc) / 2, oy = 14 + (mh - D.h * sc) / 2;
+        g.fillStyle = '#3a2c20'; g.fillRect(14, 14, mw, mh);
+        var col = ['#c9a878', '#6e5440', '#3f7c9a'];
+        for (var ty = 0; ty < D.h; ty++) for (var tx = 0; tx < D.w; tx++) {
+          g.fillStyle = col[T[ty * D.w + tx]] || col[0];
+          g.fillRect(ox + tx * sc, oy + ty * sc, Math.ceil(sc), Math.ceil(sc));
+        }
+        (D.e || []).forEach(function (e) {
+          var ex = ox + e[2] / 2 * sc, ey = oy + e[3] / 2 * sc;
+          if (e[0] === 1) {
+            var z = Math.max(4, (e[4] || 2) * sc);
+            g.fillStyle = COLORS.p[e[1]] || '#888'; g.fillRect(ex - z / 2, ey - z / 2, z, z);
+            g.strokeStyle = 'rgba(20,12,6,.8)'; g.lineWidth = 1; g.strokeRect(ex - z / 2, ey - z / 2, z, z);
+          } else if (e[0] === 2) {
+            g.fillStyle = COLORS.p[e[1]] || '#888'; g.beginPath(); g.arc(ex, ey, Math.max(1.4, sc * 0.3), 0, Math.PI * 2); g.fill();
+          }
+        });
+        var vg = g.createLinearGradient(14, 14, 14 + mw, 14 + mh);
+        vg.addColorStop(0, 'rgba(255,214,150,.14)'); vg.addColorStop(1, 'rgba(70,35,10,.18)');
+        g.fillStyle = vg; g.fillRect(14, 14, mw, mh);
+        // The writing.
+        var line = function (text, size, weight, yy, colr) {
+          var sz = size;
+          do { g.font = (weight || '') + ' ' + sz + 'px ' + SC_HAND; sz -= 1; } while (g.measureText(text).width > CW - 90 && sz > 11);
+          g.fillStyle = colr || '#2b2a4a'; g.fillText(text, 16, yy);
+        };
+        line(String(D.where), 24, '700', 236);
+        line(String(D.res), 18, '700', 262, D.won ? '#1f5a2a' : '#7a2a1c');
+        g.font = '600 13px ' + SC_TYPE; g.fillStyle = 'rgba(70,45,25,.75)';
+        g.fillText(String(D.day) + ' \u00b7 ' + String(D.what || '') + (D.medals && D.medals.length ? ' \u00b7 ' + D.medals.length +
+          (D.medals.length === 1 ? ' medal' : ' medals') : ''), 16, 286, CW - 90);
+        if (D.mod && badge[D.mod]) g.drawImage(badge[D.mod], CW - 70, CH - 72, 56, 56);
+        g.restore();
+      });
+      return c;
+    });
   }
   function showJournal() {
     if ($('journal')) { $('journal').remove(); return; }
@@ -5331,6 +5409,14 @@
     Array.prototype.forEach.call(p.querySelectorAll('.jr-pc'), function (b) {
       b.onclick = function () { showPostcard(+b.dataset.k); };
     });
+    if ($('jr-sheet')) $('jr-sheet').onclick = function () {
+      var b = $('jr-sheet');
+      albumSheet().then(function (c) {
+        if (c) saveCanvas(c, 'salvage-basin-postcards-' + new Date().toISOString().slice(0, 10) + '.png', function () {
+          if (b.isConnected) { b.textContent = 'Album saved'; setTimeout(function () { if (b.isConnected) b.textContent = 'Print the album'; }, 2000); }
+        });
+      }).catch(function (e) { if (window.console) console.warn('album: ' + e.message); });
+    };
     if ($('jr-clear')) $('jr-clear').onclick = function () {
       if (!confirm('Clear the journal? This cannot be undone.')) return;
       try { localStorage.removeItem(JOURNAL_KEY); localStorage.removeItem(CH_KEY); localStorage.removeItem(CARDS_KEY); } catch (e) { /* */ }
@@ -5770,6 +5856,14 @@
     cam.zoom = Math.max(reel.zoom, canvas.width / 26 / fit);
     applyCam();
     lookAt(m.x, m.y);
+    // A quick dip to black between moments, like a cut in a film (none
+    // with reduced motion).
+    if (!reduceMotion) {
+      var dip = $('reel-dip') || $('stage').appendChild(el('div', { id: 'reel-dip', 'aria-hidden': 'true' }, ''));
+      dip.classList.remove('go');
+      void dip.offsetWidth;
+      dip.classList.add('go');
+    }
     var chip = $('reel-chip');
     if (chip) {
       chip.innerHTML = '<i></i>Highlights ' + (reel.i + 1) + ' of ' + reel.list.length + ' &middot; <b>' + esc(m.label) + '</b>' +
@@ -5790,6 +5884,7 @@
     fogView = r.fog;
     syncFogMenu();
     if ($('reel-chip')) $('reel-chip').remove();
+    if ($('reel-dip')) $('reel-dip').remove();
     document.body.classList.remove('reeling');
     if (done) {
       cam.zoom = r.zoom;
@@ -8004,6 +8099,7 @@
     // opens one as the journal does.
     postcards: function (o) {
       if (o && o.open !== undefined) showPostcard(o.open);
+      if (o && o.sheet) return albumSheet().then(function (c) { return c ? { w: c.width, h: c.height, url: o.url ? c.toDataURL('image/png') : '' } : null; });
       return cardsLoad().map(function (c) { return { at: c.at, where: c.where, res: c.res, day: c.day, bytes: JSON.stringify(c).length, ents: (c.e || []).length }; });
     },
     // The end card's postcard (test hook): its size, what it says, and

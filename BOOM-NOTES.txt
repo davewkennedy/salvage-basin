@@ -1374,3 +1374,16 @@ Merged next 800be11 (already in boom-next but for Dale's last few).
   does not fit; tall screens show the whole of it as before. Measured
   at 1366x768: the line is 180 px and fits; the side panel still has
   no scrollbar (548 of 548). Scratch: boom/st1.json.
+- Reel cuts: each moment opens with a quick dip from black (0.55 s,
+  #reel-dip over the map only), like a cut in a film; none with
+  reduced motion.
+- Album sheet: the journal's Postcards line has "Print the album". It
+  saves one PNG with every postcard on it, four to a row and newest
+  first. Each card has its map with the buildings and people, the
+  place, the result (green for a win, red for a loss), the date, the
+  twist and the medal count, plus the twist's badge. It is drawn from
+  the stored data alone; nothing new goes into storage. The sheet is
+  1718 px wide and 510 px tall for one row, plus 326 px for each
+  further row (60 cards come to 15 rows and about 5.1k px). The
+  smoke test checks a one-card sheet; scratch boom/sh1.json makes 9
+  cards and shows the sheet.

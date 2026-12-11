@@ -660,6 +660,10 @@ body.photo #director-chip { display: none; }
 @media (prefers-reduced-motion: reduce) { #reel-chip.fresh { animation: none; } }
 body.photo #reel-chip { display: none; }
 body.reeling #goal, body.reeling #story-log, body.reeling #place-title { visibility: hidden; }
+#reel-dip { position: absolute; inset: 0; z-index: 6; pointer-events: none; background: #000; opacity: 0; }
+#reel-dip.go { animation: reel-dip .55s ease-out; }
+@keyframes reel-dip { 0% { opacity: 1; } 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { #reel-dip { display: none; } }
 /* Photo mode's roll: this session's pictures as a film strip, keepers
    ringed in grease pencil, and the contact sheet print. */
 #photo-roll span { display: inline-block; min-width: 1.2em; margin-left: 4px; padding: 0 4px; border-radius: 8px;
@@ -983,3 +987,4 @@ body.photo #zone-chip, #stage:has(#endcard) #zone-chip { visibility: hidden !imp
 .title-menu .row.mop-pick { justify-content: center; margin-top: -2px; font-size: 12px; color: var(--muted); }
 .title-menu .mop-pick label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
 .title-menu .mop-pick input { accent-color: #c98a3a; margin: 0; }
+#journal .jr-album #jr-sheet { text-transform: none; letter-spacing: 0; font-size: 12px; margin-left: 8px; }
