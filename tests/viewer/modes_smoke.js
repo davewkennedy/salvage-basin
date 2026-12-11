@@ -215,6 +215,39 @@ async function go(url) {
         'a conceded mission ends on a loss line (' + JSON.stringify(me) + ')');
       const fl = await evalJs('RTS_LOCAL.flags');
       check(fl === 'won_tutorial_1,won_campaign_2', 'won missions go to the next mission as flags (' + fl + ')');
+      // The real carry-over chain (Hank, after Bill's playtest): win
+      // mission 1 in the page with the scripted plan from
+      // campaign_1_winnable (seed 1, its commands at their ticks, clock
+      // flat out), then mission 2 brings the veterans. No hand-made
+      // rts.done. RTS_M1_SCRIPT names the plan (tools/test_web_smoke.sh).
+      const planFile = process.env.RTS_M1_SCRIPT;
+      if (planFile && require('fs').existsSync(planFile)) {
+        const plan = require('fs').readFileSync(planFile, 'utf8');
+        await evalJs(`localStorage.removeItem('rts.done'); RTS_LOCAL.testScript(${JSON.stringify(plan)}, true); 1`);
+        await evalJs(`setTimeout(() => RTS_LOCAL.startMatch({ kind: 'tutorial', mission: 'campaign_1', seed: 1 }), 0); 1`);
+        await sleep(800);
+        st = await waitState((s) => s.map === 'campaign_1.txt');
+        let end = null;
+        for (let i = 0; i < 240 && !end; i++) { await sleep(500); end = await evalJs('RTS_LOCAL.missionEnd'); }
+        const done = await evalJs(`localStorage.getItem('rts.done')`);
+        check(end && end.won === true && /^\{"campaign_1":1\}$/.test(done || ''),
+          'the scripted plan wins mission 1 in the page, and it is remembered (' +
+          JSON.stringify(end) + ', ' + done + ')');
+        await shot('modes-6b-mission1-won.png');
+        await evalJs(`setTimeout(() => RTS_LOCAL.startMatch({ kind: 'tutorial', mission: 'campaign_2' }), 0); 1`);
+        await sleep(800);
+        st = await waitState((s) => s.map === 'campaign_2.txt');
+        let m2 = null;
+        for (let i = 0; i < 40; i++) {
+          await sleep(250);
+          m2 = await evalJs(`({ flags: RTS_LOCAL.flags, log: RTS_LOCAL.storyLog.slice() })`);
+          if (m2.log.some((l) => /Veterans/.test(l))) break;
+        }
+        check(m2.flags === 'won_campaign_1' && m2.log.some((l) => /Veterans of the Green Hollow/.test(l)),
+          'mission 2 then brings the veterans (' + m2.flags + ', ' + m2.log.length + ' lines)');
+      } else {
+        console.log('  (no RTS_M1_SCRIPT: the mission 1 -> 2 chain is not checked)');
+      }
       // Today's map: a link that everyone shares.
       const daily = await evalJs('RTS_LOCAL.dailyMap()');
       check(daily && /^random:(basin|canyon|lakes):20\d{6}:(rot|mirror)$/.test(daily.spec),

@@ -36,8 +36,15 @@ for i in $(seq 1 50); do
 done
 timeout 180 node tests/viewer/local_smoke.js $port "$shots"
 rc=$?
-# Game modes: random maps (the Map menu, ?map= links).
-timeout 180 node tests/viewer/modes_smoke.js $port "$shots" || rc=1
+# Game modes: random maps (the Map menu, ?map= links), and missions. The
+# mission 1 plan (campaign_1_winnable's commands) lets it win mission 1
+# in the page and check the carry-over into mission 2.
+if [ -x build/rts_tests ]; then
+    export RTS_M1_SCRIPT=build-web/m1-plan.txt
+    rm -f "$RTS_M1_SCRIPT"
+    build/rts_tests campaign_1_winnable > /dev/null 2>&1 || echo "campaign_1_winnable failed: no plan"
+fi
+timeout 300 node tests/viewer/modes_smoke.js $port "$shots" || rc=1
 kill $srv
 wait $srv 2> /dev/null
 exit $rc

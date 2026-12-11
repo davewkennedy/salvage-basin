@@ -26,6 +26,11 @@
 var TICK_MS = 50, CATCH_UP = 40, MAX_BEHIND = 2000;
 var api = null, queue = [], gen = 0, running = false, ended = true;
 var nextAt = 0, timer = 0;
+// Test hook (modes_smoke.js, through RTS_LOCAL.testScript): player 1's
+// commands as "tick line" pairs, fed in at those sim ticks, with the
+// clock run as fast as it goes. The worker counts sim ticks itself: a
+// match starts paused, and only "go"/"pause" input change that.
+var script = null, scriptAt = 0, simTick = 0, paused = true, fast = false;
 
 function report(e) {
   postMessage({ type: 'error', message: (e && e.message) || String(e) });
@@ -121,10 +126,25 @@ function handle(m) {
         : api.start(m.seed >>> 0);
       if (rc !== 0) throw new Error('rts_start(' + m.seed + (m.map ? ', ' + m.map : '') + ') returned ' + rc);
       ended = false;
+      simTick = 0;
+      paused = true;
       nextAt = performance.now();
       if (!running) { running = true; loop(); }
     } else if (m.type === 'input') {
-      if (m.gen === gen && !ended) api.input(m.line);
+      if (m.gen === gen && !ended) {
+        if (m.line === 'go' || m.line === 'pause') paused = m.line === 'pause';
+        api.input(m.line);
+      }
+    } else if (m.type === 'script') {
+      if (m.gen === gen) {
+        script = String(m.text || '').split('\n').filter(Boolean).map(function (l) {
+          var sp = l.indexOf(' ');
+          return [+l.slice(0, sp), l.slice(sp + 1)];
+        });
+        scriptAt = 0;
+        while (scriptAt < script.length && script[scriptAt][0] < simTick) scriptAt++;
+        fast = !!m.fast;
+      }
     } else if (m.type === 'replay') {
       postMessage({ type: 'replay', id: m.id, text: api.replay() || '' });
     } else if (m.type === 'compact') {
@@ -148,8 +168,12 @@ function loop() {
   if (ended) { running = false; return; }
   var now = performance.now(), out = '', n = 0;
   try {
-    while (nextAt <= now && n < CATCH_UP) {
+    while ((fast ? n < 400 : nextAt <= now && n < CATCH_UP)) {
+      if (!paused && script) {
+        while (scriptAt < script.length && script[scriptAt][0] === simTick) api.input(script[scriptAt++][1]);
+      }
       var t = api.tick();
+      if (!paused) simTick++;
       if (t) out += t;
       nextAt += TICK_MS;
       n++;
@@ -158,7 +182,7 @@ function loop() {
     report(e);
     ended = true;
   }
-  if (now - nextAt > MAX_BEHIND) nextAt = now;
+  if (fast || now - nextAt > MAX_BEHIND) nextAt = now;
   if (out) {
     postMessage({ type: 'out', text: out, gen: gen });
     // The end block: the match is over, the clock can stop.

@@ -18,6 +18,7 @@
   // for the reload in sessionStorage; otherwise a random seed, as the
   // server does.
   var SEED_KEY = 'rts.nextSeed';
+  var SCRIPT_KEY = 'rts.testScript';  // RTS_LOCAL.testScript (tests only)
   var seed = NaN;
   try {
     seed = parseInt(sessionStorage.getItem(SEED_KEY), 10);
@@ -203,6 +204,15 @@
     //   startMatch({ kind: 'daily', ai }) plays today's map (?map=daily).
     //   dailyMap()   { spec, seed, date } of today's map (UTC days)
     dailyMap: function () { return dailyMap(); },
+    //   testScript(text, fast) test hook: the next match started (after
+    //     startMatch's reload) feeds these "tick line" commands for
+    //     player 1 at those sim ticks, and with fast runs the clock flat
+    //     out (modes_smoke.js plays mission 1 this way).
+    testScript: function (text, fast) {
+      try {
+        sessionStorage.setItem(SCRIPT_KEY, JSON.stringify({ text: String(text), fast: !!fast }));
+      } catch (e) { /* no storage */ }
+    },
     //   tutorials()  [{ id, title, blurb, done }] in play order; done =
     //     won at least once in this browser (localStorage rts.done)
     startMatch: startMatch,
@@ -229,6 +239,12 @@
     var ais = ffaPlayers(mapSpec) > 2 ? aiList.slice(0, ffaPlayers(mapSpec) - 1).join(',') : '';
     worker.postMessage({ type: 'start', seed: seed, gen: gen, map: mapSpec, ai: mission ? 0 : aiLevel,
       flags: flags, ais: ais });
+    var sc = null;
+    try {
+      sc = JSON.parse(sessionStorage.getItem(SCRIPT_KEY));
+      sessionStorage.removeItem(SCRIPT_KEY);
+    } catch (e) { /* none */ }
+    if (sc) worker.postMessage({ type: 'script', gen: gen, text: String(sc.text), fast: !!sc.fast });
   }
 
   function fail(msg) {
@@ -767,7 +783,10 @@
         localStorage.setItem(AI_KEY, String(lv));
         localStorage.setItem(AI_LIST_KEY, [lv, ais[1], ais[2]].join(','));
       }
-      sessionStorage.setItem(SEED_KEY, String(kind === 'random' ? s : seed + 1));
+      // A mission takes a seed only when asked for one (tests); else
+      // the next seed, as New match does.
+      var given = c.seed !== undefined && c.seed !== null && c.seed !== '';
+      sessionStorage.setItem(SEED_KEY, String(kind === 'random' || given ? s : seed + 1));
     } catch (e) { /* no storage: the default map */ }
     dropUrlMap();
     newMatchReload = true;
