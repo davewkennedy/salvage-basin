@@ -110,7 +110,13 @@ OTHER RECORDS
                                            At tick 0 for every ford,
                                            then at each change.
   end tick=<t> winner=<p> hash=<16 hex>    last line; winner -1 = none,
-                                           0 = draw
+                                           0 = draw. Then " stalemate=1"
+                                           if the free-for-all
+                                           stalemate rule ended it, and
+                                           " conceded=<p>[,<p>...]" if
+                                           anyone conceded (in order;
+                                           a person or the computer's
+                                           mop-up). Absent otherwise.
 
 COMMANDS-ONLY REPLAY ("RTSC", version 1; added 2026-12-10)
   RTSC 1
@@ -118,7 +124,8 @@ COMMANDS-ONLY REPLAY ("RTSC", version 1; added 2026-12-10)
   C ...                                    every command, as above
   F <tick> <hash>                          checkpoints: every 200 ticks
                                            (10 s) and the last frame
-  end tick=<t> winner=<p> hash=<16 hex>
+  end tick=<t> winner=<p> hash=<16 hex>    with " stalemate=1" and
+                                           " conceded=..." as above
   Live matches only: the computer players and the scenario re-run from
   the meta line (seed, map, mode with ai=, flags=, style= and
   mopup=1). Made by

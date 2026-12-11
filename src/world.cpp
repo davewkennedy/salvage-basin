@@ -289,6 +289,7 @@ void World::applyCommand(const Command& c) {
         // The player gives up (round 3, Peggy N6): defeated now; the
         // victory check this tick ends the match if one player is left.
         P.defeated = true;
+        noteConcede(c.player);
         break;
     case CmdType::Move: {
         if (ids.empty()) return reject(RejectReason::NoUnits);
@@ -560,6 +561,42 @@ void World::stopMoving(Entity& e) {
     e.hasSlot = false;
     e.path.clear();
     e.pathIdx = 0;
+}
+
+// A concede (round 6, Bill): the AI's mop-up concede was a command no
+// one saw, so the end card said every enemy was destroyed while its
+// yard still stood. Now it is listed (conceded(), the end line's
+// " conceded=") and told: a Conceded story line (id = the player) and
+// a message. Neither is hashed, so no hash changes.
+void World::noteConcede(int p) {
+    conceded_.push_back(uint8_t(p));
+    bool hall = false;
+    for (auto& e : ents_) {
+        if (!e.alive || int(e.owner) != p || !e.built) continue;
+        const KindDef& kd = K(*data_, e);
+        if (!kd.isBuilding()) continue;
+        for (auto t : kd.trains)
+            if (data_->kinds[t].carry > 0) hall = true;
+    }
+    std::string name = playerName(p);
+    if (name.empty()) name = "Player " + std::to_string(p);
+    StoryLine c;
+    c.type = StoryType::Conceded;
+    c.id = std::to_string(p);
+    c.text = name;
+    story_.push_back(c);
+    StoryLine m;
+    m.type = StoryType::Message;
+    m.text = name + (hall ? " concede." : " concede: with their hall gone they cannot rebuild.");
+    story_.push_back(m);
+}
+
+std::string World::concededText() const {
+    if (conceded_.empty()) return std::string();
+    std::string s = " conceded=";
+    for (size_t i = 0; i < conceded_.size(); ++i)
+        s += (i ? "," : "") + std::to_string(conceded_[i]);
+    return s;
 }
 
 // ----------------------------------------------------------------- tick

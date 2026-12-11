@@ -116,6 +116,7 @@ std::string storyText(const World& w, bool all) {
             case StoryType::Convoy: s += "convoy " + l.text + "\n"; break;
             case StoryType::Flood: s += "flood " + l.text + "\n"; break;
             case StoryType::Zone: s += "zone " + l.text + "\n"; break;
+            case StoryType::Conceded: s += "conceded " + l.id + " " + l.text + "\n"; break;
             case StoryType::Weather:
                 s += "storm " + l.id + (l.id == "off" ? "" : " " + std::to_string(l.state)) + "\n";
                 break;
@@ -132,6 +133,11 @@ std::string storyText(const World& w, bool all) {
             for (size_t i = 0; i < w.fordCount(); ++i) s += "flood " + w.fordText(i) + "\n";
         if (w.tick() > 0)
             for (size_t i = 0; i < w.zoneCount(); ++i) s += "zone " + w.zoneText(i) + "\n";
+        for (auto p : w.conceded()) {
+            std::string nm = w.playerName(p);
+            s += "conceded " + std::to_string(p) + " " +
+                 (nm.empty() ? "Player " + std::to_string(p) : nm) + "\n";
+        }
         for (auto& o : w.objectives()) line(o);
         for (auto& m : w.marks()) line(m);
         if (w.stormPhase() != 0) {
@@ -455,9 +461,10 @@ void LiveMatch::tick() {
 }
 
 std::string LiveMatch::finish() {
-    char end[96];
-    std::snprintf(end, sizeof end, "end tick=%u winner=%d hash=%016llx%s", w_.tick(), w_.winner(),
-                  (unsigned long long)w_.hash(), w_.stalemate() ? " stalemate=1" : "");
+    char end[160];
+    std::snprintf(end, sizeof end, "end tick=%u winner=%d hash=%016llx%s%s", w_.tick(),
+                  w_.winner(), (unsigned long long)w_.hash(),
+                  w_.stalemate() ? " stalemate=1" : "", w_.concededText().c_str());
     if (finished_) return end;
     finished_ = true;
     file_.end(w_);

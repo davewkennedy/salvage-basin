@@ -202,6 +202,11 @@ public:
     // (World::endStalemate). stalemate() says it ended that way.
     static constexpr uint32_t STALEMATE_TICKS = 5 * 60 * TICKS_PER_SEC;
     bool stalemate() const { return stalemate_; }
+    // Players who conceded, in order (round 6, Bill: the AI's mop-up
+    // concede was not seen anywhere). Output only: not hashed.
+    const std::vector<uint8_t>& conceded() const { return conceded_; }
+    // " conceded=2[,3]" for an end line; empty if nobody conceded.
+    std::string concededText() const;
     // Dust storms (SDD 13): 0 calm, 1 warned (one is coming), 2 storm.
     // stormChange() = the tick the phase changes next (0: none due).
     int stormPhase() const { return stormPhase_; }
@@ -331,6 +336,7 @@ private:
     void updateFog();
     void checkVictory();
     void endStalemate(bool anyway);
+    void noteConcede(int p);  // conceded_, plus the story lines
     // Scenario (src/scenario.cpp).
     bool resolveScenario(std::string& err);
     void runTriggers();
@@ -418,6 +424,7 @@ private:
     uint32_t stormNext_ = 0, stormLen_ = 0;
     uint32_t lastFight_ = 0;   // last tick any damage was dealt
     bool stalemate_ = false;   // the match ended by the stalemate rule
+    std::vector<uint8_t> conceded_;  // see conceded(); not hashed
     Rng weatherRng_;
 };
 

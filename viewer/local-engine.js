@@ -219,28 +219,35 @@
         'lakes; seed 0 to 4294967295). Playing ';
     }
     if (mapSpec.indexOf('maps/') !== 0) mission = null;
-    // &ai=2 (one opponent) or &ai=3,1,2 (free-for-all, players 2..n):
-    // the skills the sharer played against (Bill CHECK 2-12). For this
-    // match only: the player's own saved choice is not changed.
-    var ua = /[?&]ai=([1-3](?:,[1-3]){0,2})(?:[&#]|$)/.exec(location.search);
-    var uaRaw = /[?&]ai=([^&#]*)/.exec(location.search);
-    if (uaRaw && !ua && !mission) {
+  }
+  // &ai=2 (one opponent) or &ai=3,1,2 (free-for-all, players 2..n):
+  // the skills the sharer played against (Bill CHECK 2-12). Names work
+  // too (&ai=hard, &ai=hard,easy: Bill round 6), and so does &ai= with
+  // no &map= (the saved map, then). For this match only: the player's
+  // own saved choice is not changed.
+  var AI_BY_NAME = { 1: 1, 2: 2, 3: 3, easy: 1, normal: 2, hard: 3 };
+  var uaRaw = /[?&]ai=([^&#]*)/.exec(location.search);
+  if (uaRaw && !mission) {
+    var uaText = uaRaw[1];
+    try { uaText = decodeURIComponent(uaText); } catch (e) { /* bad escape: not a skill */ }
+    var uaList = uaText.toLowerCase().split(','), uaOk = uaList.length <= 3;
+    uaList.forEach(function (v) { if (!Object.prototype.hasOwnProperty.call(AI_BY_NAME, v)) uaOk = false; });
+    if (uaOk) {
+      uaList.forEach(function (v, i) { aiList[i] = AI_BY_NAME[v]; });
+      aiLevel = aiList[0];
+    } else {
       aiNotice += 'Unknown AI skill \'' + safeText(uaRaw[1]) + '\' - using ' +
         AI_NAMES[aiLevel] + '. ';
     }
-    if (ua && !mission) {
-      ua[1].split(',').forEach(function (v, i) { aiList[i] = +v; });
-      aiLevel = aiList[0];
-    }
-    // &aistyle=turtle (or rusher,auto,boomer): the opponents' personality
-    // for this match (easy and hard only; normal has none).
-    var us = /[?&]aistyle=([a-z,]+)(?:[&#]|$)/.exec(location.search);
-    if (us && !mission && aiStyleOk(us[1])) aiStyles = us[1];
-    var usRaw = /[?&]aistyle=([^&#]*)/.exec(location.search);
-    if (usRaw && !mission && !(us && aiStyleOk(us[1]))) {
-      aiNotice += 'Unknown AI plan \'' + safeText(usRaw[1]) +
-        '\' - using the seed\'s pick. ';
-    }
+  }
+  // &aistyle=turtle (or rusher,auto,boomer): the opponents' personality
+  // for this match (easy and hard only; normal has none).
+  var us = /[?&]aistyle=([a-z,]+)(?:[&#]|$)/.exec(location.search);
+  if (us && !mission && aiStyleOk(us[1])) aiStyles = us[1];
+  var usRaw = /[?&]aistyle=([^&#]*)/.exec(location.search);
+  if (usRaw && !mission && !(us && aiStyleOk(us[1]))) {
+    aiNotice += 'Unknown AI plan \'' + safeText(usRaw[1]) +
+      '\' - using the seed\'s pick. ';
   }
   // The &ai= part of a share link for a map spec.
   function aiParam(spec, ais, st) {
@@ -307,6 +314,9 @@
     //                plain line on a concede), else null
     //   spawned      ids of units and buildings made by mission
     //                triggers (not trained)
+    //   conceded     [p, ...] players who conceded, in order (a human
+    //                concede or the AI's mop-up concede; @T "conceded
+    //                <p> <name>", end line " conceded=2,3"); [] if none
     //   endHow       'stalemate' when the free-for-all stalemate rule
     //                ended the match (end line " stalemate=1"), else ''
     //   campaignDone() true once every mission of the first arc (the
@@ -383,6 +393,7 @@
     nextMission: mission && MISSIONS.indexOf(mission) + 1 < MISSIONS.length ? MISSIONS[MISSIONS.indexOf(mission) + 1].id : '',
     missionEnd: null,
     spawned: [],
+    conceded: [],
     ai: aiLevel,     // the AI skill for skirmish and random maps
     ais: aiList.slice(),  // free-for-all: skills of players 2, 3, 4
     players: ffaPlayers(mapSpec),  // 2, or 3-4 in a free-for-all
@@ -564,6 +575,8 @@
       stormState = { phase: 'off', untilTick: 0 };
       api.storm = 'off';
       api.endHow = / stalemate=1/.test(text) ? 'stalemate' : '';
+      var ce = / conceded=([\d,]+)/.exec(text);
+      if (ce) ce[1].split(',').forEach(function (v) { noteConceded(+v); });
       g.endLine = text;
       // The mission's own last words, for the end card: the message its
       // win or lose trigger gave as it ended. An end with no such words
@@ -701,6 +714,10 @@
   // and resources as {key}: the header's display names replace them.
   var storyEl = null, objs = [], marks = {}, msgs = [], storyTitle = '';
   var seenMarks = {}, lastMsg = '', lastMsgTick = -1;
+  // The engine's line after "conceded <p>" is its concede message: shown
+  // for another player's concede, never for our own, and never taken as
+  // a mission's last words for the end card.
+  var concedeMsg = 0;
   // A new map flag: glide the camera to it (Bill, CHECK 6: the second
   // flag of tutorial 1 was off screen before panning is taught).
   // The first flag of a mission (said in its first two seconds) frames
@@ -923,11 +940,17 @@
     stormTimer = setInterval(tickChip, 500);
   }
 
+  // A player gave up (@T "conceded <p>" or the end line): listed once.
+  function noteConceded(p) {
+    if (p > 0 && api.conceded.indexOf(p) < 0) api.conceded.push(p);
+  }
+
   function story(lines, tick) {
     if (document.readyState === 'loading') {
       document.addEventListener('DOMContentLoaded', function () { story(lines, tick); });
       return;
     }
+    concedeMsg = 0;  // a "conceded" line in a reset block has no message after it
     if (tick >= 0) simTick = Math.max(simTick, tick);
     if (!storyRoot()) return;
     // A mission: the skirmish goal box does not apply.
@@ -978,6 +1001,10 @@
           if (zat < 0) zl.push(zn); else zl[zat] = zn;
           api.zonesVersion++;
         }
+      } else if (tag === 'conceded') {
+        // "conceded <p> <name>" (round 6, Bill): a player gave up.
+        noteConceded(+f[0]);
+        concedeMsg = +f[0] || 0;
       } else if (tag === 'reset') {
         objs = [];
         api.night = api.convoy = api.fords = api.zones = null;  // the full block says them again
@@ -994,6 +1021,9 @@
         if (storyTitle !== rest) showBanner(rest);
         storyTitle = rest;
         api.storyTitle = rest;
+      } else if (tag === 'msg' && concedeMsg) {
+        if (concedeMsg !== 1) { addMessage(rest); api.storyLog.push(storyText(rest)); }
+        concedeMsg = 0;
       } else if (tag === 'msg') {
         addMessage(rest);
         api.storyLog.push(storyText(rest));
@@ -1079,7 +1109,10 @@
       var blob = new Blob([text], { type: 'application/octet-stream' });
       var a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
-      a.download = 'salvage-basin-' + (mapSpec ? mapSpec.replace(/^maps\//, '').replace(/[:.]/g, '-') : 'seed-' + seed) + ext;
+      // "maps/campaign_8.txt" -> "salvage-basin-campaign_8.rtsc" (Bill
+      // round 6: the ".txt" came out as "-txt").
+      a.download = 'salvage-basin-' + (mapSpec ? mapSpec.replace(/^maps\//, '').replace(/\.txt$/, '')
+        .replace(/[:.]/g, '-') : 'seed-' + seed) + ext;
       document.body.appendChild(a);
       a.click();
       a.remove();
