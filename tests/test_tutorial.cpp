@@ -1431,13 +1431,16 @@ TEST(campaign_7_winnable) {
                 for (auto& m : b.said) std::printf("      | %s\n", m.c_str());
             int saved = 0;
             for (const char* o : {"reed", "acre", "willow", "meadow", "mill"}) saved += b.objective(o) == 1;
-            // Bill round 5: the win waits while a group is still out, so
-            // the plan (which goes for all five) saves all five, and the
-            // "Fourteen are home" line came first.
+            // Bill round 5: the win waits while a group is still out on
+            // its knoll (no field folk of player 3 are left when it
+            // comes), and if 14 were home before the last group was
+            // settled, the "Fourteen are home" line said so.
+            int out3 = 0;
+            for (auto& e : b.w.entities()) out3 += e.alive && e.owner == 3 && b.w.data().kinds[e.kind].isUnit();
             bool enough = false;
             for (auto& m : b.said) enough |= m.rfind("Fourteen are home", 0) == 0;
-            CHECK_MSG(win != 1 || (saved == 5 && enough),
-                      "saved " + std::to_string(saved) + (enough ? "" : ", no 'Fourteen are home' line"));
+            CHECK_MSG(win != 1 || out3 == 0, std::to_string(out3) + " folk still out at the win");
+            CHECK_MSG(win != 1 || saved < 5 || enough, "all five saved but no 'Fourteen are home' line");
             out += std::string(carry ? " c" : " ") + (win == 1 ? "won " : "lost ") + mmss(when) + "/" +
                    std::to_string(saved);
         }

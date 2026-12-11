@@ -608,7 +608,7 @@
   }
 
   // --------------------------------------------------------- commands
-  var TYPES = { move: 0, stop: 1, gather: 2, attack: 3, build: 4, train: 5, rally: 6, concede: 7 };
+  var TYPES = { move: 0, stop: 1, gather: 2, attack: 3, build: 4, train: 5, rally: 6, concede: 7, attackmove: 8 };
   function int(v, lo, hi) {
     var n = Number(v);
     if (!(Math.floor(n) === n && isFinite(n)) || n < lo || n > hi) throw new Error('bad number ' + v);

@@ -230,6 +230,18 @@ async function go(url) {
       check(sty.s[2] && sty.s[2].id === 'turtle' && sty.s[2].name === 'Wall-keepers' &&
         sty.s[2].text.length > 20 && sty.asked === 'turtle' && sty.meta === 'turtle',
         'startMatch: a chosen AI personality, named in RTS_LOCAL.aiStyle (' + JSON.stringify(sty) + ')');
+      // Attack-move by name (Bill round 5): the unit walks with order 6.
+      const amId = await evalJs(`(() => { const r = RtsViewer.state().rep, f = r.frames[r.frames.length - 1];
+        let id = 0; f.ents.forEach((e) => { if (e.owner === 1 && r.kinds[e.kind].cat === 'u' && !id) id = e.id; });
+        RTS_LOCAL.post('cmd', { type: 'attackmove', units: [id], x: 30, y: 30 }); return id; })()`);
+      let am = null;
+      for (let i = 0; i < 40 && !am; i++) {
+        await sleep(150);
+        am = await evalJs(`(() => { const r = RtsViewer.state().rep, f = r.frames[r.frames.length - 1];
+          const e = f.ents.get(${amId}); return e && e.order === 6 ? { order: e.order, ox: e.ox, oy: e.oy } : null; })()`);
+      }
+      check(amId > 0 && am && am.ox === 30 && am.oy === 30,
+        'an attack-move posted by name walks with order 6 (' + amId + ', ' + JSON.stringify(am) + ')');
       // Free-for-all: 4 players, each computer player its own skill.
       const badFfa = await evalJs(`RTS_LOCAL.startMatch({ kind: 'random', players: 5 })`);
       check(badFfa === false, 'startMatch refuses 5 players');
