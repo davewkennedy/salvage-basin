@@ -22,6 +22,7 @@
 //                                      warnings, then the verdict line
 // Returned pointers stay valid until the next call of the same function
 // (rts_tick, rts_replay or rts_verify).
+#include <cctype>
 #include <cstdio>
 #include <memory>
 #include <string>
@@ -43,6 +44,7 @@ std::string g_ret;      // what rts_tick returned last
 std::string g_replay;   // what rts_replay returned last
 std::string g_verify;   // what rts_verify returned last
 int g_aiLevel = 0;      // rts_set_ai: for the next match
+std::string g_flags;    // rts_set_flags: for the next match
 
 void endMatch() {
     g_match.reset();
@@ -64,6 +66,7 @@ EMSCRIPTEN_KEEPALIVE int rts_start_map(unsigned seed, const char* map) {
     s.seed = seed;
     if (map && *map) s.mapPath = map;
     s.aiLevel = g_aiLevel;
+    s.flags = g_flags;
     g_rf = std::fopen(kReplayPath, "wb");
     if (!g_rf) return 2;
     auto m = std::make_unique<LiveMatch>();
@@ -83,6 +86,12 @@ EMSCRIPTEN_KEEPALIVE int rts_start(unsigned seed) { return rts_start_map(seed, n
 // The computer players' skill for the matches started after it: 1 easy,
 // 2 normal, 3 hard, 0 = the map's (the default).
 EMSCRIPTEN_KEEPALIVE void rts_set_ai(int level) { g_aiLevel = level >= 0 && level <= 3 ? level : 0; }
+// Match flags for the next rts_start / rts_start_map ("a,b"; "" = none).
+EMSCRIPTEN_KEEPALIVE void rts_set_flags(const char* flags) {
+    g_flags.clear();
+    for (const char* p = flags ? flags : ""; *p; ++p)
+        if (std::isalnum(static_cast<unsigned char>(*p)) || *p == '_' || *p == ',') g_flags += *p;
+}
 
 EMSCRIPTEN_KEEPALIVE void rts_input(const char* line) {
     if (!g_match || !line) return;

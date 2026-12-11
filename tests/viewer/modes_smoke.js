@@ -98,7 +98,7 @@ async function go(url) {
 
       // Title-screen hooks: tutorials() and startMatch().
       const tl = await evalJs('RTS_LOCAL.tutorials()');
-      check(Array.isArray(tl) && tl.length >= 6 && tl.every((m) => m.id && m.title && m.blurb && typeof m.done === 'boolean'),
+      check(Array.isArray(tl) && tl.length >= 7 && tl.every((m) => m.id && m.title && m.blurb && typeof m.done === 'boolean'),
         'RTS_LOCAL.tutorials() lists the missions (' + (tl && tl.length) + ')');
       const bad = await evalJs(`RTS_LOCAL.startMatch({ kind: 'tutorial', mission: 'nope' })`);
       check(bad === false, 'startMatch refuses an unknown mission');
@@ -145,6 +145,7 @@ async function go(url) {
       check(ai.level === 3 && ai.meta === 3 && /Hard AI/.test(ai.button),
         'startMatch: a hard AI, in the replay header too (' + JSON.stringify(ai) + ')');
       // Campaign mission 1: its story starts, and the storm chip is quiet.
+      await evalJs(`localStorage.setItem('rts.done', JSON.stringify({ tutorial_1: 1, campaign_2: 1 })); 1`);
       await evalJs(`setTimeout(() => RTS_LOCAL.startMatch({ kind: 'tutorial', mission: 'campaign_1' }), 0); 1`);
       await sleep(800);
       st = await waitState((s) => s.map === 'campaign_1.txt');
@@ -159,6 +160,8 @@ async function go(url) {
         camp.marks.indexOf('hollow') >= 0 && camp.storm === 'off',
         'campaign mission 1 starts with its story (' + JSON.stringify(camp) + ')');
       await shot('modes-6-campaign.png');
+      const fl = await evalJs('RTS_LOCAL.flags');
+      check(fl === 'won_tutorial_1,won_campaign_2', 'won missions go to the next mission as flags (' + fl + ')');
       // Today's map: a link that everyone shares.
       const daily = await evalJs('RTS_LOCAL.dailyMap()');
       check(daily && /^random:(basin|canyon|lakes):20\d{6}:(rot|mirror)$/.test(daily.spec),

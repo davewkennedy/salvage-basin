@@ -88,6 +88,11 @@ do objective hold Keep your {hq} standing for 8 minutes
 do mark gate 27 19 Canyon gate
 do reveal 1 30 6 55 33 8
 
+trigger veterans
+when flag won_campaign_1
+do message Veterans of the Green Hollow have come to help hold the road.
+do spawn ranged_a 1 14 20 2
+
 trigger wave1
 when time >= 75
 do message Dust riders at the east end of the canyon!

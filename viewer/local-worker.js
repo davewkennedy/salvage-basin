@@ -5,7 +5,8 @@
 //                                      or rts_start_map(seed, map) when
 //                                      map is set (a maps/ file or a
 //                                      random map spec); ai = AI skill
-//                                      (rts_set_ai: 0 the map's, 1-3)
+//                                      (rts_set_ai: 0 the map's, 1-3);
+//                                      flags = "a,b" (rts_set_flags)
 //        { type: 'input', line, gen }  rts_input(line): cmd/full/go/pause
 //        { type: 'replay', id }        rts_replay()
 //   out: { type: 'engine', name }      'wasm' or 'standin'
@@ -58,6 +59,7 @@ function wrap(M) {
       start: M.cwrap('rts_start', 'number', ['number']),
       startMap: M._rts_start_map ? M.cwrap('rts_start_map', 'number', ['number', 'string']) : null,
       setAi: M._rts_set_ai ? M.cwrap('rts_set_ai', null, ['number']) : null,
+      setFlags: M._rts_set_flags ? M.cwrap('rts_set_flags', null, ['string']) : null,
       input: M.cwrap('rts_input', null, ['string']),
       tick: M.cwrap('rts_tick', 'string', []),
       replay: M.cwrap('rts_replay', 'string', [])
@@ -97,6 +99,7 @@ function handle(m) {
     if (m.type === 'start') {
       gen = m.gen;
       if (api.setAi) api.setAi(m.ai | 0);
+      if (api.setFlags) api.setFlags(String(m.flags || ''));
       var rc = m.map && api.startMap ? api.startMap(m.seed >>> 0, String(m.map))
         : api.start(m.seed >>> 0);
       if (rc !== 0) throw new Error('rts_start(' + m.seed + (m.map ? ', ' + m.map : '') + ') returned ' + rc);

@@ -162,6 +162,11 @@ bool parseScenarioLine(const std::vector<std::string>& w, const std::string& raw
                 if (!toInt(w[3], v) || v < 0) return bad("fired: seconds must be >= 0");
                 c.n = secs(v);
             }
+        } else if (t == "flag") {
+            c.type = CondType::Flag;
+            if (w.size() != 3 || w[2] == "!" || w[2].empty()) return bad("expected 'when flag [!]<name>'");
+            c.n = w[2][0] == '!' ? 0 : 1;
+            c.ref = c.n ? w[2] : w[2].substr(1);
         } else {
             return bad("unknown condition '" + t + "'");
         }
@@ -277,7 +282,7 @@ bool World::resolveScenario(std::string& err) {
     };
     for (auto& t : scen_.triggers) {
         for (auto& c : t.when) {
-            if (c.type != CondType::Time && c.type != CondType::Fired &&
+            if (c.type != CondType::Time && c.type != CondType::Fired && c.type != CondType::Flag &&
                 (c.player < 1 || c.player > np))
                 return fail(t, "no player " + std::to_string(c.player));
             if (!c.what.empty() && !what(c.what, c.whatKind))
@@ -351,6 +356,10 @@ bool World::condHolds(const TrigCond& c) const {
         case CondType::Fired: {
             uint32_t at = firedAt_[size_t(c.refIndex)];
             return at != NEVER && tick_ >= at + uint32_t(c.n);
+        }
+        case CondType::Flag: {
+            bool set = std::find(scen_.flags.begin(), scen_.flags.end(), c.ref) != scen_.flags.end();
+            return set == (c.n != 0);
         }
         case CondType::Lost: {
             int32_t n = 0;

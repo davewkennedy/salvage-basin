@@ -26,6 +26,9 @@ struct LiveSetup {
     // 0 = what the map says (MapPlayer::ai). Saved in the replay's meta
     // line as ai=N (only when set), so --verify replays it the same.
     int aiLevel = 0;
+    // Match flags for the scenario ("when flag"), comma-separated, e.g.
+    // "won_campaign_1,won_campaign_2". Saved in the meta line as flags=.
+    std::string flags;
 };
 
 // "cmd <type> <units|-> <x> <y> <target> <kind> <queue>" -> Command.

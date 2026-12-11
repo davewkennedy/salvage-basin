@@ -6,6 +6,7 @@
 //
 //   rts_live [--map F] [--data F] [--seed N] [--names F] [--every N]
 //            [--out F] [--rate TICKS_PER_SECOND] [--ai 1|2|3]
+//            [--flags a,b]  match flags for the scenario ("when flag")
 //   rts_live --verify F     re-run a saved live replay from its commands
 //                           and check the final hash (determinism).
 //   rts_live --lockstep ... no clock: stdin is read in order, and each
@@ -110,6 +111,7 @@ int main(int argc, char** argv) {
         };
         if (!std::strcmp(argv[i], "--map")) s.mapPath = next();
         else if (!std::strcmp(argv[i], "--ai")) s.aiLevel = std::atoi(next());
+        else if (!std::strcmp(argv[i], "--flags")) s.flags = next();
         else if (!std::strcmp(argv[i], "--data")) s.dataPath = next();
         else if (!std::strcmp(argv[i], "--seed")) s.seed = std::strtoull(next(), nullptr, 10);
         else if (!std::strcmp(argv[i], "--names")) s.namesPath = next();

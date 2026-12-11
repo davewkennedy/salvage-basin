@@ -1,0 +1,208 @@
+map 1
+// Campaign mission 3: Three Springs. Take and hold all three
+// springs of the basin against the Rust Gate (normal AI) to win.
+size 64 48
+rows
+################################################################
+................................................................
+................................................................
+................................................................
+................................................................
+................................................................
+..............#####.................###.........................
+............#########...............###.........................
+...........###.....###..............###.........................
+...........##.......##..............###.........................
+..........##.........##.............###.........................
+....................................###.........................
+....................................###.........................
+....................................###.........................
+..........##.........##.............###.........................
+...........##.......##..........................................
+...........###.....###..........................................
+............#########...........................................
+..............#####...........#####.............................
+............................#########...........................
+...........................###.....###..........................
+...........................##.......##..........................
+.......~~~................##.........##................~~~......
+......~~~~~...........................................~~~~~.....
+......~~~~~...........................................~~~~~.....
+......~~~~~...........................................~~~~~.....
+.......~~~................##.........##................~~~......
+...........................##.......##..........................
+...........................###.....###..........................
+............................#########...........................
+..............................#####...........#####.............
+............................................#########...........
+...........................................###.....###..........
+.........................###...............##.......##..........
+.........................###..............##.........##.........
+.........................###....................................
+.........................###....................................
+.........................###....................................
+.........................###..............##.........##.........
+.........................###...............##.......##..........
+.........................###...............###.....###..........
+.........................###................#########...........
+..............................................#####.............
+................................................................
+................................................................
+................................................................
+................................................................
+################################################################
+end
+player 1 stock 300 300 100 50
+player 2 stock 300 300 100 100 ai normal
+entity hq 1 4 39
+entity shelter 1 9 42
+entity trainer_a 1 10 36
+entity worker 1 8 38
+entity worker 1 8 39
+entity worker 1 8 40
+entity worker 1 8 41
+entity worker 1 9 37
+entity melee_a 1 14 38
+entity ranged_a 1 14 40
+entity node_a 0 3 33
+entity node_a 0 4 33
+entity node_b 0 14 43
+entity node_b 0 15 43
+entity node_b 0 16 43
+entity node_b 0 14 44
+entity node_b 0 15 44
+entity node_b 0 16 44
+entity node_d 0 3 44
+entity node_d 0 4 44
+entity node_a 0 15 11
+entity node_a 0 16 11
+entity node_a 0 15 12
+entity node_a 0 16 12
+entity node_a 0 31 23
+entity node_a 0 32 23
+entity node_a 0 31 24
+entity node_a 0 32 24
+entity node_a 0 47 35
+entity node_a 0 48 35
+entity node_a 0 47 36
+entity node_a 0 48 36
+entity node_b 0 40 22
+entity node_b 0 41 22
+entity node_b 0 40 23
+entity node_b 0 41 23
+entity node_b 0 22 26
+entity node_b 0 23 26
+entity node_b 0 22 27
+entity node_b 0 23 27
+entity node_c 0 4 14
+entity node_c 0 5 14
+entity node_c 0 4 15
+entity node_c 0 5 15
+entity hq 2 56 5
+entity shelter 2 52 3
+entity trainer_a 2 54 10
+entity worker 2 53 8
+entity worker 2 53 9
+entity worker 2 54 9
+entity worker 2 55 9
+entity worker 2 52 9
+entity melee_a 2 50 12
+entity ranged_a 2 51 12
+entity node_a 0 59 12
+entity node_a 0 60 12
+entity node_b 0 46 2
+entity node_b 0 47 2
+entity node_b 0 48 2
+entity node_b 0 46 3
+entity node_b 0 47 3
+entity node_b 0 48 3
+entity node_d 0 60 2
+entity node_d 0 61 2
+entity node_c 0 58 31
+entity node_c 0 59 31
+entity node_c 0 58 32
+entity node_c 0 59 32
+
+title Mission 3: Three Springs
+weather storms
+springs refill
+victory standard
+
+trigger intro
+do message The dry season is at its worst. Whoever holds the three springs of the basin holds the basin.
+do message The Rust Gate knows it too, and this time they come with everything.
+do objective springs Hold all three springs at once (no enemy near), three times, 30 seconds apart
+do objective gate Or destroy the {hq} of the Rust Gate
+do mark north 16 12 North spring
+do mark heart 32 24 Heart spring
+do mark south 48 36 South spring
+
+trigger saltroad
+when flag won_campaign_2
+do message The salt caravan you saved pays its debt: water and scrap for the war chest.
+do give 1 0 200
+do give 1 1 200
+
+trigger hollow
+when flag won_campaign_1
+do message The Green Hollow sends its veterans.
+do spawn melee_a 1 14 36 2
+
+trigger hold1
+when time >= 20
+when area 1 any 12 8 20 16 >= 1
+when area 2 any 12 8 20 16 == 0
+when area 1 any 28 20 36 28 >= 1
+when area 2 any 28 20 36 28 == 0
+when area 1 any 44 32 52 40 >= 1
+when area 2 any 44 32 52 40 == 0
+do message All three springs fly our banner! Hold them. (1 of 3)
+do message The Rust Gate is sounding the war horns.
+do spawn melee_a 2 58 16 4
+do spawn ranged_a 2 58 18 3
+do send 2 32 24
+
+trigger hold2
+when fired hold1 30
+when area 1 any 12 8 20 16 >= 1
+when area 2 any 12 8 20 16 == 0
+when area 1 any 28 20 36 28 >= 1
+when area 2 any 28 20 36 28 == 0
+when area 1 any 44 32 52 40 >= 1
+when area 2 any 44 32 52 40 == 0
+do message Still ours. (2 of 3) One more watch.
+do storm 10 40
+do spawn fast_a 2 60 30 4
+do spawn melee_a 2 58 14 3
+do send 2 48 36
+
+trigger hold3
+when fired hold2 30
+when area 1 any 12 8 20 16 >= 1
+when area 2 any 12 8 20 16 == 0
+when area 1 any 28 20 36 28 >= 1
+when area 2 any 28 20 36 28 == 0
+when area 1 any 44 32 52 40 >= 1
+when area 2 any 44 32 52 40 == 0
+do complete springs
+do unmark north
+do unmark heart
+do unmark south
+do message The springs are ours. The Rust Gate sues for peace, and the basin will drink. The end.
+do win 1
+
+trigger razed
+when buildings 2 hq == 0
+do complete gate
+do message The Rust Gate has fallen. The springs are ours. The end.
+do win 1
+
+trigger lostheart
+when fired hold1
+when area 2 army 28 20 36 28 >= 4
+do message The Rust Gate is at the Heart spring!
+
+trigger fallen
+when buildings 1 hq == 0
+do message Our {hq} has fallen. The springs belong to the Rust Gate now.
+do lose 1

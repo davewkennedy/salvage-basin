@@ -685,7 +685,10 @@ and a loss; a hard AI in the player's seat wins it in the tests).
 Mission 2, maps/campaign_2.txt, "The Salt Road" (hold for eight
 minutes against waves; doing nothing loses, a hard AI holds).
 CMP-002 built in the web build only (won missions are kept per browser,
-localStorage). CMP-003 not started.
+localStorage). CMP-003 built as match flags: a scenario tests
+"when flag won_<mission>"; the web build sets one per won mission, and
+the replay records them. Mission 3, maps/campaign_3.txt, "Three
+Springs" (hold three springs at three watches, or raze the rival).
 
 4.3 Phase 4: random maps  (area RMG)
 SRS-RMG-001  The game shall generate a playable map from a seed and a

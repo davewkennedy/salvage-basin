@@ -305,3 +305,28 @@ TEST(scenario_deterministic_and_snapshot) {  // SRS-TRG-010
     for (int i = 0; i < 300; ++i) d.step();
     CHECK(d.hash() != b.hash());
 }
+
+TEST(scenario_match_flags) {  // SRS-CMP-003: carry-over by match flags
+    const char* text =
+        "trigger vet\nwhen flag won_campaign_1\ndo give 1 0 100\n"
+        "trigger fresh\nwhen flag !won_campaign_1\ndo give 1 1 100\n";
+    for (int withFlag = 0; withFlag < 2; ++withFlag) {
+        MapDef m;
+        std::string perr;
+        REQUIRE(MapDef::parse(mapText(text), "t.txt", m, perr));
+        if (withFlag) m.scenario.flags = {"won_tutorial_1", "won_campaign_1"};
+        World w;
+        std::string err;
+        REQUIRE(World::create(t::data(), m, 1, w, err));
+        int32_t a0 = w.player(1).stock[0], b0 = w.player(1).stock[1];
+        w.step();
+        CHECK(w.player(1).stock[0] - a0 == (withFlag ? 100 : 0));
+        CHECK(w.player(1).stock[1] - b0 == (withFlag ? 0 : 100));
+    }
+    ScenarioDef sc;
+    std::string err;
+    bool known;
+    sc.triggers.push_back({});
+    CHECK(!parseScenarioLine({"when", "flag"}, "when flag", 1, sc, err, known));
+    CHECK(!parseScenarioLine({"when", "flag", "!"}, "when flag !", 1, sc, err, known));
+}
