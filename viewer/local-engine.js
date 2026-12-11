@@ -712,9 +712,9 @@
     if (!window.RtsViewer || !RtsViewer.camera || !RtsViewer.state) return;
     var st = RtsViewer.state(), c0 = st.cam, t0 = 0;
     if (!c0) return;
-    // The opening flag: Boomhauer's frameFlag shows the flag and our
-    // units, clear of the boxes (false in tilt view: glide as before).
-    if (simTick <= 40 && RtsViewer.frameFlag && RtsViewer.frameFlag(x, y)) return;
+    // Every flag: Boomhauer's frameFlag shows the flag and our units,
+    // clear of the boxes (false in tilt view: glide as before).
+    if (RtsViewer.frameFlag && RtsViewer.frameFlag(x, y)) return;
     var tx = x + 0.5, ty = y + 0.5, z1 = c0.zoom;
     var home = simTick <= 40 ? homeTile(st.rep) : null;
     var cv = document.getElementById('map'), r = cv && cv.getBoundingClientRect();
@@ -1271,7 +1271,12 @@
       opt('', 'Any (the seed picks)', aiStyles.indexOf(',') < 0 ? aiStyles : '') +
       opt('rusher', 'Raiders: early and often', aiStyles) +
       opt('boomer', 'Builders: big camp, late army', aiStyles) +
-      opt('turtle', 'Wall-keepers: walls and riders', aiStyles) + '</select></label></div>' +
+      opt('turtle', 'Wall-keepers: walls and riders', aiStyles) + '</select></label>' +
+      // Mop-up (NEXT-NOTES 36): a beaten opponent concedes.
+      '<label id="mm-mopup-row" style="display:block;margin:2px 0" title="A beaten opponent makes a ' +
+      'last stand, then concedes, instead of leaving stragglers to hunt down">' +
+      '<input type="checkbox" id="mm-mopup"' + (mopUp ? ' checked' : '') + '> End it when they\'re beaten' +
+      '</label></div>' +
       '<div id="mm-link" style="font-size:12px;margin:8px 0;word-break:break-all;opacity:.85"></div>' +
       '<div style="text-align:right;margin-top:8px"><button id="mm-cancel">Cancel</button> ' +
       '<button id="mm-start" style="font-weight:bold">Start match</button></div>';
@@ -1284,7 +1289,7 @@
       return { kind: kind, style: q('mm-style').value, sym: q('mm-sym').value,
         seed: s >= 0 && s < 4294967296 ? s : -1, mission: q('mm-mission').value, ai: +q('mm-ai').value,
         players: kind === 'random' ? n : 2, ais: [+q('mm-ai').value, +q('mm-ai3').value, +q('mm-ai4').value],
-        aiStyle: q('mm-plan').value };
+        aiStyle: q('mm-plan').value, mopUp: kind === 'tutorial' ? null : q('mm-mopup').checked };
     };
     // Free-for-all rows: shown for a random map with 3 or 4 players.
     var showRows = function () {
@@ -1294,6 +1299,7 @@
       q('mm-ai4-row').hidden = n < 4;
       q('mm-ai-row').firstChild.nextSibling.textContent = n > 2 ? 'Opponent 2 ' : 'Opponent ';
       // Missions keep their own AI; normal has no plan to pick.
+      q('mm-mopup-row').hidden = c.kind === 'tutorial';  // missions keep their own AI
       q('mm-plan-row').hidden = c.kind === 'tutorial' || c.ais.slice(0, n - 1).every(function (v) {
         return v === 2;
       });

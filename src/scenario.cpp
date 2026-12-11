@@ -480,7 +480,9 @@ bool World::resolveScenario(std::string& err) {
             }
             if (c.type != CondType::Time && c.type != CondType::Fired && c.type != CondType::Flag &&
                 c.type != CondType::ConvoyDue &&
-                (c.player < (c.type == CondType::Held ? 0 : 1) || c.player > np))
+                // Player 0 (nature) for "held" (nobody) and "area" (the
+                // nodes left somewhere: mission 5's home heaps).
+                (c.player < (c.type == CondType::Held || c.type == CondType::Area ? 0 : 1) || c.player > np))
                 return fail(t, "no player " + std::to_string(c.player));
             if (!c.what.empty() && !what(c.what, c.whatKind))
                 return fail(t, "unknown kind '" + c.what + "'");
@@ -781,9 +783,10 @@ void World::doAction(const TrigAct& a) {
             if (convoyHalted_) break;
             // A halt soon after the last one ended (raiders flickering in
             // and out of sight at night) takes up the same countdown and
-            // is not told again (Bill, playtest 4).
+            // is not told again (Bill, playtest 4; round 5: 10 s was too short
+            // at the Ash Steps, two lines 22 s apart, so 30 s).
             const bool again = convoyLastPress_ > tick_ &&
-                               tick_ < convoyGoneAt_ + uint32_t(10 * TICKS_PER_SEC);
+                               tick_ < convoyGoneAt_ + uint32_t(30 * TICKS_PER_SEC);
             convoyHalted_ = true;
             convoySince_ = again ? convoyLastSince_ : tick_;
             convoyPress_ = again ? convoyLastPress_ : tick_ + uint32_t(a.n);
