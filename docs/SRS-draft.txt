@@ -682,6 +682,8 @@ Priority: P1 for phase 3 (CMP-003 P2).
 Status 2026-12-10: CMP-001 built: maps/campaign_1.txt, "The Dry
 Season" (intro, three objectives, a scripted dust storm, raids, a win
 and a loss; a hard AI in the player's seat wins it in the tests).
+Mission 2, maps/campaign_2.txt, "The Salt Road" (hold for eight
+minutes against waves; doing nothing loses, a hard AI holds).
 CMP-002 built in the web build only (won missions are kept per browser,
 localStorage). CMP-003 not started.
 

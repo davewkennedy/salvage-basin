@@ -21,16 +21,23 @@ WHAT'S NEW
    (1) First steps, (2) Water and scrap, (3) Build a camp, (4) Hold the
    line. The web build shows a title banner, an objectives box, the
    last three messages and flags on the map.
-4. Campaign mission 1, "The Dry Season".
-   Race the Rust Gate clan to the springs of the Green Hollow. A
-   scripted dust storm at 1:40, store 600 water while raids come every
-   3 minutes, then raze their HQ. You lose if your HQ falls.
+4. Campaign missions 1 and 2.
+   "The Dry Season": race the Rust Gate clan to the springs of the
+   Green Hollow. A scripted dust storm at 1:40, store 600 water while
+   raids come every 3 minutes, then raze their HQ. You lose if your HQ
+   falls.
+   "The Salt Road": hold a canyon camp for eight minutes against four
+   raider waves and a squall, with a supply drop at 5:00. Doing nothing
+   loses; a hard AI in your seat holds.
+   Won missions get a tick in the Map menu (kept per browser).
 5. Dust storms and water.
    A storm is warned 25 s ahead. For 40-60 s, sight drops to 2/5 and
    units move at 70%. The first storm comes 5-7 minutes in, then one
    every 4-6 minutes, all from the match seed. Springs refill 5 every
-   10 s. Random maps and campaign 1 have both. The web build shows a
-   countdown chip and a moving dust haze.
+   10 s. Random maps and campaign 1 have both; mission 2 has storms.
+   local-engine.js shows a countdown chip and messages. Boomhauer's
+   canvas draws the storm itself (from RTS_LOCAL.storm). Hard AI
+   attacks under the cover of a storm.
 6. AI levels: easy, normal (exactly the old AI) and hard.
    Hard keeps more workers, builds a second trainer and forward
    drop-offs, counters what it sees, gathers what it is short of,
@@ -56,13 +63,14 @@ HOW TO TRY IT
 
 TESTS
 ------------------------------------------------------------------------------
-84 unit tests, plus CTest 8/8 (mapgen_check is new). Wasm parity
+86 unit tests, plus CTest 8/8 (mapgen_check is new). Wasm parity
 passes. Web smoke and modes smoke pass; modes smoke covers the Map
 menu, tutorial 1 to its first objective, a hard AI on a random map, and
-the campaign start. check_no_float is green. The perf hash is unchanged
-(a3477cae2c731791). The 12 saved replays in rts-game/matches verify as
-before: 6 match, and 6 older ones mismatched before this run too
-(the 12-08 build gives the same split).
+the campaign start. check_no_float is green. Normal AI is unchanged:
+the two-AI determinism test still ends at hash a3477cae2c731791. The
+12 saved replays in rts-game/matches verify as before: 6 match, and
+the 6 older ones mismatched before this run too (the 12-08 build gives
+the same split).
 
 JUDGEMENT CALLS (David: change any of these)
 ------------------------------------------------------------------------------
@@ -98,5 +106,4 @@ KNOWN GAPS / NEXT
   them and tutorials() reports done. Nothing carries between missions.
 - Only hard uses storms (it attacks under their cover). No level has
   a real mop-up phase.
-- The storm haze is a CSS overlay. Boomhauer may want to do it in the
-  renderer (RTS_LOCAL.storm says 'off' | 'warn' | 'on').
+- Campaign missions 3+ (the SRS asks for ten in the end).
