@@ -1297,6 +1297,8 @@
     lap('ambient');
     drawDayTint(things);
     lap('daytint');
+    drawHaze();
+    lap('haze');
     drawStorm();
     lap('storm');
     if (!photo) {  // photo mode: just the world
@@ -1699,6 +1701,49 @@
   // the clock of the match (Fx.dayTint); at night, lamps glow at the
   // finished buildings. Toggle: the Day button (opts.day).
   var lastTint = null;
+  // Heat haze around noon: the air wobbles. Horizontal strips of the
+  // picture slide a pixel or two on slow, rising waves; in tilt view
+  // only the far part of the board (the top of the screen) shimmers,
+  // the way distance does; overhead, the whole view, more faintly.
+  // Cost: one copy of the band into hazeCanvas, then the strips back.
+  // Off with Reduce effects, in a dust storm and away from noon.
+  var hazeCanvas = null;
+  function hazeLevel() {
+    if (!opts.day || !lastTint || lowFx()) return 0;
+    var d = Math.abs(lastTint.phase - 0.25);
+    if (d > 0.11) return 0;
+    var f = 1 - d / 0.11;
+    return f * f * (3 - 2 * f) * Math.max(0, 1 - storm.lvl * 2);
+  }
+  function drawHaze() {
+    var lv = hazeLevel();
+    if (lv < 0.05) return;
+    var W = canvas.width, H = canvas.height, d = view.dpr, top = proj.isTop();
+    var bandH = Math.round(top ? H : H * 0.42), amp = (top ? 0.9 : 2.2) * d * lv;
+    if (amp < 0.35) return;
+    if (!hazeCanvas) hazeCanvas = document.createElement('canvas');
+    if (hazeCanvas.width !== W || hazeCanvas.height !== bandH) { hazeCanvas.width = W; hazeCanvas.height = bandH; }
+    var g = hazeCanvas.getContext('2d');
+    g.clearRect(0, 0, W, bandH);
+    g.drawImage(canvas, 0, 0, W, bandH, 0, 0, W, bandH);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    var sh = Math.max(3, Math.round((top ? 7 : 5) * d)), t = animT;
+    for (var y = 0; y < bandH; y += sh) {
+      // Stronger far away (top), fading toward the near edge of the band.
+      var fade = top ? 1 : Math.pow(1 - y / bandH, 1.4);
+      var dx = amp * fade * (Math.sin(y * 0.045 / d + t * 2.3) * 0.7 + Math.sin(y * 0.13 / d - t * 3.7) * 0.3);
+      if (Math.abs(dx) < 0.2) continue;
+      ctx.drawImage(hazeCanvas, 0, y, W, sh, dx, y, W, sh);
+    }
+    // A pale glare where the air is hottest (far off, in tilt).
+    if (!top) {
+      var gr = ctx.createLinearGradient(0, 0, 0, bandH);
+      gr.addColorStop(0, 'rgba(255,248,225,' + (0.10 * lv).toFixed(3) + ')');
+      gr.addColorStop(1, 'rgba(255,248,225,0)');
+      ctx.fillStyle = gr;
+      ctx.fillRect(0, 0, W, bandH);
+    }
+  }
   var phaseTest = null;  // test hook: a fixed time of day (0..1)
   // ------------------------------------------------------- dust storm
   // Dale's engine sets RTS_LOCAL.storm to 'off', 'warn' or 'on'. The
