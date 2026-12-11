@@ -607,3 +607,51 @@ JUDGEMENT CALLS (pass 13, continued)
 - Perf: the new building builds add a few paths per building (the
   windpump rotor is 12 small fills); timeline, medals and the journal
   run once at the end of a match, not per frame. Not re-measured.
+
+PASS 14 (fresh session, 2026-12-11; Bill's PLAYTEST-2, my items)
+- CHECK 2-3, live history: a ledger (viewer.js "history") folds every
+  frame into what the end card needs as it arrives: match stats,
+  kill credits (veterans, top fighter, Veteran medal), falls (the
+  highlights), building ruins, timeline samples (at most 2400, the
+  gap doubles; the card still draws up to 240) and the largest army.
+  Frames older than 5 game-minutes are then thinned to a keyframe
+  every 2 s, and past 60 minutes every 6 s (HIST in viewer.js).
+  Replays opened from a file keep every frame and use the old full
+  passes. In live play the veterans and the ruins come from the
+  ledger up to the play head; fx's frame index moves down with the
+  frames (or starts over, as after a jump, in a hidden tab).
+  Measured (headless, fast clock, random:canyon:5:ffa3, heap after
+  GC): every frame kept: 1062 MB at 455 game-minutes (265126 frames,
+  about 2.3 MB per game-minute); thinned: 40 MB at 478 game-minutes
+  (8926 frames), and 22-27 MB through the first 95 minutes. Same
+  match stats and the same 94 kills both ways. A short thinned FFA
+  (full=60 s) gave the same end card numbers as an unthinned run,
+  with the reel, a medal and the timeline.
+  Hook: RtsViewer.history({ full, mid, midGap, oldGap, every }).
+- Heat haze (draw() 21-25 ms in software at noon): the frame copy it
+  needs forces the browser to finish the frame so far. It now times
+  itself; with effects on Auto, a machine where it averages over 4 ms
+  (after 12 frames) goes without haze for the visit. Full keeps it;
+  Reduce effects had it off already. Not drawn into highlight prints.
+- LOW fixes: no "pop full" hint once you are knocked out (2-7); the
+  intro card shows every opening line (up to 10), with a shorter
+  picture when there are more than 3 (2-8; mission 5 has 6 with every
+  mission won); highlight prints show only ruins and chevrons from
+  before their moment (2-9); in a 3-4 player match on a short window
+  the fog-hidden rivals are one slim line and the minimap is 66 px
+  (2-10); no hover tip while placing a building (2-11); rts.film is
+  floored (2-13).
+- Dale's stalemate rule: the end card says "The basin went quiet: the
+  richest camp takes it" (or no winner on a tie), from r.end.stalemate
+  (end record " stalemate=1") or RTS_LOCAL.endHow.
+- Iron Wall is no longer given to a side that was knocked out.
+- Campaign complete: with every campaign mission won (Dale's
+  RTS_LOCAL.campaignDone()), the title shows a plaque under the
+  Campaign row (a gold medal in code: "Campaign complete, The Long
+  Well runs again"), and once (localStorage rts.campSeen) the end of
+  the story opens by itself: the first rain at the Long Well
+  (Art.drawRainScene: wet dunes, a break in the cloud, five lanterns
+  on the far ridge, a stone well with a windlass, a dripping bucket,
+  drops ringing the water, rain), the closing lines, the missions
+  ticked and a thank-you. The plaque reopens it; so does "The end of
+  the story" on mission 5's winning end card.
