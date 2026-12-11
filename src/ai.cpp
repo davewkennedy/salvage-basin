@@ -431,6 +431,10 @@ std::vector<Command> BasicAi::think(const World& w) {
     int need = cfg_.armySize;
     if (firstWave_ > 0 && !attacked_) need = firstWave_;
     bool go = int(idle.size()) >= need || (!canGrow && idle.size() >= 3 && !trainers.empty());
+    // Hard: a dust storm is cover (the enemy sees less): go with half.
+    if (cfg_.level >= 3 && w.stormPhase() == 2 && int(idle.size()) * 2 >= need &&
+        !knownEnemy_.empty())
+        go = true;
     if (w.tick() < firstAttack_) go = false;
     // Hard: no buildings known, but enemy units in view: go for them.
     const Entity* prey = nullptr;

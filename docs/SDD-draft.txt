@@ -525,7 +525,9 @@ see:
             resources it holds 300 of and moves two surplus gatherers
             every 30 s; scouts the 8 x 8-tile cell it saw longest ago
             (it keeps a last-seen tick per cell); hunts visible enemy
-            units when it knows no buildings.
+            units when it knows no buildings; in a dust storm it
+            attacks a known target with half a group (the enemy sees
+            less).
 The level is part of the match setup: rts_live --ai N writes "mode=live
 ai=N" in the replay meta line and verify reads it back; rts_headless
 --ai A,B; the wasm build takes rts_set_ai(N) before rts_start_map.
