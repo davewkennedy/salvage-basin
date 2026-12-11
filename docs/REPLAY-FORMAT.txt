@@ -26,6 +26,10 @@ HEADER (once, in this order)
                                            "1,2,3"; <cost> is "a,b,c,d"
   name <key> <display name ...>            from data/names-*.txt; the
                                            rest of the line is the name
+  pname <player> <clan name ...>           optional, one per named
+                                           player (map line "player
+                                           <id> name <text>"); the rest
+                                           of the line is the name
   map <w> <h>
   row <w characters>                       x h: '.' open, '#' blocked,
                                            '~' water

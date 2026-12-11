@@ -200,7 +200,8 @@
     marks: [],
     storm: 'off',    // 'off', 'warn' or 'on' (dust storms)
     // For the viewer (Boomhauer's end card and canvas flags):
-    //   marks        [{ id, x, y, text }] map flags, in tiles
+    //   marks        [{ id, x, y, text, owner }] map flags, in tiles; owner:
+    //                the player whose building is on the flag (0 none)
     //   canvasMarks  set true by the viewer: it draws the flags, and the
     //                DOM flags here are hidden
     //   nextMission  the id of the next mission in play order ('' after
@@ -216,6 +217,8 @@
     //                has been won in this browser (rts.done)
     //   night        null on a day map, else { dawnTick } (sim ticks,
     //                20 a second; 0 = no dawn given). Mission 4: 14400.
+    //   playerNames  a mission's clan names by player number, from the
+    //                header's "pname" lines ({ 2: 'Ash Wind' }); {} if none
     //   convoy       null with no scripted convoy, else { ids: [living
     //                members], halted, since, pressOnAt, reason }
     //                (since/pressOnAt are ticks, 0 while moving; reason
@@ -223,6 +226,7 @@
     canvasMarks: false,
     night: null,
     convoy: null,
+    playerNames: {},
     endHow: '',
     campaignDone: function () {
       var done = missionsDone();
@@ -360,6 +364,13 @@
     var i, c;
     if (tag === '@H') {
       g.header = text;
+      // Mission clan names (header "pname <p> <text>", map "player <p>
+      // name"): { 2: 'Ash Wind', 3: 'Rust Gate' }; {} on other maps.
+      api.playerNames = {};
+      text.split('\n').forEach(function (l) {
+        var pm = /^pname (\d+) (.+)$/.exec(l);
+        if (pm) api.playerNames[+pm[1]] = pm[2];
+      });
       if (urlNotice) {
         var note = urlNotice + mapLabel(mapSpec) + ' instead.';
         urlNotice = '';
@@ -413,7 +424,7 @@
         var won = / winner=1 /.test(text), et = /end tick=(\d+)/.exec(text);
         var fresh = lastMsg && et && lastMsgTick >= +et[1] - 2;
         api.missionEnd = { won: won, text: fresh ? lastMsg : won ? 'Mission complete.' :
-          'Mission failed. Try again from the Map menu, or pick another mission.' };
+          'Mission failed. Try again, or go back to the title for another mission.' };
       }
       // A mission won by player 1 is remembered (SRS-CMP-002).
       if (mission && / winner=1 /.test(text)) {
@@ -558,6 +569,21 @@
     requestAnimationFrame(step);
   }
   // Player 1's HQ (the first building that trains workers), in tiles.
+  // Whose flag: the owner of the building standing on (or next to) the
+  // flag's tile, so a clan's hall flag can wear the clan's colour; 0 if
+  // none (a spring, a road stop) or the view is not up yet.
+  function markOwner(x, y) {
+    var st = window.RtsViewer && RtsViewer.state ? RtsViewer.state() : null, rep = st && st.rep;
+    if (!rep || !rep.frames || !rep.frames.length) return 0;
+    var fr = rep.frames[rep.frames.length - 1], own = 0, best = 9;
+    fr.ents.forEach(function (e) {
+      var k = rep.kinds[e.kind];
+      if (!k || k.cat !== 'b' || e.owner < 1) return;
+      var dx = e.x / 256 - (x + 0.5), dy = e.y / 256 - (y + 0.5), d = dx * dx + dy * dy;
+      if (d < best) { best = d; own = e.owner; }
+    });
+    return own;
+  }
   function homeTile(rep) {
     if (!rep || !rep.frames || !rep.frames.length) return null;
     var fr = rep.frames[rep.frames.length - 1], home = null;
@@ -800,7 +826,11 @@
     });
     api.objectives = objs.map(function (o) { return { id: o.id, state: o.state, text: storyText(untilText(o.text, false)) }; });
     api.marks = Object.keys(marks).map(function (id) {
-      return { id: id, x: marks[id].x, y: marks[id].y, text: marks[id].text };
+      var mk = { id: id, x: marks[id].x, y: marks[id].y, text: marks[id].text };
+      // Looked up when read (the first flags come before the first frame).
+      Object.defineProperty(mk, 'owner', { enumerable: true,
+        get: function () { return markOwner(mk.x, mk.y); } });
+      return mk;
     });
     drawObjectives();
   }

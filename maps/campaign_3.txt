@@ -54,6 +54,7 @@ rows
 end
 player 1 stock 300 300 100 50
 player 2 stock 300 300 100 100 ai normal
+player 2 name Rust Gate
 entity hq 1 4 39
 entity shelter 1 9 42
 entity trainer_a 1 10 36

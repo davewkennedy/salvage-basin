@@ -504,6 +504,22 @@ TEST(scenario_convoy_halt_go_seen_dawn) {
     CHECK(!parseScenarioLine({"dawn", "x"}, "dawn x", 2, sc, err, known));
 }
 
+// "player <id> name <text>": a clan name for the view (Bill 3-7); not
+// hashed, so a name does not change a match.
+TEST(map_player_names) {
+    World a = load("", "player 2 name Ash Wind  \n");
+    World b = load("");
+    CHECK(a.playerName(2) == "Ash Wind" && a.playerName(1).empty() && b.playerName(2).empty());
+    for (int i = 0; i < 40; ++i) {
+        a.step();
+        b.step();
+    }
+    CHECK(a.hash() == b.hash());
+    MapDef m;
+    std::string err;
+    CHECK(!MapDef::parse(mapText("", "player 3 name Nobody\n"), "t.txt", m, err));
+}
+
 // "night": sight 3/5 all match (2/5 in a storm), never under 2 tiles.
 TEST(scenario_night) {
     World day = load("trigger x\nwhen time >= 1\n"), w = load("night\n");

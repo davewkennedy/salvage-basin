@@ -83,6 +83,14 @@ bool MapDef::parse(const std::string& text, const std::string& file, MapDef& out
             if (!m.w) return fail(lineNo, "'rows' before 'size'");
             if (rowsDone) return fail(lineNo, "duplicate 'rows'");
             inRows = true;
+        } else if (w[0] == "player" && w.size() >= 4 && w[2] == "name") {
+            int id = 0;
+            if (!toInt(w[1], id) || id < 1 || id > int(m.players.size()))
+                return fail(lineNo, "'player <id> name <text>' after that player's stock line");
+            // The text runs to the end of the line, as written.
+            std::string& nm = m.players[size_t(id - 1)].name;
+            nm = raw.substr(raw.find(" name ") + 6);
+            while (!nm.empty() && nm.back() == ' ') nm.pop_back();
         } else if (w[0] == "player") {
             MapPlayer p;
             bool aiPart = w.size() == 5 + NUM_RES && w[3 + NUM_RES] == "ai";

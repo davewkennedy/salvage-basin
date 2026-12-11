@@ -17,6 +17,9 @@ struct MapPlayer {
     // Computer player for this slot when no person plays it: 0 none,
     // 1 easy, 2 normal, 3 hard ("player ... ai none|easy|normal|hard").
     int ai = 2;
+    // "player <id> name <text>": what the story calls this side (a clan
+    // name, e.g. "Ash Wind"); empty = the view's default. Display only.
+    std::string name;
 };
 
 struct MapEntity {

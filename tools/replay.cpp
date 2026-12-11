@@ -117,6 +117,10 @@ std::string ReplayWriter::headerText(const World& w, const std::string& mapName,
     }
     if (names)
         for (auto& [k, v] : names->names) s += "name " + k + " " + v + "\n";
+    // "pname <player> <text>": a mission's clan names (map "player <id>
+    // name"); none on other maps, so their headers are as before.
+    for (int p = 1; p <= w.numPlayers(); ++p)
+        if (!w.playerName(p).empty()) s += "pname " + std::to_string(p) + " " + w.playerName(p) + "\n";
     const Grid& g = w.grid();
     s += "map " + std::to_string(g.w) + " " + std::to_string(g.h) + "\n";
     for (int y = 0; y < g.h; ++y) {

@@ -50,6 +50,7 @@ rows
 end
 player 1 stock 0 0 0 0
 player 2 stock 0 0 0 0 ai none
+player 2 name Ash Wind
 entity worker 1 6 33
 entity worker 1 6 34
 entity worker 1 6 35

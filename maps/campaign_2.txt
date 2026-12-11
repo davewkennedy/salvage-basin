@@ -46,6 +46,7 @@ rows
 end
 player 1 stock 250 250 100 50
 player 2 stock 0 0 0 0 ai none
+player 2 name Raiders
 entity hq 1 4 18
 entity shelter 1 4 13
 entity shelter 1 4 24
