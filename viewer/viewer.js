@@ -45,7 +45,7 @@
   } catch (e) { /* no storage */ }
 
   var COLORS = {
-    p: [null, '#c8553d', '#3f7cac', '#7d9a3b', '#9b59b6', '#d4a017', '#1abc9c', '#e67e22', '#7f8c8d'],
+    p: [null, '#c8553d', '#3f7cac', '#a7c04a', '#5e2a7e', '#d4a017', '#1abc9c', '#e67e22', '#7f8c8d'],
     res: ['#4aa3d8', '#a8714a', '#f4f1ea', '#7aa33c'],
     resDark: ['#1f5f86', '#4a2c18', '#a89f8f', '#3e5c18'],
     unexplored: '#140f0b',
@@ -1573,6 +1573,7 @@
       if (live) drawIdleMarks(byId);
       drawConvoyMarks(byId);
       if (live) drawBark(byId);
+      if (live) drawCoach(byId);
       drawRallies(byId, frame);
       drawMarks();
     }
@@ -3570,6 +3571,70 @@
     ctx.fillText(bark.text, 0, by + th / 2 + 0.5 * d);
     ctx.restore();
   }
+  // The first lesson's coach (pass 16): a brand-new player may not
+  // know which button does what. In Tutorial 1, until you first select
+  // a unit, a small drawn mouse with its left button lit bobs over
+  // your Salvager ("Left-click"); then, until you first give an order,
+  // one with the right button lit bobs by the flag ("Right-click").
+  // Gone for the rest of the lesson once each is done.
+  var coach = { selected: false, commanded: false };
+  function drawCoach(byId) {
+    var L = window.RTS_LOCAL;
+    if (!L || L.mission !== 'tutorial_1' || coach.commanded || introOpen || livePaused) return;
+    if (!coach.selected && ownSelected().length) coach.selected = true;
+    var d = view.dpr, at = null, right = coach.selected;
+    if (!right) {
+      byId.forEach(function (u) {
+        if (!at && u.e.owner === 1 && rep.kinds[u.e.kind].cat === 'u') at = scr(u.x, u.y);
+      });
+      if (at) at = { x: at.x, y: at.y - 34 * d };
+    } else {
+      var ms = objMarks();
+      if (ms.length) {
+        var q = proj.toScreen(ms[0].x + 0.5, ms[0].y + 0.5, 0);
+        at = { x: q.x - 46 * d, y: q.y - 10 * d };
+      }
+    }
+    if (!at || at.x < 0 || at.y < 0 || at.x > canvas.width || at.y > canvas.height) return;
+    var bob = Math.sin(animT * 4) * 4 * d, x = at.x, y = at.y + bob, w = 16 * d, h = 24 * d, r = 8 * d;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.save();
+    ctx.shadowColor = 'rgba(0,0,0,.5)';
+    ctx.shadowBlur = 6 * d;
+    ctx.beginPath();
+    ctx.moveTo(x - w / 2, y - h / 2 + r);
+    ctx.quadraticCurveTo(x - w / 2, y - h / 2, x, y - h / 2);
+    ctx.quadraticCurveTo(x + w / 2, y - h / 2, x + w / 2, y - h / 2 + r);
+    ctx.lineTo(x + w / 2, y + h / 2 - r);
+    ctx.quadraticCurveTo(x + w / 2, y + h / 2, x, y + h / 2);
+    ctx.quadraticCurveTo(x - w / 2, y + h / 2, x - w / 2, y + h / 2 - r);
+    ctx.closePath();
+    ctx.fillStyle = '#f1e6d2';
+    ctx.fill();
+    ctx.restore();
+    ctx.strokeStyle = '#2a1d12';
+    ctx.lineWidth = 1.4 * d;
+    ctx.stroke();
+    // The lit button, blinking.
+    var on = (animT % 0.8) < 0.5;
+    ctx.save();
+    ctx.clip();
+    ctx.fillStyle = on ? '#e0a458' : '#c9b48f';
+    ctx.fillRect(right ? x : x - w / 2, y - h / 2, w / 2, h * 0.42);
+    ctx.restore();
+    ctx.beginPath();
+    ctx.moveTo(x, y - h / 2); ctx.lineTo(x, y - h / 2 + h * 0.42);
+    ctx.moveTo(x - w / 2, y - h / 2 + h * 0.42); ctx.lineTo(x + w / 2, y - h / 2 + h * 0.42);
+    ctx.stroke();
+    var lab = right ? 'Right-click the flag' : 'Left-click';
+    ctx.font = '600 ' + Math.round(12 * d) + 'px Bahnschrift, "Segoe UI", sans-serif';
+    var tw = ctx.measureText(lab).width + 14 * d, th = 20 * d, lx = right ? x - tw - w : x - tw / 2, ly = right ? y - th / 2 : y - h / 2 - th - 6 * d;
+    plateSmall(lx, ly, tw, th);
+    ctx.fillStyle = '#ffe2a8';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(lab, lx + tw / 2, ly + th / 2 + 0.5 * d);
+  }
   // Where a right-click order goes: a shrinking marker and a click.
   function cmdMark(col, x, y) {
     fx.marker(x, y, col);
@@ -3577,6 +3642,7 @@
   }
   function rightClick(p, queue) {
     var units = ownSelected();
+    if (units.length) coach.commanded = true;
     if (!units.length) {
       // Buildings selected: right-click sets where new units go (on a
       // resource, new workers gather it); on the building, clears it.
@@ -5995,6 +6061,7 @@
       return rollLoad().length;
     },
     cues: function () { return cue.heard.slice(); },
+    coach: function () { return { selected: coach.selected, commanded: coach.commanded }; },
     bark: function () { return bark ? { id: bark.id, text: bark.text } : null; },
     // Medals for side p (test hook); { all: true } shows every medal on
     // an open end card (screenshots).
