@@ -25,6 +25,9 @@
     this.lastHammer = new Map();
     this.lastGather = 0;
     this.seed = 1;
+    this.devils = [];        // ambient: dust devils wandering open sand
+    this.carrion = [];       // ambient: spots where units fell { x, y, heat, birds }
+    this.devilWait = 6;
   }
 
   Fx.prototype.rand = function () {
@@ -39,6 +42,8 @@
     this.shots.length = 0;
     this.events.length = 0;
     if (!keepDecals) this.decals.length = 0;
+    this.devils.length = 0;
+    this.carrion.length = 0;
     this.anim.forEach(function (a) { a.swing = 0; });
   };
 
@@ -214,6 +219,7 @@
         self.debris(x, y, 5, [info.team(p.owner), '#5b4a33', '#8a857c', '#d9c39a'], 0.8);
         self.decal(x, y, 'scorch', 0.45);
         self.event('die', x, y);
+        self.feedBirds(x, y);
       } else if (k.cat === 'b') {
         self.dust(x, y, 22, k.size * 0.8, '150,125,95', true);
         self.debris(x, y, 18, ['#8a857c', '#7a5a3a', '#9c8a74', info.team(p.owner), '#5e5850'], 1.4);
@@ -227,6 +233,105 @@
       }
     });
   };
+  // ------------------------------------------------------ ambient life
+  // Cosmetic only, and cheap: at most 2 dust devils and 6 birds.
+  // A unit falling marks a spot; after a few falls there, birds come
+  // and circle it for a while.
+  Fx.prototype.feedBirds = function (x, y) {
+    for (var i = 0; i < this.carrion.length; i++) {
+      var c = this.carrion[i];
+      if (Math.abs(c.x - x) < 5 && Math.abs(c.y - y) < 5) {
+        c.heat = Math.min(6, c.heat + 1);
+        c.age = 0;
+        return;
+      }
+    }
+    if (this.carrion.length >= 3) this.carrion.shift();
+    this.carrion.push({ x: x, y: y, heat: 1, age: 0, birds: [] });
+  };
+  // env: { on, w, h, open(x, y) -> bool, wind: radians }
+  Fx.prototype.ambient = function (dt, env) {
+    if (!env.on) { this.devils.length = 0; this.carrion.length = 0; return; }
+    var self = this;
+    // Dust devils: born on open sand now and then, drift with the wind,
+    // wobble, die after 8-16 s or on rock or water.
+    this.devilWait -= dt;
+    if (this.devilWait <= 0 && this.devils.length < 2) {
+      this.devilWait = 10 + this.rand() * 14;
+      for (var tries = 0; tries < 8; tries++) {
+        var x = 2 + this.rand() * (env.w - 4), y = 2 + this.rand() * (env.h - 4);
+        if (env.open(x, y)) { this.devils.push({ x: x, y: y, age: 0, life: 8 + this.rand() * 8, ph: this.rand() * 6.3, s: 0.7 + this.rand() * 0.5 }); break; }
+      }
+    }
+    var wx = Math.cos(env.wind), wy = Math.sin(env.wind);
+    this.devils = this.devils.filter(function (d) {
+      d.age += dt;
+      d.x += (wx * 0.45 + Math.sin(d.age * 0.9 + d.ph) * 0.35) * dt;
+      d.y += (wy * 0.45 + Math.cos(d.age * 0.7 + d.ph) * 0.35) * dt;
+      if (!env.open(d.x, d.y) && d.age < d.life - 1.2) d.age = d.life - 1.2;  // fade out
+      if (self.rand() < dt * 4) self.dust(d.x, d.y, 1, 0.3 * d.s);
+      return d.age < d.life;
+    });
+    // Birds: each carrion spot with heat >= 2 keeps up to 3 birds.
+    this.carrion = this.carrion.filter(function (c) {
+      c.age += dt;
+      var want = c.age > 45 ? 0 : Math.min(3, c.heat - 1);
+      while (c.birds.length < want) {
+        c.birds.push({ a: self.rand() * 6.3, r: 1.6 + self.rand() * 1.6, w: (self.rand() < 0.5 ? -1 : 1) * (0.35 + self.rand() * 0.25),
+                       z: 2.6 + self.rand() * 1.2, flap: self.rand() * 6, arrive: 0 });
+      }
+      c.birds.forEach(function (b) { b.a += b.w * dt; b.flap += dt * 5; b.arrive = Math.min(1, b.arrive + dt / 3); });
+      if (want === 0) c.birds.forEach(function (b) { b.arrive = Math.max(0, b.arrive - dt / 1.5); });
+      // A spot lives until its birds have left (or 45 s with no birds).
+      return !(c.age > 45 && c.birds.every(function (b) { return b.arrive <= 0; }));
+    });
+  };
+  Fx.prototype.drawAmbient = function (ctx, proj, dpr) {
+    var T = proj.tile, top = proj.isTop(), t = this.time;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    // Dust devils: a leaning funnel of a few swirling rings.
+    this.devils.forEach(function (d) {
+      var X = proj.X(d.x, d.y), Y = proj.Y(d.x, d.y, 0);
+      if (X < -80 || Y < -120 || X > proj.W + 80 || Y > proj.H + 80) return;
+      var fade = Math.min(1, d.age / 1.5, (d.life - d.age) / 1.2), H = 2 * d.s * T * (top ? 0.8 : proj.h + 0.2);
+      for (var i = 0; i < 6; i++) {
+        var u = i / 5, ry = 0.1 + u * 0.55, lean = Math.sin(t * 1.3 + d.ph + u * 2) * 0.25 * T * u;
+        var cx = X + lean, cy = Y - u * H, rx = (0.15 + u * 0.65) * d.s * T;
+        ctx.strokeStyle = 'rgba(120,88,52,' + (0.5 * fade * (1 - u * 0.4)).toFixed(3) + ')';
+        ctx.lineWidth = Math.max(1.5, T * 0.07);
+        ctx.beginPath();
+        var a0 = t * 7 + i * 1.3 + d.ph;
+        ctx.ellipse(cx, cy, rx, rx * ry, 0, a0, a0 + 4.2);
+        ctx.stroke();
+      }
+    });
+    // Birds: dark gliding "v" shapes; their shadows sweep the ground.
+    this.carrion.forEach(function (c) {
+      c.birds.forEach(function (b) {
+        var bx = c.x + Math.cos(b.a) * b.r, by = c.y + Math.sin(b.a) * b.r * 0.8;
+        var z = b.z + (1 - b.arrive) * 6;
+        var X = proj.X(bx, by), Y = proj.Y(bx, by, z), sY = proj.Y(bx, by, 0);
+        if (top) Y = sY - z * T * 0.5 - (1 - b.arrive) * 400 * dpr;
+        if (X < -60 || Y < -60 || X > proj.W + 60 || Y > proj.H + 60) return;
+        var al = b.arrive;
+        ctx.fillStyle = 'rgba(30,20,12,' + (0.16 * al).toFixed(3) + ')';
+        ctx.beginPath(); ctx.ellipse(X + (top ? z * T * 0.25 : 0), sY, T * 0.22, T * 0.07, 0, 0, 6.29); ctx.fill();
+        var s = T * 0.32, fl = Math.sin(b.flap) * 0.35 * (Math.sin(b.flap * 0.21) > 0.3 ? 1 : 0.2);
+        var dir = Math.cos(b.a) * b.w > 0 ? 1 : -1;
+        ctx.strokeStyle = 'rgba(28,20,14,' + (0.85 * al).toFixed(3) + ')';
+        ctx.lineWidth = Math.max(1.2, T * 0.05);
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(X - s, Y - s * (0.25 + fl));
+        ctx.quadraticCurveTo(X - s * 0.4, Y - s * 0.05, X, Y);
+        ctx.quadraticCurveTo(X + s * 0.4, Y - s * 0.05, X + s, Y - s * (0.25 + fl));
+        ctx.stroke();
+        ctx.fillStyle = ctx.strokeStyle;
+        ctx.beginPath(); ctx.arc(X + dir * s * 0.12, Y + s * 0.02, Math.max(1, T * 0.04), 0, 6.29); ctx.fill();
+      });
+    });
+  };
+
   Fx.prototype.droplets = function (x, y, n) {
     for (var i = 0; i < n; i++) {
       var a = this.rand() * TAU, sp = 0.4 + this.rand() * 0.6;

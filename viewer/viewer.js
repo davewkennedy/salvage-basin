@@ -34,9 +34,10 @@
   var nodeMax = new Map();   // node id -> largest amount seen (for frac)
   var hoverId = 0;           // entity under the mouse
   var pings = [];            // minimap pings: { x, y, t, col }
-  var opts = { day: true, tilt: false };
+  var opts = { day: true, tilt: false, life: true };
   try {
     opts.day = localStorage.getItem('rts.day') !== '0';
+    opts.life = localStorage.getItem('rts.life') !== '0';
     opts.tilt = localStorage.getItem('rts.tilt') === '1';
   } catch (e) { /* no storage */ }
 
@@ -846,8 +847,10 @@
       else drawUnit(d, k, byId);
     });
     fx.drawAir(ctx, proj, view.dpr);
+    if (opts.life) fx.drawAmbient(ctx, proj, view.dpr);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     drawDayTint(things);
+    drawStorm();
     things.forEach(function (d) { drawBar(d, rep.kinds[d.e.kind]); });
     drawOrders(byId);
     drawRallies(byId, frame);
@@ -972,6 +975,10 @@
     // zoom): bigger again, with a floor of 7 CSS px.
     return Math.max(7 * view.dpr, body * (k.carry > 0 ? 1.75 : 2));
   }
+  // Height of a standing figure in the tilt view, tiles.
+  function figureH(k) {
+    return Math.max(0.8, unitDrawR(k) / view.tile * 2.7) * (unitRole(k) === 'rider' ? 1.15 : 1);
+  }
   function unitLift() { return proj.isTop() ? 0 : 0.12; }
 
   function drawUnit(d, k, byId) {
@@ -994,7 +1001,7 @@
     // Tilt view: people stand up. Shadow and team ring on the ground,
     // then an upright figure facing left or right on screen.
     if (!proj.isTop() && !o.lod) {
-      var H = Math.max(0.8, rT * 2.7) * (role === 'rider' ? 1.15 : 1);
+      var H = figureH(k);
       if (H * view.tile >= 14 * view.dpr) {
         proj.at(ctx, x, y, 0);
         Art.shadowEllipse(ctx, 0, 0, rT * 0.95, rT * 0.95, 0.3);
@@ -1129,6 +1136,89 @@
   // the clock of the match (Fx.dayTint); at night, lamps glow at the
   // finished buildings. Toggle: the Day button (opts.day).
   var lastTint = null;
+  // ------------------------------------------------------- dust storm
+  // Dale's engine sets RTS_LOCAL.storm to 'off', 'warn' or 'on'. The
+  // look eases in and out: warn = wind picks up (a few streaks); on =
+  // a brown-out with sand bands sweeping across, blowing grit and dark
+  // edges. Screen space, cheap: one tint, 3 bands, <= 140 streaks, one
+  // cached vignette.
+  var storm = { lvl: 0, wind: 0, t: 0, streaks: [], vig: null, vigW: 0, vigH: 0 };
+  function stormTarget() {
+    var s = window.RTS_LOCAL && window.RTS_LOCAL.storm;
+    if (window.RTS_STORM_TEST) s = window.RTS_STORM_TEST;  // screenshots
+    return s === 'on' ? 1 : s === 'warn' ? 0.25 : 0;
+  }
+  function drawStorm() {
+    var dt = drawDt, goal = stormTarget();
+    var paused = live ? livePaused : !playing;
+    storm.lvl += Math.max(-dt / 3, Math.min(dt / 3, goal - storm.lvl));
+    storm.wind += Math.max(-dt / 2, Math.min(dt / 2, (goal > 0 ? 1 : 0) - storm.wind));
+    if (storm.lvl < 0.01 && storm.wind < 0.01) { storm.streaks.length = 0; return; }
+    if (!paused) storm.t += dt;
+    var W = canvas.width, H = canvas.height, L = storm.lvl, d = view.dpr;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    // Brown-out.
+    if (L > 0.3) {
+      // If the engine's CSS haze (#storm-haze) is also up, do not brown
+      // out twice: keep only a little of this wash.
+      var hz = document.getElementById('storm-haze');
+      var heavy = (L - 0.3) / 0.7 * (hz && hz.style.opacity === '1' ? 0.3 : 1);
+      ctx.fillStyle = 'rgba(150,100,52,' + (0.42 * heavy).toFixed(3) + ')';
+      ctx.fillRect(0, 0, W, H);
+      ctx.fillStyle = 'rgba(40,24,10,' + (0.16 * heavy).toFixed(3) + ')';
+      ctx.fillRect(0, 0, W, H);
+      // Sand bands sweeping across, skewed with the wind.
+      for (var b = 0; b < 3; b++) {
+        var span = W + H + 600 * d, x0 = ((storm.t * (140 + b * 55) * d + b * span / 3) % span) - 300 * d - H * 0.4;
+        var bw = (180 + b * 90) * d;
+        var g = ctx.createLinearGradient(x0, 0, x0 + bw, 0);
+        g.addColorStop(0, 'rgba(190,140,80,0)');
+        g.addColorStop(0.5, 'rgba(190,140,80,' + (0.22 * heavy).toFixed(3) + ')');
+        g.addColorStop(1, 'rgba(190,140,80,0)');
+        ctx.save();
+        ctx.setTransform(1, 0, -0.45, 1, H * 0.45, 0);
+        ctx.fillStyle = g;
+        ctx.fillRect(x0, 0, bw, H);
+        ctx.restore();
+      }
+    }
+    // Blowing grit: streaks from the left, a little downward.
+    var want = Math.round(140 * Math.max(L, storm.wind * 0.2));
+    while (storm.streaks.length < want) {
+      storm.streaks.push({ x: Math.random() * W, y: Math.random() * H, v: (500 + Math.random() * 700) * d,
+                           len: (14 + Math.random() * 30) * d, a: 0.15 + Math.random() * 0.35 });
+    }
+    if (storm.streaks.length > want) storm.streaks.length = want;
+    ctx.lineCap = 'round';
+    ctx.lineWidth = Math.max(1, 1.2 * d);
+    ctx.strokeStyle = 'rgba(235,205,160,' + (0.5 * Math.max(L, 0.4)).toFixed(3) + ')';
+    ctx.beginPath();
+    storm.streaks.forEach(function (s) {
+      if (!paused) {
+        s.x += s.v * dt; s.y += s.v * 0.18 * dt;
+        if (s.x > W + 40 * d || s.y > H + 40 * d) {
+          if (Math.random() < 0.5) { s.x = -s.len; s.y = Math.random() * H; } else { s.x = Math.random() * W; s.y = -s.len; }
+        }
+      }
+      ctx.moveTo(s.x, s.y);
+      ctx.lineTo(s.x - s.len, s.y - s.len * 0.18);
+    });
+    ctx.stroke();
+    // Dark edges: you cannot see far.
+    if (L > 0.3) {
+      if (!storm.vig || storm.vigW !== W || storm.vigH !== H) {
+        storm.vigW = W; storm.vigH = H;
+        storm.vig = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.25, W / 2, H / 2, Math.hypot(W, H) * 0.55);
+        storm.vig.addColorStop(0, 'rgba(60,36,16,0)');
+        storm.vig.addColorStop(1, 'rgba(60,36,16,1)');
+      }
+      ctx.globalAlpha = 0.6 * (L - 0.3) / 0.7;
+      ctx.fillStyle = storm.vig;
+      ctx.fillRect(0, 0, W, H);
+      ctx.globalAlpha = 1;
+    }
+  }
+
   function drawDayTint(things) {
     lastTint = null;
     if (!opts.day) return;
@@ -1499,7 +1589,14 @@
       if (!canSee(fr, fogView, d.e)) return;
       var k = rep.kinds[d.e.kind], dx = s.x - d.x, dy = s.y - d.y, dist = Math.sqrt(dx * dx + dy * dy);
       if (k.cat === 'u') {
-        if (dist > Math.max(k.radius, unitDrawR(k) / view.tile * sub()) + slack) return;
+        if (dist > Math.max(k.radius, unitDrawR(k) / view.tile * sub()) + slack) {
+          // Tilted, the standing figure is a target too: a box above the feet.
+          var fh = proj.isTop() ? 0 : figureH(k) * view.tile;
+          if (!fh || fh < 14 * view.dpr) return;
+          var ft = proj.toScreen(d.x / sub(), d.y / sub(), 0);
+          if (Math.abs(px_ - ft.x) > fh * 0.3 || py_ > ft.y + 3 * view.dpr || py_ < ft.y - fh) return;
+          dist = Math.abs(px_ - ft.x) / view.tile * sub();
+        }
         hits.push({ e: d.e, key: dist - 1e9 });  // units win over what they stand on
       } else {
         var half = k.size * sub() / 2;
@@ -1839,10 +1936,91 @@
   // The match is over: Pause and Concede mean nothing now, so they go
   // (Peggy, web review). New match stays.
   var endSounded = false;
+  // ---------------------------------------------------------- end card
+  // Stats for each player from the frames we have: gathered (rises in
+  // stock), units trained, buildings raised, units and buildings lost.
+  function matchStats() {
+    var np = rep.meta.players || 2, S = [], first = rep.frames[0];
+    for (var p = 0; p <= np; p++) S.push({ gathered: 0, trained: 0, built: 0, lost: 0, bLost: 0 });
+    var seen = new Map();
+    first.ents.forEach(function (e) { seen.set(e.id, { start: true, built: !!e.built }); });
+    for (var i = 1; i < rep.frames.length; i++) {
+      var a = rep.frames[i - 1], b = rep.frames[i];
+      for (var q = 1; q <= np; q++) {
+        if (!a.players[q] || !b.players[q]) continue;
+        for (var r = 0; r < 4; r++) {
+          var dlt = b.players[q].stock[r] - a.players[q].stock[r];
+          if (dlt > 0) S[q].gathered += dlt;
+        }
+      }
+      b.ents.forEach(function (e) {
+        var k = rep.kinds[e.kind], s = seen.get(e.id), P = S[e.owner];
+        if (!s) {
+          s = { start: false, built: false };
+          seen.set(e.id, s);
+          if (k.cat === 'u' && P) P.trained++;
+        }
+        if (k.cat === 'b' && e.built && !s.built) { s.built = true; if (!s.start && P) P.built++; }
+      });
+      a.ents.forEach(function (e) {
+        if (b.ents.has(e.id) || !S[e.owner]) return;
+        var k = rep.kinds[e.kind];
+        if (k.cat === 'u') S[e.owner].lost++;
+        else if (k.cat === 'b') S[e.owner].bLost++;
+      });
+    }
+    return S;
+  }
+  var endCardShown = false;
+  function showEndCard() {
+    if (!rep || !rep.end || $('endcard')) return;
+    var r = result(rep.end.winner), S = matchStats(), np = rep.meta.players || 2;
+    var win = live ? rep.end.winner === 1 : rep.end.winner > 0;
+    var card = document.createElement('div');
+    card.id = 'endcard';
+    card.className = win ? 'win' : 'lose';
+    card.setAttribute('role', 'dialog');
+    card.setAttribute('aria-label', r.title);
+    var rows = [['Resources gathered', 'gathered'], ['Units trained', 'trained'], ['Buildings raised', 'built'],
+                ['Units lost', 'lost', 1], ['Buildings lost', 'bLost', 1]];  // 1: more is not better
+    var head = '<tr><th></th>';
+    for (var p = 1; p <= np; p++) {
+      head += '<th><span class="sw" style="background:' + COLORS.p[p] + '"></span>' +
+        (live && p === 1 ? 'You' : 'Player ' + p) + '</th>';
+    }
+    var body = rows.map(function (row) {
+      var best = 0;
+      for (var p2 = 1; p2 <= np; p2++) best = Math.max(best, S[p2][row[1]]);
+      var tr = '<tr><td>' + row[0] + '</td>';
+      for (var p3 = 1; p3 <= np; p3++)
+        tr += '<td' + (S[p3][row[1]] === best && best > 0 && !row[2] ? ' class="top"' : '') + '>' + S[p3][row[1]] + '</td>';
+      return tr + '</tr>';
+    }).join('');
+    var L = window.RTS_LOCAL;
+    card.innerHTML = '<div class="ec-inner"><h2>' + esc(r.title) + '</h2><p class="ec-detail">' + esc(r.detail) + '</p>' +
+      '<p class="ec-time">Match time ' + fmtTime(rep.end.tick) + '</p>' +
+      '<table>' + head + '</tr>' + body + '</table><div class="ec-btns">' +
+      (live ? '<button id="ec-again" class="primary">Play again</button>' : '') +
+      (live && L && L.startMatch ? '<button id="ec-random">New random map</button>' : '') +
+      '<button id="ec-close">Look at the map</button></div></div>';
+    $('stage').appendChild(card);
+    $('ec-close').onclick = function () { card.remove(); };
+    if ($('ec-again')) $('ec-again').onclick = function () { post('new', function () { location.reload(); }); };
+    if ($('ec-random')) $('ec-random').onclick = function () { L.startMatch({ kind: 'random', style: 'any', sym: 'any' }); };
+    var fb = $('ec-again') || $('ec-close');
+    if (fb) fb.focus();
+  }
   function liveOver() {
     if (!endSounded && rep && rep.end) {
       endSounded = true;
       Sfx.play(rep.end.winner === 1 ? 'victory' : 'defeat');
+    }
+    // The end card, after the last building has had time to fall.
+    // Headless test browsers skip it (it would cover the map they
+    // click on); RtsViewer.showEndCard() shows it for screenshots.
+    if (!endCardShown && rep && rep.end && !navigator.webdriver && !/HeadlessChrome/.test(navigator.userAgent)) {
+      endCardShown = true;
+      setTimeout(showEndCard, 1800);
     }
     $('play').hidden = true;
     if ($('concede')) $('concede').hidden = true;
@@ -1900,10 +2078,20 @@
     animT += dt;
     drawDt = dt;
     fx.update(dt);
+    if (rep && terrain) {
+      fx.ambient((live || playing) ? dt * (live ? 1 : Math.min(speed, 4)) : 0, {
+        on: opts.life, w: rep.w, h: rep.h, wind: 0.5,
+        open: function (x, y) {
+          var tx = Math.floor(x), ty = Math.floor(y);
+          return tx >= 0 && ty >= 0 && tx < rep.w && ty < rep.h && rep.terrain[ty * rep.w + tx] === 0;
+        }
+      });
+    }
     var t0 = performance.now();
     draw();
     perf.push(performance.now() - t0);
     playFxSounds();
+    updateShake();
     requestAnimationFrame(tick);
   }
   // Draw times of the last 120 frames, ms (RtsViewer.perf()).
@@ -1933,9 +2121,29 @@
 
   // Sounds for what fx saw, louder near the middle of the view and
   // panned left or right; things off screen are not heard.
+  var shakeT = 0, shaking = false;
+  var reduceMotion = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+  function updateShake() {
+    if (shakeT > 0) {
+      shakeT = Math.max(0, shakeT - drawDt);
+      var amp = 6 * shakeT / 0.4;
+      canvas.style.transform = 'translate(' + ((Math.random() - 0.5) * amp).toFixed(1) + 'px,' +
+        ((Math.random() - 0.5) * amp).toFixed(1) + 'px)';
+      shaking = true;
+    } else if (shaking) { canvas.style.transform = ''; shaking = false; }
+  }
   function playFxSounds() {
     var ev = fx.events;
     if (!ev.length) return;
+    // A building falling on screen shakes the view a little.
+    if ((live || playing) && speed <= 8 && !reduceMotion) {
+      ev.forEach(function (e) {
+        if (e.type !== 'collapse') return;
+        var p = proj.toScreen(e.x, e.y, 0);
+        if (p.x < 0 || p.y < 0 || p.x > canvas.width || p.y > canvas.height) return;
+        shakeT = Math.max(shakeT, 0.4);
+      });
+    }
     if (Sfx.isOn() && (live || playing) && speed <= 8) {
       ev.forEach(function (e) {
         var p = proj.toScreen(e.x, e.y, 0);
@@ -1989,7 +2197,13 @@
     try { localStorage.setItem('rts.day', opts.day ? '1' : '0'); } catch (e) { /* */ }
     viewMenuState();
   }
+  function toggleLife() {
+    opts.life = !opts.life;
+    try { localStorage.setItem('rts.life', opts.life ? '1' : '0'); } catch (e) { /* */ }
+    viewMenuState();
+  }
   function viewMenuState() {
+    if ($('life-btn')) $('life-btn').setAttribute('aria-checked', opts.life ? 'true' : 'false');
     if ($('day-btn')) $('day-btn').setAttribute('aria-checked', opts.day ? 'true' : 'false');
     if ($('tilt-btn')) $('tilt-btn').setAttribute('aria-checked', opts.tilt ? 'true' : 'false');
     if ($('view-btn')) $('view-btn').classList.toggle('on', opts.tilt);
@@ -2012,6 +2226,7 @@
     };
     item('day-btn', 'Day and night', 'N', toggleDay);
     item('tilt-btn', 'Tilt view (2.5D)', 'V', function () { setTilt(!opts.tilt); });
+    item('life-btn', 'Wildlife and dust devils', 'L', toggleLife);
     var turn = el('div', { 'class': 'turn' }, '<span>Turn the board</span>');
     [['turn-l', '&#x27F2;', -1, '['], ['turn-r', '&#x27F3;', 1, ']']].forEach(function (t) {
       var b = el('button', { id: t[0], title: 'Turn ' + (t[2] < 0 ? 'left' : 'right') + ' (' + t[3] + ')' }, t[1]);
@@ -2030,6 +2245,7 @@
     if (titleOpen) return;
     if (ev.key === 'm' || ev.key === 'M') toggleSound();
     if (ev.key === 'n' || ev.key === 'N') toggleDay();
+    if (ev.key === 'l' || ev.key === 'L') toggleLife();
     if (ev.key === 'v' || ev.key === 'V') { setTilt(!opts.tilt); viewMenuState(); }
     if (ev.key === '[') turnBy(-1);
     if (ev.key === ']') turnBy(1);
@@ -2059,6 +2275,9 @@
     var canStart = !!(L && typeof L.startMatch === 'function');
     var canRandom = canStart || !!(L && $('map-button'));
     var curMap = L ? (L.map || '') : '';
+    // Opponent skill (Dale's RTS_LOCAL.ai: 1 easy, 2 normal, 3 hard).
+    var hasAi = !!(L && L.ai !== undefined && canStart);
+    var aiNow = hasAi ? (+L.ai || 2) : 2, aiPick = aiNow;
     var t = el('div', { id: 'title', role: 'dialog', 'aria-label': 'Salvage Basin' });
     t.innerHTML =
       '<canvas id="title-bg"></canvas>' +
@@ -2074,6 +2293,10 @@
         '<select id="title-mission" title="Lesson">' + tuts.map(function (m, i) {
           return '<option value="' + i + '">' + esc(m.title || m.id) + '</option>';
         }).join('') + '</select></div>' : '') +
+      (hasAi ? '<div class="row ai-pick" role="radiogroup" aria-label="Opponent"><span>Opponent</span>' +
+        [[1, 'Easy'], [2, 'Normal'], [3, 'Hard']].map(function (a) {
+          return '<button class="seg" role="radio" data-ai="' + a[0] + '">' + a[1] + '</button>';
+        }).join('') + '</div>' : '') +
       '<div class="row small">' +
       (L ? '<a href="replays.html" id="title-replays">Watch replays</a>' : '') +
       '<button id="title-sound" class="link"></button>' +
@@ -2088,7 +2311,19 @@
       var m = /^random:(\w+):/.exec(curMap);
       if (m) $('title-style').value = m[1];
     }
+    var aiOpt = function () { return hasAi ? { ai: aiPick } : {}; };
+    var aiSegs = Array.prototype.slice.call(t.querySelectorAll('.ai-pick .seg'));
+    var aiShow = function () {
+      aiSegs.forEach(function (b) { b.setAttribute('aria-checked', +b.dataset.ai === aiPick ? 'true' : 'false'); });
+    };
+    aiSegs.forEach(function (b) { b.onclick = function () { aiPick = +b.dataset.ai; aiShow(); Sfx.play('ui'); }; });
+    aiShow();
     $('title-skirmish').onclick = function () {
+      if (canStart && hasAi && aiPick !== aiNow) {
+        leaveTitle();
+        if (L.startMatch(Object.assign({ kind: 'skirmish' }, aiOpt())) === false) leaveTitle(true);
+        return;
+      }
       if (curMap && canStart) { leaveTitle(); if (L.startMatch({ kind: 'skirmish' }) === false) leaveTitle(true); return; }
       if (curMap && $('map-button')) {
         leaveTitle(true);
@@ -2103,7 +2338,7 @@
       var style = $('title-style').value;
       if (canStart) {
         leaveTitle();
-        L.startMatch({ kind: 'random', style: style, sym: 'any', seed: Math.floor(Math.random() * 1000000) });
+        L.startMatch(Object.assign({ kind: 'random', style: style, sym: 'any', seed: Math.floor(Math.random() * 1000000) }, aiOpt()));
         return;
       }
       // Until RTS_LOCAL.startMatch exists: the Map menu does it.
@@ -2185,6 +2420,8 @@
                conceded: iConceded,
                result: rep && rep.end ? gameOverText(rep.end.winner) : '' };
     },
+    showEndCard: showEndCard,
+    matchStats: function () { return rep ? matchStats() : null; },
     toPage: function (subX, subY) {
       var r = canvas.getBoundingClientRect();
       var p = scr(subX, subY);
@@ -2212,11 +2449,14 @@
       if (o.angle !== undefined) { cam.angle = cam.angleTo = o.angle; }
       if (o.zoom !== undefined) cam.zoom = o.zoom;
       if (o.day !== undefined) opts.day = !!o.day;
+      if (o.life !== undefined) opts.life = !!o.life;
       lookAt(o.x !== undefined ? o.x : cam.cx, o.y !== undefined ? o.y : cam.cy);
       return { zoom: cam.zoom, cx: cam.cx, cy: cam.cy, angle: cam.angle, mode: proj.mode };
     },
     perf: function () { return perf.ms.slice(); },
-    fxCounts: function () { return { parts: fx.parts.length, shots: fx.shots.length, decals: fx.decals.length, anim: fx.anim.size }; },
+    fxCounts: function () { return { parts: fx.parts.length, shots: fx.shots.length, decals: fx.decals.length, anim: fx.anim.size,
+      devils: fx.devils.map(function (d) { return [+d.x.toFixed(1), +d.y.toFixed(1)]; }),
+      carrion: fx.carrion.map(function (c) { return [+c.x.toFixed(1), +c.y.toFixed(1), c.heat, c.birds.length]; }) }; },
     // The toast text for one @V note line (test hook).
     noteText: function (line) {
       var f = line.trim().split(/\s+/).map(Number);

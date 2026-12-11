@@ -172,3 +172,65 @@ JUDGEMENT CALLS (pass 3)
   never stand on rock tiles, so the overlap is small.
 - Clicking in tilt still picks a unit by its feet on the ground; the
   ring under the figure is the click target.
+
+PASS 4 (battles and the end of a match)
+---------------------------------------
+- End card: when a live match ends, after 1.8 s (so the last building
+  can fall) a panel drops in: Victory / Defeat / No winner, the match
+  time, and a table per player: resources gathered, units trained,
+  buildings raised, units lost, buildings lost (the best of the first
+  three in brass). Buttons: Play again, New random map (via Dale's
+  RTS_LOCAL.startMatch), Look at the map (closes it). Replays: open
+  it with RtsViewer.showEndCard().
+- "Gathered" is every rise in a stock between frames, so it counts
+  what was delivered; spending does not reduce it.
+- A building collapsing on screen shakes the view for 0.4 s (not with
+  prefers-reduced-motion, not at replay speeds over 8x).
+- Tilt view: clicking a standing figure's body selects it (before,
+  only its feet on the ground did).
+- Tests: parser 13/13, viewer smoke, web smoke, modes smoke all pass.
+
+JUDGEMENT CALLS (pass 4)
+- The end card does not open in headless test browsers (it would
+  cover the map the smoke tests click after a match ends). Same rule
+  as the title screen.
+- The shake moves the canvas element with a CSS transform, so it
+  costs nothing to draw; clicks during the 0.4 s land a few px off.
+
+PASS 5 (ambient life)
+---------------------
+- Dust devils: now and then (every 10-24 s, at most 2) a small
+  swirling funnel wanders across open sand with the wind, kicking up
+  dust, and fades when it reaches rock or water.
+- Carrion birds: where several units fall close together, up to 3
+  birds glide in and circle the spot, their shadows sweeping the
+  ground; they leave about 45 s after the last fall there.
+- Both live in fx.js (ambient / drawAmbient), are cosmetic only, and
+  stop while a replay is paused. Toggle: View > "Wildlife and dust
+  devils", or L (remembered, on by default).
+- Flags already wave (the building pennants move with time).
+- Tests: parser 13/13, viewer smoke, web smoke, modes smoke all pass.
+
+JUDGEMENT CALLS (pass 5)
+- Heat shimmer: not done. A real shimmer bends the pixels behind it,
+  which needs a per-frame copy of the canvas or a GPU filter; in
+  software rendering that would cost more than all the other effects
+  together. Dust devils carry the "hot desert" feel instead.
+- Birds come only after 2+ falls in one spot, so a single skirmish
+  death does not draw them; it keeps them a battle signal.
+
+PASS 6 (dust storms on the canvas; opponent skill)
+--------------------------------------------------
+- Dust storm look, read from Dale's RTS_LOCAL.storm each frame:
+  warn = the wind picks up (a few grit streaks); on = a brown-out
+  with sand bands sweeping across, grit blowing from the left and dark
+  edges. Eases in and out over about 3 s; grit stops when paused.
+  If Dale's CSS haze (#storm-haze) is also showing, the canvas wash
+  drops to 30% so the screen does not brown out twice.
+  For screenshots: window.RTS_STORM_TEST = 'warn' | 'on' | 'off'.
+- Title screen: an Opponent switch (Easy / Normal / Hard), shown when
+  RTS_LOCAL.ai exists. It starts at the current level; Skirmish and
+  Random map pass it to startMatch (ai: 1 | 2 | 3). Tutorials ignore
+  it (Dale's engine runs missions without the skirmish AI).
+- Tests (after rebuilding the wasm for Dale's campaign map): parser
+  13/13, viewer smoke, web smoke, modes smoke all pass.
