@@ -1238,3 +1238,45 @@ TEST(concede_ends_the_match) {  // SRS-WIN-003
     w.step();
     CHECK(!w.events().empty() && w.events().back().reason == RejectReason::Defeated);
 }
+
+TEST(attack_move_fights_on_the_way_then_walks_on) {  // SRS-CMD-007 (Bill round 5)
+    // A worker of theirs stands by the road (workers never start a
+    // fight). A plain move walks past it; an attack-move kills it, then
+    // goes on to the end of the road. A building in sight is hit only
+    // when no unit is.
+    for (int attackMove = 0; attackMove <= 1; ++attackMove) {
+        World w = t::makeWorld(t::mapFromRows(openRows(40, 20), 2));
+        EntityId m = w.spawnForSetup(t::kind("melee_a"), 1, 3, 10);
+        EntityId wk = w.spawnForSetup(t::kind("worker"), 2, 18, 12);
+        w.spawnForSetup(t::kind("worker"), 2, 38, 1);  // keeps player 2 in the match
+        Command c = cmd(w, 1, attackMove ? CmdType::AttackMove : CmdType::Move);
+        c.units = {m};
+        c.x = 34;
+        c.y = 10;
+        w.submit(c);
+        for (int i = 0; i < 1600; ++i) w.step();
+        const Entity* me = w.find(m);
+        REQUIRE(me != nullptr);
+        CHECK_MSG((w.find(wk) == nullptr) == (attackMove == 1),
+                  attackMove ? "attack-move left the worker alive" : "a plain move fought");
+        CHECK_MSG(tileOf(me->pos.x) >= 32 && me->order.type == OrderType::Idle && me->queue.empty(),
+                  "ended at x " + std::to_string(tileOf(me->pos.x)));
+    }
+    // Units first: with a shelter nearer than a worker, the worker dies
+    // first.
+    World w = t::makeWorld(t::mapFromRows(openRows(40, 20), 2));
+    EntityId m = w.spawnForSetup(t::kind("melee_a"), 1, 3, 10);
+    EntityId sh = w.spawnForSetup(t::kind("shelter"), 2, 9, 11);
+    EntityId wk = w.spawnForSetup(t::kind("worker"), 2, 12, 8);
+    Command c = cmd(w, 1, CmdType::AttackMove);
+    c.units = {m};
+    c.x = 34;
+    c.y = 10;
+    w.submit(c);
+    bool workerFirst = false;
+    for (int i = 0; i < 3000 && w.find(sh); ++i) {
+        w.step();
+        if (!w.find(wk) && w.find(sh)) workerFirst = true;
+    }
+    CHECK(workerFirst);
+}

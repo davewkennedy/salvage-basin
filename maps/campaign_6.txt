@@ -121,7 +121,7 @@ do message The Long Well runs, and the rains came. Then they kept coming.
 do message The Old Channel, dry since our grandmothers' time, is a river again. Twice a day the water rises over the fords.
 do message The flood tore open the Drowned Market on the far bank: old scrap nobody has seen in a hundred years. We need it for a weir, to keep the next flood off our fields.
 do message The Iron Ferry, river people who came down with the water, claim the far bank. Their rafts land wherever the water lets them.
-do objective weir Bring 800 {res_b} home for the weir before the season turns {until 1200}
+do objective weir Bring 800 {res_b} home for the weir before the season turns: {gathered 1 res_b}/800 {until 1200}
 do objective landing Burn the Iron Ferry's raft landing (optional: no more raids)
 do mark market 21 23 The Drowned Market
 do mark north 39 11 North Ford
@@ -140,7 +140,7 @@ do spawn melee_a 1 58 24 2
 
 trigger tip1
 when time >= 20
-do message Tip: at high water the fords go under, and anyone standing in one is swept away. The river warns you 20 s ahead.
+do message Tip: at high water the fords go under, and anyone standing in one is swept away. High water comes first at 4:00, then every 3:45, for 75 s each time; the river warns you 20 s ahead. Whatever we leave on the west bank is on its own then.
 
 trigger tip2
 when time >= 60
@@ -150,17 +150,13 @@ trigger guards
 when area 1 any 14 17 28 29 >= 1
 do message Iron Ferry guards at the Drowned Market! Clear them before the {worker}s start digging.
 
-trigger high every 200
-when flooded north
-do message High water. The fords are gone for 75 s. Whatever we left on the west bank is on its own.
-
-trigger low every 140
-when time >= 250
-when flooded !north
-do message The river falls. The fords are open again.
+// High and low water are said by the tide itself (World::runTide), on
+// the turn, with the times.
 
 // Raft raids: at high water, while the landing stands and we have
-// anything on the west bank. Bigger after 10:00.
+// anything on the west bank. Bigger after 10:00. "every 200" fires once
+// per high water: longer than the 75 s high, shorter than the 225 s
+// cycle (a test checks one landing per high water).
 trigger raft every 200
 when flooded north
 when time < 600

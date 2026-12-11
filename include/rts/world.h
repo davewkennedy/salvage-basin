@@ -15,7 +15,10 @@
 
 namespace rts {
 
-enum class OrderType : uint8_t { Idle, Move, Gather, Return, Attack, Construct };
+// AttackMove: a Move (x, y) that stops to fight. While it fights, the
+// order is an auto-acquired Attack and the AttackMove waits at the front
+// of the queue, so it walks on when the fight is over.
+enum class OrderType : uint8_t { Idle, Move, Gather, Return, Attack, Construct, AttackMove };
 
 struct Order {
     OrderType type = OrderType::Idle;
@@ -394,6 +397,11 @@ private:
     std::vector<std::vector<int>> fordTiles_;
     uint32_t tideNext_ = 0;
     bool usesGathered_ = false;  // a trigger asks "when gathered"
+    // Objectives whose text has a live count ("{gathered <p> <res>}"):
+    // id -> the text as written; the World keeps the said text current.
+    std::vector<std::pair<std::string, std::string>> objRaw_;
+    std::string expandObjective(const std::string& raw) const;
+    void refreshObjectives();
     std::vector<uint8_t> civil_;             // [player] MapPlayer::civil
     std::vector<int> ai_;                    // [player] MapPlayer::ai
     std::vector<std::string> pnames_;         // [player] MapPlayer::name

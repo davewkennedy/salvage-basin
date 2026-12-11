@@ -25,6 +25,7 @@ Rev   Date        Author  Description
                           TRG-015 (convoy halts do not flicker),
                           TRG-016 (who holds an area).
 0.6   2026-12-11  Dale    SRS-AI-008: AI personalities for easy and hard.
+                          SRS-CMD-007: attack-move.
 
 
 APPROVAL (unsigned)
@@ -346,6 +347,14 @@ SRS-CMD-006  The game shall be able to record the command list of a
           commands-only file (RTSC 1, rts_live --compact) is about
           1/1000 the size and expands back to the full replay
           (tools/test_live_verify.sh).
+
+SRS-CMD-007  An attack-move command shall send units to a place and
+             have them fight the enemies they see on the way (units
+             before buildings), then go on to the place.
+  Rationale: A plain move walks past guards (Bill round 5: mission 7's
+             dyke, mission 10's gates).
+  Source: Bill's playtest round 5.   Priority: P3
+  Verify: T (attack_move_fights_on_the_way_then_walks_on)
 
 3.6 Economy  (area ECO)
 
