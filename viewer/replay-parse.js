@@ -80,6 +80,8 @@
       // night map, else null; convoy = [{ tick, ids } | { tick, halted,
       // since, pressOnAt, reason }] in file order.
       night: null, convoy: [],
+      // Side names a mission gives ("pname <n> <name>"), by number.
+      pnames: {},
       // Things this reader could not use, e.g. a command type from a
       // newer build (round 3: old builds skipped them silently).
       warnings: []
@@ -144,6 +146,9 @@
           var k = f[i].slice(0, eq), v = f[i].slice(eq + 1);
           r.meta[k] = /^-?\d+$/.test(v) ? parseInt(v, 10) : v;
         }
+        break;
+      case 'pname':
+        r.pnames[toInt(f[1], n, 'player')] = f.slice(2).join(' ');
         break;
       case 'res':
         r.res[toInt(f[1], n, 'res index')] = f[2];

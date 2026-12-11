@@ -203,6 +203,13 @@ test('night and convoy T lines (mission 4)', () => {
   eq(R.parse(add(['T 0 night dawn=0'])).night.dawnTick, 0);
 });
 
+test('pname lines name the sides', () => {
+  eq(Object.keys(R.parse(tiny()).pnames).length, 0);
+  const r = R.parse(tiny().replace('\nF 0\n', '\npname 2 Ash Wind\npname 3 Rust Gate\nF 0\n'));
+  eq(r.pnames[2], 'Ash Wind');
+  eq(r.pnames[3], 'Rust Gate');
+});
+
 // Optional: a real replay from rts_headless.
 const [realPath, wantEnts, wantHash] = process.argv.slice(2);
 if (realPath) {
