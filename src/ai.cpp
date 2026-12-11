@@ -14,10 +14,11 @@ BasicAi::BasicAi(int player, uint64_t matchSeed, AiConfig cfg)
       cfg_(cfg) {
     if (cfg_.level == 1) {
         cfg_.thinkEvery = 40;
-        cfg_.workerTarget = 7;
-        cfg_.armySize = 5;
+        cfg_.workerTarget = 6;
+        cfg_.armySize = 3;
         armyCap_ = 6;
-        firstAttack_ = 10 * 60 * TICKS_PER_SEC;
+        trainQMax_ = 1;
+        firstAttack_ = 6 * 60 * TICKS_PER_SEC;
     } else if (cfg_.level >= 3) {
         cfg_.workerTarget = 20;
         cfg_.armySize = 10;
@@ -190,15 +191,17 @@ std::vector<Command> BasicAi::think(const World& w) {
         out.push_back(c);
         return true;
     };
-    if (hqs.empty() && workers.empty()) {
-        // Only soldiers left (Bill CHECK 2-2): they still hunt.
+    // Only soldiers left (Bill CHECK 2-2): normal hunts, and only once
+    // no rival has a building. Easy and hard go on below with the army
+    // as "home": a last stand on any building they know of, or scouting.
+    if (hqs.empty() && workers.empty() && (cfg_.level == 2 || army.empty())) {
         std::vector<EntityId> idleArmy;
         for (auto* a : army)
             if (a->order.type == OrderType::Idle) idleArmy.push_back(a->id);
         if (!army.empty() && !w.leash(player_)) hunt(army[0]->pos, idleArmy);
         return out;
     }
-    Vec2 home = !hqs.empty() ? hqs[0]->pos : workers[0]->pos;
+    Vec2 home = !hqs.empty() ? hqs[0]->pos : !workers.empty() ? workers[0]->pos : army[0]->pos;
     int32_t stock[NUM_RES];
     for (int r = 0; r < NUM_RES; ++r) stock[r] = me.stock[r];
     auto affordable = [&](const KindDef& kd) {
@@ -426,6 +429,11 @@ std::vector<Command> BasicAi::think(const World& w) {
         }
         int most = 0, total = 0;
         for (int n : seen) total += n;
+        // The biggest army seen fades by one soldier every 15 s out of
+        // sight (losses we never saw), so hard does not wait for ever
+        // on an army that has since died at its gates.
+        if (total < enemyArmyMax_ && w.tick() % (15 * TICKS_PER_SEC) < uint32_t(cfg_.thinkEvery))
+            --enemyArmyMax_;
         enemyArmyMax_ = std::max(enemyArmyMax_, total);
         for (size_t c = 0; c < seen.size(); ++c)
             if (seen[c] > most) {
@@ -435,15 +443,24 @@ std::vector<Command> BasicAi::think(const World& w) {
     }
     for (auto* t : trainers) {
         const KindDef& tk = D.kinds[t->kind];
-        if (t->trainQ.size() >= 2 || tk.trains.empty()) continue;
+        if (int(t->trainQ.size()) >= trainQMax_ || tk.trains.empty()) continue;
         if (armyCap_ > 0 && int(army.size()) >= armyCap_) break;
         uint16_t pick = tk.trains[rng_.below(uint32_t(tk.trains.size()))];
-        if (enemyCls >= 0) {
-            int32_t best = 100;
+        if (cfg_.level >= 3) {
+            // Hard: the most counter for what it can pay. Each kind
+            // scores its counter bonus on the enemy it saw (100 if none)
+            // times how many it could buy from stock (plus a little
+            // income), so when water runs short it trains the soldiers
+            // that cost little water instead of waiting for dear ones.
+            int64_t best = -1;
             for (auto k : tk.trains) {
-                int32_t c = D.counter(D.kinds[k].cls, enemyCls);
-                if (c > best) {
-                    best = c;
+                const KindDef& kd = D.kinds[k];
+                int64_t n = INT64_MAX;
+                for (int r = 0; r < NUM_RES; ++r)
+                    if (kd.cost[r] > 0) n = std::min<int64_t>(n, int64_t(stock[r] + 100) * 100 / kd.cost[r]);
+                const int64_t c = enemyCls >= 0 ? D.counter(kd.cls, enemyCls) : 100;
+                if (n != INT64_MAX && c * n > best) {
+                    best = c * n;
                     pick = k;
                 }
             }
@@ -473,6 +490,11 @@ std::vector<Command> BasicAi::think(const World& w) {
     // Hard: a dust storm is cover (the enemy sees less): go with half.
     if (cfg_.level >= 3 && w.stormPhase() == 2 && int(idle.size()) * 2 >= need &&
         !knownEnemy_.empty())
+        go = true;
+    // Easy and hard: a last stand. With no way to train another soldier
+    // and no economy to get one (no HQ, or under 3 workers), waiting
+    // only stalls the match: go with whatever is left.
+    if (cfg_.level != 2 && !idle.empty() && !canGrow && (hqs.empty() || workers.size() < 3))
         go = true;
     if (w.tick() < firstAttack_) go = false;
     // Hard: no buildings known, but enemy units in view: go for them.
@@ -520,6 +542,50 @@ std::vector<Command> BasicAi::think(const World& w) {
     // or not, so the match ends instead of idling on. (Two-player test
     // matches never reach this: the loser has buildings to the end.)
     if (hunt(home, idle)) return out;
+    // Hard: defend, in the first 12 minutes. Enemy soldiers in view within
+    // 14 tiles of any of our buildings call every soldier that is idle,
+    // scouting, or home (within 20 tiles) onto the nearest of them. Later
+    // it stays on the attack: defending all match long made hard-vs-hard
+    // a siege that the map ran dry under (31 of 160 matches with no
+    // winner at 45 minutes, against 8 with the 12-minute limit).
+    if (cfg_.level >= 3 && w.tick() < uint32_t(12 * 60 * TICKS_PER_SEC)) {
+        const int64_t near = int64_t(14) * TILE_SUB, homeR = int64_t(20) * TILE_SUB;
+        const Entity* threat = nullptr;
+        int64_t bd = INT64_MAX;
+        for (auto& e : w.entities()) {
+            if (e.owner == 0 || e.owner == player_ || !e.alive) continue;
+            const KindDef& k = D.kinds[e.kind];
+            if (!k.isUnit() || k.carry > 0) continue;
+            if (!w.visible(player_, tileOf(e.pos.x), tileOf(e.pos.y))) continue;
+            for (auto& b : w.entities()) {
+                if (b.owner != player_ || !D.kinds[b.kind].isBuilding()) continue;
+                int64_t d = dist2(b.pos, e.pos);
+                if (d <= near * near && d < bd) {
+                    bd = d;
+                    threat = &e;
+                }
+            }
+        }
+        if (threat) {
+            std::vector<EntityId> def;
+            for (auto* a : army) {
+                const bool free = a->order.type == OrderType::Idle || a->order.type == OrderType::Move;
+                const bool homeSide = dist2(a->pos, home) <= homeR * homeR;
+                const bool onIt = a->order.type == OrderType::Attack && a->order.target == threat->id;
+                const Entity* t = a->order.type == OrderType::Attack ? w.find(a->order.target) : nullptr;
+                const bool fightingUnit = t && D.kinds[t->kind].isUnit();
+                if (onIt || fightingUnit) continue;
+                if (free || homeSide) def.push_back(a->id);
+            }
+            if (!def.empty()) {
+                Command c = make(w, CmdType::Attack);
+                c.units = def;
+                c.target = threat->id;
+                out.push_back(c);
+                return out;
+            }
+        }
+    }
     if (go) attacked_ = true;
     if (go && prey) {
         Command c = make(w, CmdType::Attack);

@@ -200,7 +200,8 @@
     marks: [],
     storm: 'off',    // 'off', 'warn' or 'on' (dust storms)
     // For the viewer (Boomhauer's end card and canvas flags):
-    //   marks        [{ id, x, y, text }] map flags, in tiles
+    //   marks        [{ id, x, y, text, owner }] map flags, in tiles; owner:
+    //                the player whose building is on the flag (0 none)
     //   canvasMarks  set true by the viewer: it draws the flags, and the
     //                DOM flags here are hidden
     //   nextMission  the id of the next mission in play order ('' after
@@ -214,7 +215,18 @@
     //                ended the match (end line " stalemate=1"), else ''
     //   campaignDone() true once every campaign mission (campaign_*)
     //                has been won in this browser (rts.done)
+    //   night        null on a day map, else { dawnTick } (sim ticks,
+    //                20 a second; 0 = no dawn given). Mission 4: 14400.
+    //   playerNames  a mission's clan names by player number, from the
+    //                header's "pname" lines ({ 2: 'Ash Wind' }); {} if none
+    //   convoy       null with no scripted convoy, else { ids: [living
+    //                members], halted, since, pressOnAt, reason }
+    //                (since/pressOnAt are ticks, 0 while moving; reason
+    //                is '' then). Mission 4's bearers.
     canvasMarks: false,
+    night: null,
+    convoy: null,
+    playerNames: {},
     endHow: '',
     campaignDone: function () {
       var done = missionsDone();
@@ -352,6 +364,13 @@
     var i, c;
     if (tag === '@H') {
       g.header = text;
+      // Mission clan names (header "pname <p> <text>", map "player <p>
+      // name"): { 2: 'Ash Wind', 3: 'Rust Gate' }; {} on other maps.
+      api.playerNames = {};
+      text.split('\n').forEach(function (l) {
+        var pm = /^pname (\d+) (.+)$/.exec(l);
+        if (pm) api.playerNames[+pm[1]] = pm[2];
+      });
       if (urlNotice) {
         var note = urlNotice + mapLabel(mapSpec) + ' instead.';
         urlNotice = '';
@@ -405,7 +424,7 @@
         var won = / winner=1 /.test(text), et = /end tick=(\d+)/.exec(text);
         var fresh = lastMsg && et && lastMsgTick >= +et[1] - 2;
         api.missionEnd = { won: won, text: fresh ? lastMsg : won ? 'Mission complete.' :
-          'Mission failed. Try again from the Map menu, or pick another mission.' };
+          'Mission failed. Try again, or go back to the title for another mission.' };
       }
       // A mission won by player 1 is remembered (SRS-CMP-002).
       if (mission && / winner=1 /.test(text)) {
@@ -550,6 +569,21 @@
     requestAnimationFrame(step);
   }
   // Player 1's HQ (the first building that trains workers), in tiles.
+  // Whose flag: the owner of the building standing on (or next to) the
+  // flag's tile, so a clan's hall flag can wear the clan's colour; 0 if
+  // none (a spring, a road stop) or the view is not up yet.
+  function markOwner(x, y) {
+    var st = window.RtsViewer && RtsViewer.state ? RtsViewer.state() : null, rep = st && st.rep;
+    if (!rep || !rep.frames || !rep.frames.length) return 0;
+    var fr = rep.frames[rep.frames.length - 1], own = 0, best = 9;
+    fr.ents.forEach(function (e) {
+      var k = rep.kinds[e.kind];
+      if (!k || k.cat !== 'b' || e.owner < 1) return;
+      var dx = e.x / 256 - (x + 0.5), dy = e.y / 256 - (y + 0.5), d = dx * dx + dy * dy;
+      if (d < best) { best = d; own = e.owner; }
+    });
+    return own;
+  }
   function homeTile(rep) {
     if (!rep || !rep.frames || !rep.frames.length) return null;
     var fr = rep.frames[rep.frames.length - 1], home = null;
@@ -559,7 +593,14 @@
         return rep.kinds[i] && rep.kinds[i].carry > 0;
       })) home = e;
     });
-    return home ? { x: home.x / 256, y: home.y / 256 } : null;
+    if (home) return { x: home.x / 256, y: home.y / 256 };
+    // No hall (mission 4's caravan): the middle of player 1's units.
+    var sx = 0, sy = 0, n = 0;
+    fr.ents.forEach(function (e) {
+      var k = rep.kinds[e.kind];
+      if (e.owner === 1 && k && k.cat === 'u') { sx += e.x; sy += e.y; ++n; }
+    });
+    return n ? { x: sx / n / 256, y: sy / n / 256 } : null;
   }
   // The viewer's panel look (viewer.css :root variables; fallbacks for
   // an older stylesheet): brushed metal over a dark gradient.
@@ -725,8 +766,26 @@
     lines.forEach(function (l) {
       var sp = l.indexOf(' '), tag = sp < 0 ? l : l.slice(0, sp), rest = sp < 0 ? '' : l.slice(sp + 1);
       var f = rest.split(' ');
-      if (tag === 'reset') {
+      if (tag === 'night') {
+        api.night = { dawnTick: +((rest.match(/dawn=(\d+)/) || [])[1] || 0) };
+      } else if (tag === 'convoy') {
+        var cv = api.convoy || (api.convoy = { ids: [], halted: false, since: 0, pressOnAt: 0, reason: '' });
+        if (f[0] === 'ids') {
+          cv.ids = (f[1] || '').split(',').filter(Boolean).map(Number);
+        } else if (f[0] === 'halted') {
+          var mh = rest.match(/^halted since=(\d+) press=(\d+) ?(.*)$/) || [];
+          cv.halted = true;
+          cv.since = +mh[1] || 0;
+          cv.pressOnAt = +mh[2] || 0;
+          cv.reason = mh[3] || '';
+        } else if (f[0] === 'moving') {
+          cv.halted = false;
+          cv.since = cv.pressOnAt = 0;
+          cv.reason = '';
+        }
+      } else if (tag === 'reset') {
         objs = [];
+        api.night = api.convoy = null;  // the full block says them again
         Object.keys(marks).forEach(function (id) { marks[id].el.remove(); });
         marks = {};
         if (stormEl && stormState.phase !== 'off') stormView('off', -1);
@@ -767,7 +826,11 @@
     });
     api.objectives = objs.map(function (o) { return { id: o.id, state: o.state, text: storyText(untilText(o.text, false)) }; });
     api.marks = Object.keys(marks).map(function (id) {
-      return { id: id, x: marks[id].x, y: marks[id].y, text: marks[id].text };
+      var mk = { id: id, x: marks[id].x, y: marks[id].y, text: marks[id].text };
+      // Looked up when read (the first flags come before the first frame).
+      Object.defineProperty(mk, 'owner', { enumerable: true,
+        get: function () { return markOwner(mk.x, mk.y); } });
+      return mk;
     });
     drawObjectives();
   }

@@ -643,11 +643,33 @@ Mission 4 added (2026-12-11):
   given by "do send" are left alone. A computer player's leash is
   still BasicAi's.
 The caravan is a set of triggers per stop: "halt" (every 2 s: raiders
-in the stop's zone, so do stop worker), "go" (every 2 s: zone clear,
-so do send worker to the stop), "stall" (hold 20: a message), "push"
-(hold 75: press on regardless) and "arr" (a bearer at the stop). The
-next leg starts 3 s after "arr". So the caravan can be held up but
-never stuck: after 75 s it walks on, and dawn ends the mission.
+we can see in the stop's zone, so do halt worker), "go" (every 2 s: no
+raider seen there, so do go worker to the stop), "push" (hold 75:
+press on regardless) and "arr" (a bearer at the stop). The next leg
+starts 3 s after "arr". So the caravan can be held up but never stuck:
+after 75 s it walks on, and dawn ends the mission.
+After Bill's playtest 3 (2026-12-11):
+- "dawn <s>": when the night ends; said at tick 0 as a Night story
+  line "dawn=<tick>" (the view's light; RTS_LOCAL.night).
+- "convoy <p> <what>": the units of <what> player p starts with. Their
+  ids are said at tick 0 and whenever one dies (Convoy story line
+  "ids ..."; RTS_LOCAL.convoy.ids).
+- "do halt <p> <what> <s> <reason>": the convoy halts once: its units
+  stop, World keeps (halted, since, press = since + s, reason), hashed
+  only on a convoy map, and a message says why at once and when they
+  press on. Repeats while halted do nothing, so a player's orders to
+  the bearers stand (they were overwritten every 2 s before).
+- "do go <p> <x> <y> [<what>]": not halted any more; only idle units
+  are sent, so a bearer under a player's order finishes it first.
+- "when seen ...": as "area", counting only units player 1 can see
+  now (halts no longer come from raiders in the fog).
+- The lookouts are told of when the bearers reach the Narrows, and the
+  bearers rest there up to 45 s while the lookouts live ("ledgehold",
+  every 1 s; leg2 waits until it has not fired for 2 s). The horn
+  fails the lookouts objective and takes its flag down.
+The replay file carries the Night and Convoy lines as "T" records
+(docs/REPLAY-FORMAT.txt); the live @T block as "night ..." and
+"convoy ..." lines.
 
 Mission 5 added (2026-12-11): "do lose 1" in a match of three or more
 players ends it with no winner (winner 0), so a lost finale does not

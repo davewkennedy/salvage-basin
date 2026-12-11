@@ -117,6 +117,10 @@ std::string ReplayWriter::headerText(const World& w, const std::string& mapName,
     }
     if (names)
         for (auto& [k, v] : names->names) s += "name " + k + " " + v + "\n";
+    // "pname <player> <text>": a mission's clan names (map "player <id>
+    // name"); none on other maps, so their headers are as before.
+    for (int p = 1; p <= w.numPlayers(); ++p)
+        if (!w.playerName(p).empty()) s += "pname " + std::to_string(p) + " " + w.playerName(p) + "\n";
     const Grid& g = w.grid();
     s += "map " + std::to_string(g.w) + " " + std::to_string(g.h) + "\n";
     for (int y = 0; y < g.h; ++y) {
@@ -193,6 +197,15 @@ void ReplayWriter::frame(const World& w) {
 }
 
 void ReplayWriter::afterStep(const World& w) {
+    // Night and convoy story lines (mission 4) as "T <tick> <line>", for
+    // the view's light and the convoy's marks. Other story lines stay
+    // out, so replays of other maps are as before.
+    if (out_)
+        for (auto& l : w.story()) {
+            if (l.type != StoryType::Night && l.type != StoryType::Convoy) continue;
+            std::fprintf(out_, "T %u %s %s\n", w.tick() - 1,
+                         l.type == StoryType::Night ? "night" : "convoy", l.text.c_str());
+        }
     if (w.tick() % uint32_t(every_) == 0) frame(w);
 }
 

@@ -85,6 +85,8 @@ springs refill
 player 1 stock 400 300 100 50
 player 2 stock 200 200 100 0 ai normal
 player 3 stock 200 200 100 0 ai easy
+player 2 name Ash Wind
+player 3 name Rust Gate
 entity hq 1 6 10
 entity hq 2 79 59
 entity hq 3 79 10
@@ -286,6 +288,10 @@ entity melee_a 1 13 11
 entity ranged_a 1 12 10
 entity worker 1 10 13
 entity worker 1 10 14
+// Bill 3-4: two lean-tos so the head start fits (13 people, room
+// for 5 before).
+entity shelter 1 2 9
+entity shelter 1 2 12
 
 title Mission 5: The Long Well
 victory none
@@ -321,6 +327,22 @@ do spawn fast_a 1 13 7 3
 trigger tip
 when time >= 90
 do message Tip: let the two clans bleed each other. Hold the springs by home, build up, and strike the weaker one first.
+
+// The Ash Wind's scouts know where the Rust Gate camps, so their old
+// feud comes first: they march on the Rust Gate before they find us
+// (Bill 3-4: they burned our hall while our army was away).
+trigger feud
+do reveal 2 70 2 87 20 20
+do message Our scouts say the Ash Wind rides for the Rust Gate first: an old feud. Use the time.
+
+// A raid at the hall: say so (every 60 s while it lasts).
+trigger ashhome every 60
+when seen 2 army 0 0 28 26 >= 2
+do message Ash Wind raiders at our {hq}! Bring soldiers home.
+
+trigger rusthome every 60
+when seen 3 army 0 0 28 26 >= 2
+do message Rust Gate raiders at our {hq}! Bring soldiers home.
 
 trigger squall
 when time >= 420
