@@ -709,3 +709,13 @@ PASS 15 (fresh session, 2026-12-11; Bill's PLAYTEST-3, mission 4)
   the story toasts are hidden (the card lists the opening lines), and
   the canvas PAUSED plate is not drawn under it.
 - Parser test: night and convoy T lines (test_parse.js).
+- Checked on Dale's real hooks (merged 5911432): live mission 4 and a
+  headless mission 4 replay opened from file. Fixes from that: the
+  halt chip is two lines (countdown, then the reason; one line ran
+  under the objectives box at 1366 px); halts now show in replays (a
+  loaded file always has rep.end, so test the play head against
+  rep.end.tick); replays say "Pop 15", not "Pop 15 of 0 room".
+- Grey in the east (my own idea): on a night map with a dawn, a cool
+  grey light with a warm rim grows from the screen side that faces map
+  east, full by the middle of the dawn ramp, then fades over the first
+  minute of day (drawEastGrey; follows the board when it is turned).
