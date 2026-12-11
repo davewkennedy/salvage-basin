@@ -64,6 +64,13 @@ function tiny() {
   ]).join('\n') + '\n';
 }
 
+test('end line: a conceding side (conceded=<p>)', () => {
+  const r = R.parse(tiny().replace('end tick=20 winner=1 hash=00ff', 'end tick=20 winner=1 conceded=2 hash=00ff'));
+  eq(r.end.conceded, 2, 'conceded');
+  eq(r.end.winner, 1, 'winner');
+  eq(r.end.hash, '00ff', 'hash');
+});
+
 test('header: meta, kinds, names, terrain', () => {
   const r = R.parse(tiny());
   eq(r.version, 1);

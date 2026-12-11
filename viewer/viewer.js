@@ -653,12 +653,17 @@
       return { title: 'Match over', detail: 'No winner.', color: '#ffe9a8' };
     }
     if (!live && ffa && w > 0) return { title: pName(w) + ' wins', detail: 'Every other side is gone.', color: COLORS.p[w] || '#ffe9a8' };
+    var gave = foeGaveUp(w);
     if (live) {
+      if (w === 1 && gave > 0) return { title: 'Victory!', detail: gaveText(gave), color: '#8fe08f' };
+      if (w === 1 && gave < 0) return { title: 'Victory!', detail: 'The other side gave up the basin.', color: '#8fe08f' };
       if (w === 1) return { title: 'Victory!', detail: 'You destroyed every enemy unit and building.', color: '#8fe08f' };
       if (w > 1 && conceded(1)) return { title: 'Defeat', detail: 'You conceded.', color: '#ff7a6a' };
       if (w > 1) return { title: 'Defeat', detail: pName(w) + ' destroyed all your units and buildings.', color: '#ff7a6a' };
       return { title: 'Match over', detail: 'No winner.', color: '#ffe9a8' };
     }
+    if (w > 0 && gave > 0) return { title: pName(w) + ' wins', detail: gaveText(gave), color: COLORS.p[w] || '#ffe9a8' };
+    if (w > 0 && gave < 0) return { title: pName(w) + ' wins', detail: 'The other side gave up the basin.', color: COLORS.p[w] || '#ffe9a8' };
     if (w > 0) return { title: pName(w) + ' wins', detail: 'Every unit and building of the other side is gone.', color: COLORS.p[w] || '#ffe9a8' };
     return { title: 'No winner', detail: 'The match hit its time limit with both sides standing.', color: '#ffe9a8' };
   }
@@ -666,6 +671,40 @@
   function stalemateEnd() {
     var L = window.RTS_LOCAL;
     return !!(rep && rep.end && (rep.end.stalemate === 1 || (live && L && L.endHow === 'stalemate')));
+  }
+  // A two-side match won by w: the loser that conceded (Bill r6: a
+  // beaten AI with mop-up on concedes, and the card said "every unit
+  // and building" with its buildings still standing). Dale's signal:
+  // "conceded=<p>" on the end line (rep.end.conceded) or live
+  // RTS_LOCAL.conceded (a side, a list, or { p: true }); a replay's
+  // concede command. Without a signal, a loser still standing in the
+  // last frame gives -1 (gave up, side unknown); else 0.
+  var gaveSignal = false;
+  // The engine's concede (a beaten AI) names why; a player's concede
+  // in a replay is just that.
+  function gaveText(p) {
+    return gaveSignal ? pName(p) + ' conceded: with their hall gone they could not rebuild.' : pName(p) + ' conceded.';
+  }
+  function foeGaveUp(w) {
+    if (!rep || !rep.end || !(w > 0)) return 0;
+    var L = window.RTS_LOCAL, c = rep.end.conceded, list = [];
+    if (c > 0) list.push(+c);
+    var lc = live && L ? L.conceded : null;
+    if (typeof lc === 'number') list.push(lc);
+    else if (Array.isArray(lc)) lc.forEach(function (v) { list.push(+v); });
+    else if (lc && typeof lc === 'object') Object.keys(lc).forEach(function (k) { if (lc[k]) list.push(+k); });
+    for (var i = 0; i < list.length; i++) if (list[i] > 0 && list[i] !== w) { gaveSignal = true; return list[i]; }
+    gaveSignal = false;
+    list = [];
+    rep.commands.forEach(function (cm) { if (cm.type === 7) list.push(cm.player); });
+    if (live && iConceded) list.push(1);
+    for (var j = 0; j < list.length; j++) if (list[j] > 0 && list[j] !== w) return list[j];
+    var fr = rep.frames[rep.frames.length - 1], standing = false;
+    if (fr) fr.ents.forEach(function (e) {
+      var k = rep.kinds[e.kind];
+      if (k && k.cat !== 'n' && e.owner > 0 && e.owner !== w && !civil(e.owner) && !(e.hp <= 0)) standing = true;
+    });
+    return standing ? -1 : 0;
   }
   // Player p conceded: this page sent it (the live stream carries no
   // commands), or a saved replay lists it.
@@ -5662,6 +5701,84 @@
     Sfx.play('ui');
   }
 
+  // ------------------------------------------------- highlights reel
+  // Replays: "Play the highlights" runs the end card's moments in match
+  // order, like a short cut of the match: for each, the play head jumps
+  // 4 s before it, the camera cuts there, and it plays at 1.5x to 3 s
+  // after, under a caption ("2 of 6 - First blood - 3:12"). A moment
+  // out of the chosen fog view is shown with the fog lifted. Esc,
+  // Pause, a scrub or a jump stops it; at the end the end card comes
+  // back. Speed and fog are put back as they were.
+  var reel = null;
+  function startReel() {
+    if (live || !rep || !rep.frames.length) return false;
+    var ms;
+    try { ms = highlights().slice().sort(function (a, b) { return a.t - b.t; }); } catch (e) { ms = []; }
+    if (ms.length < 2) return false;
+    if ($('endcard')) $('endcard').remove();
+    if ($('ec-print')) $('ec-print').remove();
+    directorOff();
+    reel = { list: ms, i: -1, until: 0, speed: speed, fog: fogView, head: 0, zoom: cam.zoom };
+    if (!$('reel-chip')) $('stage').appendChild(el('div', { id: 'reel-chip', role: 'status' }, ''));
+    reelNext();
+    return true;
+  }
+  function reelNext() {
+    if (!reel) return;
+    reel.i++;
+    var tps = rep.meta.tps || 20, last = rep.frames[rep.frames.length - 1].tick;
+    if (reel.i >= reel.list.length) { stopReel(true); return; }
+    var m = reel.list[reel.i];
+    fogView = m.reveal ? 0 : reel.fog;
+    syncFogMenu();
+    headTick = Math.max(rep.frames[0].tick, m.t - 4 * tps);
+    reel.until = Math.min(last, m.t + 3 * tps);
+    reel.head = headTick;
+    speed = 1.5;
+    playing = true;
+    $('play').textContent = 'Pause';
+    // Close enough to see who is there: about 26 tiles across.
+    var fit = Math.max(1e-3, Math.min(canvas.width / rep.w, canvas.height / rep.h));
+    cam.zoom = Math.max(reel.zoom, canvas.width / 26 / fit);
+    applyCam();
+    lookAt(m.x, m.y);
+    var chip = $('reel-chip');
+    if (chip) {
+      chip.innerHTML = '<i></i>Highlights ' + (reel.i + 1) + ' of ' + reel.list.length + ' &middot; <b>' + esc(m.label) + '</b>' +
+        '<span> &middot; ' + fmtTime(m.t) + (m.note ? ' &middot; ' + esc(m.note) : '') + ' &middot; Esc stops</span>';
+      chip.classList.remove('fresh');
+      void chip.offsetWidth;
+      chip.classList.add('fresh');
+    }
+  }
+  function stopReel(done) {
+    if (!reel) return;
+    var r = reel;
+    reel = null;
+    speed = r.speed;
+    fogView = r.fog;
+    syncFogMenu();
+    if ($('reel-chip')) $('reel-chip').remove();
+    if (done) {
+      cam.zoom = r.zoom;
+      applyCam();
+      playing = false;
+      $('play').textContent = 'Play';
+      if (rep && rep.end) setTimeout(function () { if (!reel && !$('endcard')) showEndCard(); }, 600);
+    }
+  }
+  // Each frame: on to the next moment when this one has played out;
+  // stop when the viewer took over (paused, scrubbed or jumped).
+  function updateReel() {
+    if (!reel || live) return;
+    if (headTick >= reel.until || headTick >= rep.frames[rep.frames.length - 1].tick) { reelNext(); return; }
+    if (!playing || headTick < reel.head - 1) { stopReel(false); return; }
+    reel.head = headTick;
+  }
+  window.addEventListener('keydown', function (ev) {
+    if (reel && ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); stopReel(false); }
+  }, true);
+
   var endCardShown = false, replayCardFor = null;
   // The top bar at the end says what the card says. The end frame comes
   // in just before the engine knows the mission's own end (won or lost;
@@ -5823,7 +5940,8 @@
         (live && canStart ? '<button id="ec-random">New random map</button>' : '') +
         // Back to the title, its Journal, challenge card and campaign (Peggy:
         // only a mission's card had it).
-        (live ? '<button id="ec-title">Back to title</button>' : '');
+        (live ? '<button id="ec-title">Back to title</button>' : '') +
+        (!live && rep.frames.length >= 10 ? '<button id="ec-reel" class="primary" title="The match\'s best moments, one after another">Play the highlights</button>' : '');
     }
     var place = !mi && placeName(rep.meta.map);
     var mod = !mi && mapMod(), chNow = !mi && live ? challengeMatch() : null, modLine = '';
@@ -5867,6 +5985,7 @@
     if ($('ec-story')) $('ec-story').onclick = function () { showCampaignEnd(arcOfMission(mi.id)); };
     if ($('ec-random')) $('ec-random').onclick = function () { L.startMatch({ kind: 'random', style: 'any', sym: 'any' }); };
     if ($('ec-card')) $('ec-card').onclick = function () { saveShareCard($('ec-card')); };
+    if ($('ec-reel')) $('ec-reel').onclick = function () { if (!startReel()) toast('Not enough moments in this match for highlights', 'info'); };
     if ($('ec-share')) $('ec-share').onclick = function () {
       // The whole spec: it plays this map and twist on any day (a
       // ?map=challenge link would be a different one tomorrow).
@@ -6237,6 +6356,8 @@
     if (!endSounded && rep && rep.end) {
       endSounded = true;
       Sfx.play(rep.end.winner === 1 ? 'victory' : 'defeat');
+      // A beaten AI that conceded says so (Bill r6, Dale's signal).
+      if (rep.end.winner === 1 && (rep.meta.players || 2) <= 2 && foeGaveUp(1) > 0 && gaveSignal) toast(pName(foeGaveUp(1)) + ' conceded', 'info');
       try { journalWrite(); } catch (e) { if (window.console) console.warn('journal: ' + e.message); }
     }
     // The end card, after the last building has had time to fall.
@@ -6308,6 +6429,7 @@
       updatePan(dt);
       updateTurn(dt);
       updateGlide(dt);
+      updateReel();
       updateDirector(dt);
       updateBolt(dt);
       ambWait -= dt;
@@ -7839,6 +7961,13 @@
     },
     perf: function () { return perf.ms.slice(); },
     titleSky: function () { return titleSkyNow; },
+    // Highlights reel (test hook): { start } / { stop }; returns where
+    // it is: { i, n, label, until } or null.
+    reel: function (o) {
+      if (o && o.start) startReel();
+      if (o && o.stop) stopReel(false);
+      return reel ? { i: reel.i, n: reel.list.length, label: reel.list[reel.i] ? reel.list[reel.i].label : '', until: reel.until, speed: speed } : null;
+    },
     // The album (test hook): each postcard's size in storage; { open: k }
     // opens one as the journal does.
     postcards: function (o) {

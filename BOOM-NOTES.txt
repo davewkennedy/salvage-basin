@@ -1303,3 +1303,25 @@ Merged next 800be11 (already in boom-next but for Dale's last few).
   bytes, ents }]. local_smoke checks the conceded match is kept as
   data (200 to 8000 bytes) and opens at 1500 x 1000. Scratch:
   boom/sc2.json, sc2.sh (nine fake days).
+- Highlights reel (replays): the end card (not missions) has "Play
+  the highlights": the moments in match order, each from 4 s before
+  to 3 s after at 1.5x, the camera cut there at about 26 tiles across
+  (never further out than you were), under a caption at the bottom
+  ("Highlights 2 of 5 - First blood - 4:06 - P2 Slinger - Esc
+  stops"). A moment out of the fog view plays with the fog lifted.
+  Esc, Pause, a scrub or a jump back stops it; at the end the zoom
+  goes back and the end card comes again. Speed and fog are restored
+  either way. Live matches do not get it (the live view has no play
+  head to move). Hook RtsViewer.reel({ start, stop }); replay_smoke
+  checks it runs on and that Esc stops it. Scratch: boom/rr1.json.
+- Bill r6 (via Hank): a mop-up win said "You destroyed every enemy
+  unit and building" with the beaten AI's buildings standing (it
+  conceded). foeGaveUp(w) reads Dale's coming signal: "conceded=<p>"
+  on the end line (the parser already takes any key=value; test_parse
+  checks it), or live RTS_LOCAL.conceded (a side, a list or { p: 1 }).
+  With it: "<Clan> conceded: with their hall gone they could not
+  rebuild." and a toast "<Clan> conceded". A replay's concede command
+  says "<name> conceded." With no signal but a loser still standing
+  in the last frame: "The other side gave up the basin." (never the
+  "every unit and building" line). Same for replays ("P1 wins").
+  Checked on a faked end: the three wordings.

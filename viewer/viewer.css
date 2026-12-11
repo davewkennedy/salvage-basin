@@ -645,6 +645,20 @@ body.photo #story-banner, body.photo #storm-chip, body.photo #convoy-chip, body.
 @keyframes dir-rec { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { #director-chip i { animation: none; } }
 body.photo #director-chip { display: none; }
+/* Highlights reel (replays): a caption over the bottom of the map. */
+#reel-chip { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 7; pointer-events: none;
+  max-width: calc(100% - 40px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  padding: 6px 14px 6px 10px; border-radius: 3px; font: 600 13px Bahnschrift, "Segoe UI", sans-serif;
+  letter-spacing: .1em; text-transform: uppercase; color: #f6e2bd; background: rgba(22,16,11,.82);
+  border: 1px solid rgba(224,164,88,.55); box-shadow: 0 6px 18px rgba(0,0,0,.45); }
+#reel-chip b { color: #ffd58a; letter-spacing: .06em; }
+#reel-chip span { letter-spacing: .03em; text-transform: none; font-weight: 400; color: var(--muted); }
+#reel-chip i { display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%;
+  background: #e2402c; box-shadow: 0 0 6px #e2402c; }
+#reel-chip.fresh { animation: reel-in .5s ease-out; }
+@keyframes reel-in { from { opacity: 0; transform: translate(-50%, 8px); } }
+@media (prefers-reduced-motion: reduce) { #reel-chip.fresh { animation: none; } }
+body.photo #reel-chip { display: none; }
 /* Photo mode's roll: this session's pictures as a film strip, keepers
    ringed in grease pencil, and the contact sheet print. */
 #photo-roll span { display: inline-block; min-width: 1.2em; margin-left: 4px; padding: 0 4px; border-radius: 8px;

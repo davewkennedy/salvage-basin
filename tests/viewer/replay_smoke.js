@@ -191,6 +191,23 @@ const BRIGHT = (tx0, ty0, tx1, ty1) => `(() => {
     check(win > 0 ? new RegExp('^Player ' + win + ' wins').test(res) && !/you/i.test(res) : /^No winner/.test(res),
       'the end banner names the winner (' + res + ')');
     await B.shot(path.join(shots, 'replay-end.png'));
+
+    // Highlights reel: it runs the moments in order under a caption,
+    // moves on by itself, and Esc stops it (speed put back).
+    const sp0 = await B.eval(`document.getElementById('speed').value`);
+    const r0 = await B.eval(`RtsViewer.reel({ start: true })`);
+    let r1 = null;
+    for (let i = 0; i < 60 && !(r1 && r1.i >= 1); i++) {
+      await sleep(250);
+      r1 = await B.eval(`RtsViewer.reel()`);
+    }
+    const chip = await B.eval(`(document.getElementById('reel-chip') || {}).textContent || ''`);
+    await B.cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    await B.cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    await sleep(200);
+    const r2 = await B.eval(`[RtsViewer.reel(), !!document.getElementById('reel-chip'), String(window.__sp = document.getElementById('speed').value)]`);
+    check(r0 && r0.i === 0 && r0.n >= 2 && r1 && r1.i >= 1 && /^Highlights \d of \d/.test(chip) && r2[0] === null && !r2[1] && r2[2] === sp0,
+      'the highlights reel plays the moments and Esc stops it (' + JSON.stringify([r0, r1, chip, r2]) + ')');
   } catch (e) {
     check(false, e.message);
   } finally {
