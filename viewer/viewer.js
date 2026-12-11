@@ -1243,7 +1243,7 @@
     lap('water');
 
     fx.low = lowFx();
-    fx.drawGround(ctx, proj);
+    if (!snap) fx.drawGround(ctx, proj);
     if (!proj.isTop()) drawStandingRocks(rect);
     lap('decals+rocks');
     // Resource nodes lie on the ground, under the fog; buildings and
@@ -1257,8 +1257,8 @@
       else things.push(d);
     });
     lap('nodes');
-    updateMemory(frame);
-    memList(frame).forEach(function (d) {
+    if (!snap) updateMemory(frame);
+    (snap ? [] : memList(frame)).forEach(function (d) {
       var k = rep.kinds[d.e.kind], x = d.x / sub(), y = d.y / sub(), m = k.size / 2 + 2;
       if (x < rect.x0 - m || x > rect.x1 + m || y < rect.y0 - m || y > rect.y1 + m) return;
       things.push(d);
@@ -1290,9 +1290,9 @@
       else drawUnit(d, k, byId);
     });
     lap('sort+things');
-    fx.drawAir(ctx, proj, view.dpr);
+    if (!snap) fx.drawAir(ctx, proj, view.dpr);
     lap('particles');
-    if (opts.life) fx.drawAmbient(ctx, proj, view.dpr);
+    if (opts.life && !snap) fx.drawAmbient(ctx, proj, view.dpr);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     lap('ambient');
     drawDayTint(things);
@@ -1510,7 +1510,7 @@
       working = (e.order === 2 || e.order === 5) && dist < reach;
       aiming = e.order === 4 && k.range > 0 && dist < k.range / sub() + 1.5;
     }
-    var a = fx.stepUnit(e.id, x, y, face, drawDt, role === 'rider', true);
+    var a = snap ? snapPose(e, x, y, face) : fx.stepUnit(e.id, x, y, face, drawDt, role === 'rider', true);
     var rT = unitDrawR(k) / view.tile;
     var o = {
       team: team(e.owner), facing: a.facing, walk: a.walk, moving: a.moving,
@@ -2846,6 +2846,202 @@
     if (!s) return false;
     return typeof s.has === 'function' ? s.has(id) : (Array.isArray(s) && s.indexOf(id) >= 0);
   }
+  // ---------------------------------------------------------- highlights
+  // The end card's contact sheet: a strip of frames from the match
+  // (the first light, first blood, the biggest battle, a dust storm,
+  // the army at its largest, the last stand), found in the frames,
+  // drawn by the same renderer at that moment, and marked with a grease
+  // pencil on the best one. Click a frame for a big print you can save
+  // (replays: or watch from there).
+  var stormLog = [], stormWas = false;
+  function logStorm() {
+    var on = stormTarget() === 1;
+    if (live && rep && on && !stormWas) stormLog.push(Math.floor(headTick));
+    stormWas = on;
+  }
+  function highlights() {
+    var fr = rep.frames, tps = rep.meta.tps || 20, S = sub();
+    var me = live ? 1 : (rep.end && rep.end.winner > 0 ? rep.end.winner : 1);
+    var deaths = [], out = [];
+    for (var i = 1; i < fr.length; i++) {
+      var a = fr[i - 1], b = fr[i];
+      a.ents.forEach(function (e) {
+        if (b.ents.has(e.id) || !e.owner) return;
+        var c = rep.kinds[e.kind].cat;
+        if (c === 'u' || c === 'b') deaths.push({ t: a.tick, x: e.x / S, y: e.y / S, owner: e.owner, b: c === 'b', kind: e.kind });
+      });
+    }
+    var endT = rep.end ? rep.end.tick : fr[fr.length - 1].tick;
+    var clampT = function (t) { return Math.max(fr[0].tick, Math.min(endT, Math.round(t))); };
+    // The army (or the base) of one side in one frame: count and middle.
+    var sideAt = function (f, p, wantB) {
+      var n = 0, sx = 0, sy = 0;
+      f.ents.forEach(function (e) {
+        var k = rep.kinds[e.kind];
+        if (e.owner !== p || (wantB ? k.cat !== 'b' : (k.cat !== 'u' || k.carry > 0))) return;
+        n++; sx += e.x / S; sy += e.y / S;
+      });
+      return { n: n, x: n ? sx / n : rep.w / 2, y: n ? sy / n : rep.h / 2 };
+    };
+    // First light: the home base, a few seconds in.
+    var f0 = fr[R.frameAt(rep, fr[0].tick + 5 * tps)], home = sideAt(f0, me, true);
+    if (home.n) out.push({ t: f0.tick, x: home.x, y: home.y, label: 'First light', note: live ? 'your camp' : 'Player ' + me + "'s camp" });
+    // The biggest battle: most falls within 30 s and 12 tiles.
+    var W = 30 * tps, best = null;
+    deaths.forEach(function (d, k) {
+      var c = [];
+      for (var j = k; j < deaths.length && deaths[j].t <= d.t + W; j++)
+        if (Math.hypot(deaths[j].x - d.x, deaths[j].y - d.y) <= 12) c.push(deaths[j]);
+      if (!best || c.length > best.length) best = c;
+    });
+    var battle = null;
+    if (best && best.length >= 4) {
+      var mid = best[Math.floor(best.length / 2)], cx = 0, cy = 0;
+      best.forEach(function (d) { cx += d.x; cy += d.y; });
+      battle = { t: clampT(mid.t - tps), x: cx / best.length, y: cy / best.length, label: 'Biggest battle',
+                 note: best.length + ' fell', keeper: true, t0: best[0].t, t1: best[best.length - 1].t };
+      out.push(battle);
+    }
+    // First blood (unless it opened the biggest battle).
+    var fb = deaths.filter(function (d) { return !d.b; })[0];
+    if (fb && !(battle && fb.t >= battle.t0 - 10 * tps && fb.t <= battle.t1))
+      out.push({ t: clampT(fb.t - 2 * tps), x: fb.x, y: fb.y, label: 'First blood', note: (live && fb.owner === 1 ? 'your ' : 'P' + fb.owner + ' ') + kindName(fb.kind) });
+    // A dust storm (live play logs them as they come).
+    if (stormLog.length) {
+      var st = clampT(stormLog[0] + 8 * tps), base = sideAt(fr[R.frameAt(rep, st)], me, true);
+      out.push({ t: st, x: base.x, y: base.y, label: 'Dust storm', note: 'over ' + (live ? 'your camp' : 'the camp'), storm: true });
+    }
+    // The army at its largest (sampled about every 5 s).
+    var gap = fr[1] ? Math.max(1, fr[1].tick - fr[0].tick) : 1;
+    var step = Math.max(1, Math.round(5 * tps / gap)), peak = null;
+    for (var q = 0; q < fr.length; q += step) {
+      var s = sideAt(fr[q], me, false);
+      if (!peak || s.n > peak.n) peak = { n: s.n, t: fr[q].tick, x: s.x, y: s.y };
+    }
+    if (peak && peak.n >= 5 && !(battle && Math.abs(peak.t - battle.t) < 20 * tps))
+      out.push({ t: peak.t, x: peak.x, y: peak.y, label: live ? 'Your army at its largest' : 'Largest army', note: peak.n + ' strong' });
+    // The last stand: the last building to fall near the end.
+    var lb = null;
+    deaths.forEach(function (d) { if (d.b && d.t > endT - 40 * tps) lb = d; });
+    if (lb && !(battle && Math.abs(lb.t - battle.t) < 10 * tps))
+      out.push({ t: clampT(lb.t - 2 * tps), x: lb.x, y: lb.y, label: live && lb.owner === 1 ? 'The last stand' : rep.end && lb.owner !== rep.end.winner ? 'The final blow' : 'Last building down', note: kindName(lb.kind) + ' falls' });
+    out.sort(function (a, b) { return a.t - b.t; });
+    if (!battle && out.length) out[out.length - 1].keeper = true;
+    return out.slice(0, 6);
+  }
+  // Draw the match as it was at moment m, centred there, into a new
+  // canvas of w x h device pixels (a crop of the main canvas, drawn by
+  // draw() itself). The live view is put back as it was. tiles: how
+  // many tiles across the picture shows. Each call changes the zoom
+  // twice, so the sprite cache refills: fine for a handful of frames.
+  var snap = null;
+  function renderMoment(m, w, h, tiles) {
+    var keep = { head: headTick, cx: cam.cx, cy: cam.cy, zoom: cam.zoom, photo: photo, mini: miniWait, dt: drawDt,
+                 st: window.RTS_STORM_TEST, lvl: storm.lvl, wind: storm.wind, sel: selected, inn: mouse.in, pl: placing };
+    var out = document.createElement('canvas');
+    out.width = w; out.height = h;
+    snap = m;
+    try {
+      headTick = m.t; cam.cx = m.x; cam.cy = m.y;
+      // The crop: about 2.2 thumbnails wide (or all of the canvas).
+      var sw = Math.min(canvas.width, w * Math.max(1, canvas.width / w / 2.2)), sh = sw * h / w;
+      if (sh > canvas.height) { sh = canvas.height; sw = sh * w / h; }
+      var fit = Math.max(1e-3, Math.min(canvas.width / rep.w, canvas.height / rep.h));
+      cam.zoom = sw / tiles / fit;
+      applyCam();
+      photo = photo || { snap: true };
+      miniWait = 1e9; drawDt = 0; selected = []; mouse.in = false; placing = -1;
+      window.RTS_STORM_TEST = m.storm ? 'on' : 'off';
+      storm.lvl = storm.wind = m.storm ? 1 : 0;
+      draw();
+      out.getContext('2d').drawImage(canvas, (canvas.width - sw) / 2, (canvas.height - sh) / 2, sw, sh, 0, 0, w, h);
+    } finally {
+      snap = null;
+      headTick = keep.head; cam.cx = keep.cx; cam.cy = keep.cy; cam.zoom = keep.zoom; photo = keep.photo;
+      miniWait = keep.mini; drawDt = keep.dt; selected = keep.sel; mouse.in = keep.inn; placing = keep.pl;
+      storm.lvl = keep.lvl; storm.wind = keep.wind;
+      if (keep.st === undefined) delete window.RTS_STORM_TEST; else window.RTS_STORM_TEST = keep.st;
+      applyCam();
+    }
+    return out;
+  }
+  // A unit's pose in a snapshot, without touching fx's animation state:
+  // it faces where it goes next and strides if it moves.
+  function snapPose(e, x, y, face) {
+    var nx = rep.frames[R.frameAt(rep, snap.t) + 1], n = nx && nx.ents.get(e.id);
+    var dx = n ? n.x / sub() - x : 0, dy = n ? n.y / sub() - y : 0, mv = Math.hypot(dx, dy) > 0.02;
+    return { facing: mv ? Math.atan2(dy, dx) : (face !== null ? face : Math.PI / 2 + (e.id % 4) * 0.7),
+             walk: (e.id * 1.7) % 6.3, moving: mv, swing: face !== null ? 0.6 : 0 };
+  }
+  function buildReel(card) {
+    if (!rep || !canvas.width) return;
+    var ms = highlights();
+    if (ms.length < 2) return;
+    var box = el('div', { 'class': 'ec-reel', role: 'group', 'aria-label': 'Highlights' },
+      '<div class="ec-reel-head"><span>Highlights</span><small>click a frame for a print</small></div><div class="ec-strip"></div>');
+    card.querySelector('table').insertAdjacentElement('afterend', box);
+    var strip = box.querySelector('.ec-strip'), d = view.dpr, small = innerHeight < 700;
+    var tw = Math.round((small ? 112 : 140) * d), th = Math.round(tw * 0.62);
+    ms.forEach(function (m, i) {
+      var f = el('button', { 'class': 'ec-frame' + (m.keeper ? ' keeper' : ''), title: m.label + ' (' + fmtTime(m.t) + ')' },
+        '<span class="ec-shot" style="width:' + tw / d + 'px;height:' + th / d + 'px"></span><span class="ec-cap"><b>' +
+        esc(m.label) + '</b><i>' + fmtTime(m.t) + ' &middot; ' + esc(m.note) + '</i></span><span class="ec-num">' + (i + 1) + 'A</span>');
+      f.onclick = function () { openPrint(m); };
+      strip.appendChild(f);
+      // One frame per task, so the card stays smooth while they come.
+      setTimeout(function () {
+        if (!$('endcard')) return;
+        var c = renderMoment(m, tw, th, 11);
+        c.style.width = tw / d + 'px'; c.style.height = th / d + 'px';
+        f.querySelector('.ec-shot').appendChild(c);
+      }, 250 + i * 90);
+    });
+  }
+  function openPrint(m) {
+    var W = canvas.width, H = canvas.height, d = view.dpr;
+    var c = renderMoment(m, W, H, 20);
+    var g = c.getContext('2d'), bw = Math.round(Math.min(W, H) * 0.035);
+    g.fillStyle = '#16100b';
+    g.fillRect(0, 0, W, bw); g.fillRect(0, H - bw, W, bw); g.fillRect(0, 0, bw, H); g.fillRect(W - bw, 0, bw, H);
+    g.strokeStyle = 'rgba(240,200,120,.55)'; g.lineWidth = Math.max(1, d);
+    g.strokeRect(bw + 0.5, bw + 0.5, W - 2 * bw - 1, H - 2 * bw - 1);
+    g.font = Math.round(bw * 0.42) + 'px Bahnschrift, "Segoe UI", sans-serif';
+    g.fillStyle = 'rgba(240,200,120,.8)'; g.textBaseline = 'middle';
+    g.textAlign = 'left'; g.fillText('SALVAGE BASIN  ·  ' + m.label.toUpperCase(), bw * 1.2, H - bw / 2);
+    g.textAlign = 'right'; g.fillText(fmtTime(m.t) + '  ·  ' + m.note, W - bw * 1.2, H - bw / 2);
+    var lb = el('div', { id: 'ec-print', role: 'dialog', 'aria-label': m.label },
+      '<div class="pr-img"></div><div class="pr-btns"><button id="pr-save" class="primary">Save picture</button>' +
+      (live ? '' : '<button id="pr-watch">Watch from here</button>') + '<button id="pr-back">Back</button></div>');
+    c.style.width = '100%'; c.style.height = 'auto';
+    lb.querySelector('.pr-img').appendChild(c);
+    $('stage').appendChild(lb);
+    var close = function () { lb.remove(); window.removeEventListener('keydown', esc1, true); };
+    var esc1 = function (ev) { if (ev.key === 'Escape') { ev.stopPropagation(); close(); } };
+    window.addEventListener('keydown', esc1, true);
+    $('pr-back').onclick = close;
+    lb.onclick = function (ev) { if (ev.target === lb) close(); };
+    $('pr-save').onclick = function () {
+      c.toBlob(function (b) {
+        if (!b) return;
+        var a = document.createElement('a');
+        a.href = URL.createObjectURL(b);
+        a.download = 'salvage-basin-' + m.label.toLowerCase().replace(/[^a-z]+/g, '-') + '-' + fmtTime(m.t).replace(':', 'm') + 's.png';
+        document.body.appendChild(a); a.click();
+        setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+        Sfx.play('ui');
+      }, 'image/png');
+    };
+    if ($('pr-watch')) $('pr-watch').onclick = function () {
+      close();
+      if ($('endcard')) $('endcard').remove();
+      headTick = Math.max(rep.frames[0].tick, m.t - 5 * (rep.meta.tps || 20));
+      playing = true; $('play').textContent = 'Pause';
+      lookAt(m.x, m.y);
+    };
+    $('pr-save').focus();
+    Sfx.play('ui');
+  }
+
   var endCardShown = false;
   function showEndCard() {
     if (!rep || !rep.end || $('endcard')) return;
@@ -2914,6 +3110,7 @@
       '<table>' + head + '</tr>' + body + '</table><div class="ec-btns">' + btns +
       '<button id="ec-close">Look at the map</button></div></div>';
     $('stage').appendChild(card);
+    buildReel(card);
     $('ec-close').onclick = function () { card.remove(); };
     if ($('ec-again')) $('ec-again').onclick = mi && canStart ?
       function () { L.startMatch({ kind: 'tutorial', mission: mi.id }); } :
@@ -2991,6 +3188,7 @@
       updateIdle();
       updateTip();
       observeFrames();
+      logStorm();
     }
     animT += dt;
     drawDt = dt;

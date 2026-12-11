@@ -508,3 +508,45 @@ body.photo #story-banner, body.photo #storm-chip, body.photo #watching, body.pho
 #photo-bar input[type=range] { width: 140px; accent-color: var(--accent); }
 #photo-bar button.primary { border-color: var(--accent); color: #fff3dc; }
 #view-menu .box.cam { border-radius: 50%; }
+
+/* End card highlights: a contact sheet strip (film edge, sprocket
+   holes, frame numbers) with a grease-pencil ring on the keeper. */
+#endcard .ec-inner { max-height: calc(100% - 16px); overflow-y: auto; box-sizing: border-box; }
+#endcard .ec-reel { margin: 0 auto 14px; max-width: 980px; }
+#endcard .ec-reel-head { display: flex; align-items: baseline; justify-content: center; gap: 10px; margin-bottom: 6px;
+  font-family: Bahnschrift, "Segoe UI", sans-serif; letter-spacing: .16em; text-transform: uppercase; font-size: 11px; color: var(--accent); }
+#endcard .ec-reel-head small { letter-spacing: 0; text-transform: none; color: var(--muted); font-size: 11px; }
+#endcard .ec-strip { display: flex; gap: 6px; justify-content: center; padding: 14px 10px; border-radius: 2px;
+  background:
+    radial-gradient(circle at 50% 50%, #3a2f24 0 2.6px, transparent 3.2px) 0 3px / 14px 9px repeat-x,
+    radial-gradient(circle at 50% 50%, #3a2f24 0 2.6px, transparent 3.2px) 0 calc(100% - 3px) / 14px 9px repeat-x,
+    linear-gradient(#0d0a07, #17110c 50%, #0d0a07);
+  box-shadow: inset 0 0 0 1px rgba(255,235,205,.06), 0 3px 10px rgba(0,0,0,.4); }
+#endcard .ec-frame { position: relative; display: flex; flex-direction: column; align-items: stretch; gap: 3px;
+  padding: 0; margin: 0; background: none; border: 0; box-shadow: none; cursor: zoom-in; color: inherit; text-align: left; }
+#endcard .ec-frame:hover .ec-shot, #endcard .ec-frame:focus-visible .ec-shot { outline: 2px solid var(--accent); outline-offset: 1px; }
+#endcard .ec-shot { display: block; background: #241b14; border-radius: 1px; overflow: hidden;
+  box-shadow: 0 0 0 1px rgba(0,0,0,.8); transition: transform .15s; }
+#endcard .ec-shot canvas { display: block; animation: ec-in .5s ease-out; }
+#endcard .ec-frame:hover .ec-shot { transform: translateY(-2px); }
+#endcard .ec-cap { display: flex; flex-direction: column; line-height: 1.2; max-width: 140px; }
+#endcard .ec-cap b { font-size: 11px; color: #f2dfbf; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#endcard .ec-cap i { font-style: normal; font-size: 10px; color: var(--muted); font-family: Consolas, monospace; }
+#endcard .ec-num { position: absolute; top: -12px; left: 2px; font: 9px Consolas, monospace; color: #c98a3a; letter-spacing: .1em; }
+#endcard .ec-frame.keeper::after { content: ""; position: absolute; inset: -8px -7px 26px -7px; pointer-events: none;
+  border: 2.5px solid rgba(226,64,44,.85); border-radius: 46% 54% 50% 50% / 55% 48% 52% 45%; transform: rotate(-2.5deg);
+  box-shadow: 0 0 0 .5px rgba(226,64,44,.4); }
+@media (max-height: 700px) {
+  #endcard .ec-reel { margin-bottom: 8px; }
+  #endcard .ec-strip { padding: 12px 8px; }
+  #endcard table { margin-bottom: 8px; }
+  #endcard .ec-cap { max-width: 112px; }
+}
+/* A frame printed big, with Save picture. */
+#ec-print { position: absolute; inset: 0; z-index: 20; display: flex; flex-direction: column; align-items: center;
+  justify-content: center; gap: 10px; padding: 18px; box-sizing: border-box; background: rgba(8,6,4,.86); animation: ec-in .3s ease-out; }
+#ec-print .pr-img { max-width: min(100%, calc((100vh - 140px) * 1.6)); width: 100%; box-shadow: 0 12px 40px rgba(0,0,0,.7);
+  animation: ec-drop .5s cubic-bezier(.2,1.4,.4,1); }
+#ec-print .pr-img canvas { display: block; }
+#ec-print .pr-btns { display: flex; gap: 8px; }
+@media (prefers-reduced-motion: reduce) { #ec-print, #ec-print .pr-img, #endcard .ec-shot canvas { animation: none; } }
