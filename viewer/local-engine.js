@@ -482,21 +482,8 @@
       for (i = 0; i < clients.length; i++) if (clients[i].ready) sse(clients[i], text, 'note');
       return;
     }
-    for (i = 0; i < clients.length; i++) {
-      c = clients[i];
-      if (tag === '@K' && !c.ready && g.header) {
-        sse(c, g.header + '\n' + text);
-        if (g.paused) sse(c, 'paused', 'clock');
-        c.ready = true;
-        c.lastTick = tick;
-        if (!g.started) { g.started = true; toSim('go'); }  // the clock starts with the first viewer
-      } else if (tag === '@D' && c.ready && tick > c.lastTick) {
-        sse(c, text);
-        c.lastTick = tick;
-      } else if (tag === '@E' && c.ready) {
-        sse(c, text);
-      }
-    }
+    // The end is recorded (api.missionEnd and the rest) before the
+    // viewers hear @E, so they can read it at once (Boomhauer).
     if (tag === '@E') {
       g.ended = true;
       // Bill CHECK 2-6: no storm countdown over the end card.
@@ -519,6 +506,21 @@
         var done = missionsDone();
         done[mission.id] = 1;
         try { localStorage.setItem(DONE_KEY, JSON.stringify(done)); } catch (e) { /* no storage */ }
+      }
+    }
+    for (i = 0; i < clients.length; i++) {
+      c = clients[i];
+      if (tag === '@K' && !c.ready && g.header) {
+        sse(c, g.header + '\n' + text);
+        if (g.paused) sse(c, 'paused', 'clock');
+        c.ready = true;
+        c.lastTick = tick;
+        if (!g.started) { g.started = true; toSim('go'); }  // the clock starts with the first viewer
+      } else if (tag === '@D' && c.ready && tick > c.lastTick) {
+        sse(c, text);
+        c.lastTick = tick;
+      } else if (tag === '@E' && c.ready) {
+        sse(c, text);
       }
     }
   }

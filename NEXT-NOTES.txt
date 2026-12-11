@@ -463,13 +463,21 @@ WHAT'S NEW
    - Mission 5: if the other clan razes a hall, the objective is still
      done, but the line now says who did it ("The Ash Wind burned the
      hall of the Rust Gate"). Ours when any of our soldiers is within
-     about 8 tiles of the hall as it falls.
+     about 8 tiles of the hall as it falls. Test
+     campaign_5_other_clan_razes_a_hall (24 Ash Wind Breakers sent at
+     the Rust Gate hall; Bot takes a map edit for it).
    - Halt "hold resets": the c8fa4f1 hysteresis covers it. The go
      trigger needs 4 s with no raider seen ("every 2 hold 4"), so a
      raider dropping out of sight for a moment does not let them go;
      a re-halt within 10 s of going keeps the first halt's since and
      pressOnAt, so the countdown chip does not restart, and the line is
      not said again (test scenario_convoy_halt_flicker).
+
+32. Open for a fresh Dale (Hank's pick list, 2026-12-11): (a) skirmish
+   AI personalities for easy and hard (rusher, boomer, turtle), picked
+   by seed, with normal frozen (its hash a3477cae2c731791 must not
+   move). Not started. (c) normal-level mop-up as a separate level so
+   old replays stay valid: not started.
 
 THE SECOND ARC: "THE WET SEASON" (missions 6-10)
 ------------------------------------------------------------------------------
@@ -552,7 +560,8 @@ HOW TO TRY IT
 
 TESTS
 ------------------------------------------------------------------------------
-128 unit tests, --skip-perf (mapgen_daily_mods, mission_concede_ends_it;
+129 unit tests, --skip-perf (campaign_5_other_clan_razes_a_hall,
+mapgen_daily_mods, mission_concede_ends_it;
 mission 10 added 2, plain and rash; mission 9 added 3: plain, rash and "held";
 mission 8 added 2, a plain and a rash plan; playtest 4 added 2, the halt
 flicker and civil folk; missions 6 and 7 added 6: the fords and tide,
