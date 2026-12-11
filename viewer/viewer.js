@@ -328,6 +328,7 @@
       }
       $('scrub').max = String(r.frames[r.frames.length - 1].tick);
       st.textContent = r.end ? gameOverText(r.end.winner) : 'Live: you are Player 1';
+      st.title = st.textContent;
       if (r.end) liveOver();
     };
     es.addEventListener('note', function (ev) { showNotes(ev.data); });
@@ -387,7 +388,8 @@
     var verb = CMD_VERB[cmd] || 'Command';
     switch (reason) {
       case 3: return verb + ': not enough resources (need ' + missingText(a) + ')';
-      case 4: return 'Cannot build there: ' + (PLACE_WHY[a[0]] || 'blocked');
+      case 4: return 'Cannot build there: ' + (PLACE_WHY[a[0]] || 'blocked') +
+        (a[0] === 3 ? '. Build where the map is uncovered, or send a unit to look first.' : '');
       case 5: return 'Train: the queue is full';
       case 6: return 'Train: that building is not finished yet';
       case 7: return 'Train: that building cannot train it';
@@ -423,7 +425,37 @@
 
   // How a match ended, in words. Live: from player 1's side. Replays
   // (AI against AI): name the winner.
+  // The mission being played (Dale's RTS_LOCAL.mission), or null:
+  // { id, title, tut, next, nextLabel, text, objs: [done, all] }. Every
+  // hook is feature-detected; without nextMission / missionEnd the
+  // next one comes from tutorials() order.
+  function missionInfo() {
+    var L = window.RTS_LOCAL;
+    if (!live || !L || !L.mission) return null;
+    var list = [];
+    try { list = typeof L.tutorials === 'function' ? (L.tutorials() || []) : []; } catch (e) { list = []; }
+    var i = -1;
+    list.forEach(function (m, k) { if (m.id === L.mission) i = k; });
+    var tut = /^tutorial/.test(L.mission);
+    var next = typeof L.nextMission === 'string' ? L.nextMission : (i >= 0 && list[i + 1] ? list[i + 1].id : '');
+    var nextTut = /^tutorial/.test(next);
+    var end = L.missionEnd && typeof L.missionEnd === 'object' ? L.missionEnd : null;
+    var objs = Array.isArray(L.objectives) ? L.objectives : [];
+    return {
+      id: L.mission, title: i >= 0 ? list[i].title : (L.storyTitle || 'Mission'), tut: tut,
+      next: next, nextLabel: !next ? '' : nextTut ? 'Next lesson' : tut ? 'Start the campaign' : 'Next mission',
+      text: end && end.text ? String(end.text) : '',
+      objs: [objs.filter(function (o) { return o.state === 1; }).length, objs.length]
+    };
+  }
   function result(w) {
+    var mi = missionInfo();
+    if (mi) {
+      if (w === 1) return { title: mi.tut ? 'Lesson complete' : 'Mission complete', detail: mi.text || (mi.tut ? 'You finished this lesson.' : 'The mission is won.'), color: '#8fe08f' };
+      if (w > 1 && conceded(1)) return { title: mi.tut ? 'Lesson failed' : 'Mission failed', detail: 'You conceded.', color: '#ff7a6a' };
+      if (w > 1) return { title: mi.tut ? 'Lesson failed' : 'Mission failed', detail: mi.text || (mi.tut ? 'Try the lesson again.' : 'The mission is lost.'), color: '#ff7a6a' };
+      return { title: 'Mission over', detail: mi.text || 'No winner.', color: '#ffe9a8' };
+    }
     if (live) {
       if (w === 1) return { title: 'Victory!', detail: 'You destroyed every enemy unit and building.', color: '#8fe08f' };
       if (w > 1 && conceded(1)) return { title: 'Defeat', detail: 'You conceded.', color: '#ff7a6a' };
@@ -852,13 +884,35 @@
     mini.dataset.oy = String(oy);
   }
   var miniDrag = false;
-  function miniLook(ev) {
+  function miniPoint(ev) {
     var r = mini.getBoundingClientRect(), s = +mini.dataset.s || 1;
-    var x = ((ev.clientX - r.left) * view.dpr - (+mini.dataset.ox || 0)) / s;
-    var y = ((ev.clientY - r.top) * view.dpr - (+mini.dataset.oy || 0)) / s;
-    lookAt(x, y);
+    return { x: ((ev.clientX - r.left) * view.dpr - (+mini.dataset.ox || 0)) / s,
+             y: ((ev.clientY - r.top) * view.dpr - (+mini.dataset.oy || 0)) / s };
+  }
+  function miniLook(ev) {
+    var p = miniPoint(ev);
+    lookAt(p.x, p.y);
+  }
+  // Right-click on the minimap (Bill CHECK 13): selected units move
+  // there; selected buildings set their rally point there.
+  function miniOrder(ev) {
+    if (!live || !rep || rep.end) return;
+    var p = miniPoint(ev), tx = Math.floor(p.x), ty = Math.floor(p.y);
+    if (tx < 0 || ty < 0 || tx >= rep.w || ty >= rep.h) return;
+    var units = ownSelected();
+    if (units.length) {
+      send({ type: 'move', units: units.map(function (e) { return e.id; }), x: tx, y: ty, queue: ev.shiftKey });
+      cmdMark('160,240,140', tx + 0.5, ty + 0.5);
+      return;
+    }
+    var bs = ownBuildings();
+    if (!bs.length) return;
+    send({ type: 'rally', units: bs.map(function (e) { return e.id; }), x: tx, y: ty, target: 0 });
+    cmdMark('255,225,77', tx + 0.5, ty + 0.5);
+    toast('Rally point set: new units will go there', 'info');
   }
   mini.addEventListener('mousedown', function (ev) {
+    if (rep && ev.button === 2) { ev.preventDefault(); ev.stopPropagation(); miniOrder(ev); return; }
     if (!rep || ev.button !== 0) return;
     ev.preventDefault();
     ev.stopPropagation();
@@ -922,6 +976,50 @@
     return frame.exp[p][idx] === 1;  // resource nodes: once explored
   }
 
+  // ------------------------------------------------- building memory
+  // Live play: enemy buildings you have seen stay on the map, faded,
+  // where you last saw them, until you see the spot again without
+  // them. Right-click one to attack it (the sim takes an attack order
+  // on any enemy). Only what you saw: nothing new leaks through fog.
+  var memB = new Map(), memRep = null;
+  function updateMemory(frame) {
+    if (!live || fogView !== 1 || memRep !== rep) { memB.clear(); memRep = rep; if (!live || fogView !== 1) return; }
+    frame.ents.forEach(function (e) {
+      var k = rep.kinds[e.kind];
+      if (k.cat === 'b' && e.owner && e.owner !== 1 && canSee(frame, 1, e)) memB.set(e.id, e);
+    });
+    memB.forEach(function (m, id) {
+      var tx = Math.floor(m.x / sub()), ty = Math.floor(m.y / sub());
+      if (frame.vis[1][ty * rep.w + tx] !== 1) return;
+      var now = frame.ents.get(id);
+      if (!now || !canSee(frame, 1, now)) memB.delete(id);
+    });
+  }
+  // Remembered buildings not in sight now: [{ e, x, y, mem: true }].
+  function memList(frame) {
+    var out = [];
+    memB.forEach(function (m, id) {
+      var now = frame.ents.get(id);
+      if (now && canSee(frame, 1, now)) return;
+      out.push({ e: m, x: m.x, y: m.y, mem: true });
+    });
+    return out;
+  }
+  function pickMem(px_, py_) {
+    if (!memB.size) return null;
+    var s = toSub(px_, py_), hit = null;
+    memList(rep.frames[frameIndex()]).forEach(function (d) {
+      var k = rep.kinds[d.e.kind], half = k.size * sub() / 2;
+      var inside = Math.abs(s.x - d.x) <= half && Math.abs(s.y - d.y) <= half;
+      if (!inside && !proj.isTop()) {
+        var g2 = proj.toGround(px_, py_ + bHeight(k, d.e) * proj.tile * proj.h);
+        inside = Math.abs(g2.x * sub() - d.x) <= half && Math.abs(g2.y * sub() - d.y) <= half;
+      }
+      if (inside) hit = d.e;
+    });
+    return hit;
+  }
+
   // ----------------------------------------------------------------- draw
   // How tall each kind of building stands in tilt mode, in tiles.
   var ROLE_HEIGHT = { hq: 1.25, trainer: 0.75, shelter: 0.6, depot: 0.4 };
@@ -961,6 +1059,12 @@
       if (k.cat === 'n') drawNode(d, k);
       else things.push(d);
     });
+    updateMemory(frame);
+    memList(frame).forEach(function (d) {
+      var k = rep.kinds[d.e.kind], x = d.x / sub(), y = d.y / sub(), m = k.size / 2 + 2;
+      if (x < rect.x0 - m || x > rect.x1 + m || y < rect.y0 - m || y > rect.y1 + m) return;
+      things.push(d);
+    });
     if (fogView) drawFog(frame);
     drawRings(byId, frame);
     // Back to front: top-down, buildings first, then units by row;
@@ -981,7 +1085,8 @@
     }
     things.forEach(function (d) {
       var k = rep.kinds[d.e.kind];
-      if (k.cat === 'b') drawBuilding(d, k);
+      if (d.mem) { ctx.globalAlpha = 0.5; drawBuilding(d, k); ctx.globalAlpha = 1; }
+      else if (k.cat === 'b') drawBuilding(d, k);
       else drawUnit(d, k, byId);
     });
     fx.drawAir(ctx, proj, view.dpr);
@@ -989,7 +1094,7 @@
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     drawDayTint(things);
     drawStorm();
-    things.forEach(function (d) { drawBar(d, rep.kinds[d.e.kind]); });
+    things.forEach(function (d) { if (!d.mem) drawBar(d, rep.kinds[d.e.kind]); });
     drawOrders(byId);
     if (live) drawIdleMarks(byId);
     drawRallies(byId, frame);
@@ -1087,7 +1192,7 @@
     proj.at(ctx, x, y, z);
     Art.drawBuilding(ctx, role, k.size, o);
     // Smoke from a burning building.
-    if (e.built && o.hp < 0.5 && Math.random() < drawDt * (o.hp < 0.25 ? 7 : 2.5))
+    if (!d.mem && e.built && o.hp < 0.5 && Math.random() < drawDt * (o.hp < 0.25 ? 7 : 2.5))
       fx.smoke(x + (Math.random() - 0.5) * k.size * 0.5, y + (Math.random() - 0.5) * k.size * 0.5, z + 0.3);
   }
 
@@ -1614,12 +1719,12 @@
       // Pop: units / room (round 3, Peggy N6: "Pop 12/0" was hard to
       // read). Full: say what adds room.
       var full = live && p === 1 && P.pop >= P.cap;
-      html += '<div><span class="kv" title="Units you have / room for units. ' + esc(name('shelter')) +
-        's and the ' + esc(name('hq')) + ' add room.">Pop</span> ' + P.pop + ' of ' + P.cap + ' room' +
+      html += '<div class="stats"><span class="st"><span class="kv" title="Units you have / room for units. ' + esc(name('shelter')) +
+        's and the ' + esc(name('hq')) + ' add room.">Pop</span> ' + P.pop + ' of ' + P.cap + ' room</span>' +
         (full ? ' <span class="popfull">(' + esc(popFullHint(fr)) + ')</span>' : '') +
-        ' &nbsp;<span class="kv" data-tip="' + esc(name('worker')) + 's gather resources and build. Idle ones wear a ... bubble; the Idle button or . picks the next.">' + esc(name('worker')) + 's</span> ' + wk +
-        ' &nbsp;<span class="kv" data-tip="Fighters: every unit that does not gather.">Army</span> ' + army +
-        ' &nbsp;<span class="kv" data-tip="Buildings standing, finished or not.">Bldg</span> ' + bld + '</div></div>';
+        ' <span class="st"><span class="kv" data-tip="' + esc(name('worker')) + 's gather resources and build. Idle ones wear a ... bubble; the Idle button or . picks the next.">' + esc(name('worker')) + 's</span> ' + wk + '</span>' +
+        ' <span class="st"><span class="kv" data-tip="Fighters: every unit that does not gather.">Army</span> ' + army + '</span>' +
+        ' <span class="st"><span class="kv" data-tip="Buildings standing, finished or not.">Bldg</span> ' + bld + '</span></div></div>';
     }
     var t = Math.floor(headTick);
     html += '<div class="kv">' + esc(String(rep.meta.map || '')) + ', seed ' + esc(String(rep.meta.seed)) +
@@ -1662,7 +1767,7 @@
       else {
         var k = rep.kinds[e.kind];
         var rows = [['Name', esc(name(k.key)) + ' <span class="kv">(' + esc(k.key) + ')</span>']];
-        if (k.cat !== 'n') rows.push(['Owner', 'Player ' + e.owner]);
+        if (k.cat !== 'n') rows.push(['Owner', 'Player ' + e.owner, 'minor']);
         if (k.cat !== 'n') rows.push(['HP', e.hp + ' / ' + k.hp]);
         if (k.cat === 'u') {
           var o = R.ORDER_NAMES[e.order] || ('order ' + e.order);
@@ -1690,8 +1795,8 @@
           rows.push(['Resource', esc(resName(k.resource))]);
           rows.push(['Left', e.amount]);
         }
-        rows.push(['Tile', Math.floor(e.x / sub()) + ', ' + Math.floor(e.y / sub())]);
-        html = '<table>' + rows.map(function (r) { return '<tr><td>' + r[0] + '</td><td>' + r[1] + '</td></tr>'; }).join('') + '</table>';
+        rows.push(['Tile', Math.floor(e.x / sub()) + ', ' + Math.floor(e.y / sub()), 'minor']);
+        html = '<table>' + rows.map(function (r) { return '<tr' + (r[2] ? ' class="' + r[2] + '"' : '') + '><td>' + r[0] + '</td><td>' + r[1] + '</td></tr>'; }).join('') + '</table>';
         if (live && e.owner === 1 && k.cat === 'b' && e.built && k.trains.length) {
           html += '<div>' + k.trains.map(function (i, n) {
             var tk = rep.kinds[i], hk = HOTKEYS[n];
@@ -1915,7 +2020,8 @@
       if (!why && !affordable(rep.kinds[placing]))
         why = 'not enough resources (need ' + missingText(shortfall(rep.kinds[placing])) + ')';
       if (why) {  // stay in placing mode so the player can try elsewhere
-        toast('Cannot build ' + kindName(placing) + ' there: ' + why);
+        toast('Cannot build ' + kindName(placing) + ' there: ' + why +
+          (why === 'not explored yet' ? '. Build where the map is uncovered, or send a unit to look first.' : ''));
         return;
       }
       if (builders.length) {
@@ -2006,7 +2112,7 @@
       return;
     }
     var ids = units.map(function (e) { return e.id; });
-    var t = pickAt(p.x, p.y), s = toSub(p.x, p.y);
+    var t = pickAt(p.x, p.y) || pickMem(p.x, p.y), s = toSub(p.x, p.y);
     var tx = Math.floor(s.x / sub()), ty = Math.floor(s.y / sub());
     if (t) {
       var k = rep.kinds[t.kind];
@@ -2216,7 +2322,7 @@
         if (!s) {
           s = { start: false, built: false };
           seen.set(e.id, s);
-          if (k.cat === 'u' && P) P.trained++;
+          if (k.cat === 'u' && P && !spawnedId(e.id)) P.trained++;
         }
         if (k.cat === 'b' && e.built && !s.built) { s.built = true; if (!s.start && P) P.built++; }
       });
@@ -2229,10 +2335,19 @@
     }
     return S;
   }
+  function spawnedId(id) {
+    var s = window.RTS_LOCAL && window.RTS_LOCAL.spawned;
+    if (!s) return false;
+    return typeof s.has === 'function' ? s.has(id) : (Array.isArray(s) && s.indexOf(id) >= 0);
+  }
   var endCardShown = false;
   function showEndCard() {
     if (!rep || !rep.end || $('endcard')) return;
     var r = result(rep.end.winner), S = matchStats(), np = rep.meta.players || 2;
+    var mi = missionInfo();
+    // A mission: only your column (the other side is the script's).
+    var cols = [];
+    for (var c = 1; c <= (mi ? 1 : np); c++) cols.push(c);
     var win = live ? rep.end.winner === 1 : rep.end.winner > 0;
     var card = document.createElement('div');
     card.id = 'endcard';
@@ -2242,30 +2357,47 @@
     var rows = [['Resources gathered', 'gathered'], ['Units trained', 'trained'], ['Buildings raised', 'built'],
                 ['Units lost', 'lost', 1], ['Buildings lost', 'bLost', 1]];  // 1: more is not better
     var head = '<tr><th></th>';
-    for (var p = 1; p <= np; p++) {
+    cols.forEach(function (p) {
       head += '<th><span class="sw" style="background:' + COLORS.p[p] + '"></span>' +
         (live && p === 1 ? 'You' : 'Player ' + p) + '</th>';
-    }
+    });
     var body = rows.map(function (row) {
       var best = 0;
-      for (var p2 = 1; p2 <= np; p2++) best = Math.max(best, S[p2][row[1]]);
+      cols.forEach(function (p2) { best = Math.max(best, S[p2][row[1]]); });
       var tr = '<tr><td>' + row[0] + '</td>';
-      for (var p3 = 1; p3 <= np; p3++)
-        tr += '<td' + (S[p3][row[1]] === best && best > 0 && !row[2] ? ' class="top"' : '') + '>' + S[p3][row[1]] + '</td>';
+      cols.forEach(function (p3) {
+        tr += '<td' + (cols.length > 1 && S[p3][row[1]] === best && best > 0 && !row[2] ? ' class="top"' : '') + '>' + S[p3][row[1]] + '</td>';
+      });
       return tr + '</tr>';
     }).join('');
+    if (mi && mi.objs[1]) body = '<tr><td>Objectives done</td><td>' + mi.objs[0] + ' of ' + mi.objs[1] + '</td></tr>' + body;
     var L = window.RTS_LOCAL;
-    card.innerHTML = '<div class="ec-inner"><h2>' + esc(r.title) + '</h2><p class="ec-detail">' + esc(r.detail) + '</p>' +
+    var canStart = !!(L && typeof L.startMatch === 'function');
+    var won = rep.end.winner === 1, btns;
+    if (mi) {
+      if (won) card.classList.add('mission');
+      btns = (won && mi.next && canStart ? '<button id="ec-next" class="primary">' + esc(mi.nextLabel) + '</button>' : '') +
+        '<button id="ec-again"' + (won && mi.next && canStart ? '' : ' class="primary"') + '>' +
+        (won ? (mi.tut ? 'Replay lesson' : 'Replay mission') : 'Try again') + '</button>' +
+        '<button id="ec-title">Back to title</button>';
+    } else {
+      btns = (live ? '<button id="ec-again" class="primary">Play again</button>' : '') +
+        (live && canStart ? '<button id="ec-random">New random map</button>' : '');
+    }
+    card.innerHTML = '<div class="ec-inner">' + (mi ? '<p class="ec-kicker">' + esc(mi.title) + '</p>' : '') +
+      '<h2>' + esc(r.title) + '</h2><p class="ec-detail">' + esc(r.detail) + '</p>' +
       '<p class="ec-time">Match time ' + fmtTime(rep.end.tick) + '</p>' +
-      '<table>' + head + '</tr>' + body + '</table><div class="ec-btns">' +
-      (live ? '<button id="ec-again" class="primary">Play again</button>' : '') +
-      (live && L && L.startMatch ? '<button id="ec-random">New random map</button>' : '') +
+      '<table>' + head + '</tr>' + body + '</table><div class="ec-btns">' + btns +
       '<button id="ec-close">Look at the map</button></div></div>';
     $('stage').appendChild(card);
     $('ec-close').onclick = function () { card.remove(); };
-    if ($('ec-again')) $('ec-again').onclick = function () { post('new', function () { location.reload(); }); };
+    if ($('ec-again')) $('ec-again').onclick = mi && canStart ?
+      function () { L.startMatch({ kind: 'tutorial', mission: mi.id }); } :
+      function () { post('new', function () { location.reload(); }); };
+    if ($('ec-next')) $('ec-next').onclick = function () { L.startMatch({ kind: 'tutorial', mission: mi.next }); };
+    if ($('ec-title')) $('ec-title').onclick = function () { card.remove(); showTitle(); };
     if ($('ec-random')) $('ec-random').onclick = function () { L.startMatch({ kind: 'random', style: 'any', sym: 'any' }); };
-    var fb = $('ec-again') || $('ec-close');
+    var fb = $('ec-next') || $('ec-again') || $('ec-close');
     if (fb) fb.focus();
   }
   function liveOver() {
@@ -2531,7 +2663,10 @@
   function showTitle() {
     titleOpen = true;
     var L = window.RTS_LOCAL || null;
-    var tuts = L && typeof L.tutorials === 'function' ? (L.tutorials() || []) : [];
+    var all = L && typeof L.tutorials === 'function' ? (L.tutorials() || []) : [];
+    // Lessons and campaign missions get a row each.
+    var tuts = all.filter(function (m) { return !/^campaign/.test(m.id); });
+    var camp = all.filter(function (m) { return /^campaign/.test(m.id); });
     var canStart = !!(L && typeof L.startMatch === 'function');
     var canRandom = canStart || !!(L && $('map-button'));
     var curMap = L ? (L.map || '') : '';
@@ -2555,6 +2690,10 @@
         (daily.date ? ' &middot; ' + esc(String(daily.date)) : '') + '</small></button>' : '') +
       (tuts.length ? '<div class="row"><button id="title-tutorial" class="big">Tutorial<small id="title-tut-blurb"></small></button>' +
         '<select id="title-mission" title="Lesson">' + tuts.map(function (m, i) {
+          return '<option value="' + i + '">' + (m.done ? '✓ ' : '') + esc(m.title || m.id) + '</option>';
+        }).join('') + '</select></div>' : '') +
+      (camp.length ? '<div class="row"><button id="title-campaign" class="big">Campaign<small id="title-camp-blurb"></small></button>' +
+        '<select id="title-cmission" title="Mission">' + camp.map(function (m, i) {
           return '<option value="' + i + '">' + (m.done ? '✓ ' : '') + esc(m.title || m.id) + '</option>';
         }).join('') + '</select></div>' : '') +
       (hasAi ? '<div class="row ai-pick" role="radiogroup" aria-label="Opponent"><span>Opponent</span>' +
@@ -2627,6 +2766,19 @@
       tutBlurb();
       $('title-tutorial').onclick = function () {
         var m = tuts[+$('title-mission').value];
+        if (L.mission === m.id) { leaveTitle(true); return; }
+        leaveTitle();
+        L.startMatch({ kind: 'tutorial', mission: m.id });
+      };
+    }
+    if ($('title-campaign')) {
+      var campBlurb = function () { $('title-camp-blurb').textContent = camp[+$('title-cmission').value].blurb || 'The story'; };
+      var firstCamp = camp.findIndex(function (m) { return !m.done; });
+      if (firstCamp > 0) $('title-cmission').value = String(firstCamp);
+      $('title-cmission').onchange = campBlurb;
+      campBlurb();
+      $('title-campaign').onclick = function () {
+        var m = camp[+$('title-cmission').value];
         if (L.mission === m.id) { leaveTitle(true); return; }
         leaveTitle();
         L.startMatch({ kind: 'tutorial', mission: m.id });
@@ -2728,6 +2880,7 @@
       return { zoom: cam.zoom, cx: cam.cx, cy: cam.cy, angle: cam.angle, mode: proj.mode };
     },
     perf: function () { return perf.ms.slice(); },
+    memory: function () { return Array.from(memB.keys()); },
     fxCounts: function () { return { parts: fx.parts.length, shots: fx.shots.length, decals: fx.decals.length, anim: fx.anim.size,
       devils: fx.devils.map(function (d) { return [+d.x.toFixed(1), +d.y.toFixed(1)]; }),
       carrion: fx.carrion.map(function (c) { return [+c.x.toFixed(1), +c.y.toFixed(1), c.heat, c.birds.length]; }) }; },
