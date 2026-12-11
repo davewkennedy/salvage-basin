@@ -196,3 +196,25 @@ JUDGEMENT CALLS (pass 4)
   as the title screen.
 - The shake moves the canvas element with a CSS transform, so it
   costs nothing to draw; clicks during the 0.4 s land a few px off.
+
+PASS 5 (ambient life)
+---------------------
+- Dust devils: now and then (every 10-24 s, at most 2) a small
+  swirling funnel wanders across open sand with the wind, kicking up
+  dust, and fades when it reaches rock or water.
+- Carrion birds: where several units fall close together, up to 3
+  birds glide in and circle the spot, their shadows sweeping the
+  ground; they leave about 45 s after the last fall there.
+- Both live in fx.js (ambient / drawAmbient), are cosmetic only, and
+  stop while a replay is paused. Toggle: View > "Wildlife and dust
+  devils", or L (remembered, on by default).
+- Flags already wave (the building pennants move with time).
+- Tests: parser 13/13, viewer smoke, web smoke, modes smoke all pass.
+
+JUDGEMENT CALLS (pass 5)
+- Heat shimmer: not done. A real shimmer bends the pixels behind it,
+  which needs a per-frame copy of the canvas or a GPU filter; in
+  software rendering that would cost more than all the other effects
+  together. Dust devils carry the "hot desert" feel instead.
+- Birds come only after 2+ falls in one spot, so a single skirmish
+  death does not draw them; it keeps them a battle signal.
