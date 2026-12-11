@@ -1337,6 +1337,8 @@
     if (opts.life && !snap) fx.drawAmbient(ctx, proj, view.dpr);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     lap('ambient');
+    drawClouds();
+    lap('clouds');
     drawDayTint(things);
     lap('daytint');
     drawHaze();
@@ -1743,6 +1745,57 @@
   // the clock of the match (Fx.dayTint); at night, lamps glow at the
   // finished buildings. Toggle: the Day button (opts.day).
   var lastTint = null;
+  // Weather: each match's seed picks clear sky, scattered clouds or a
+  // broken sky, and cloud shadows drift across the ground with the
+  // wind, over buildings and units alike. Their place is a function of
+  // the match clock, so replays, scrubbing and highlight frames agree.
+  // Each cloud is a soft sprite painted once. Gone at night (no sun to
+  // cast them) and under a dust storm; Reduce effects keeps half.
+  var sky = null;
+  function skyFor() {
+    if (sky && sky.rep === rep) return sky;
+    var seed = (+rep.meta.seed || 1) >>> 0, h = (seed * 2246822519 + 3266489917) >>> 0;
+    var rnd = function () { h ^= h << 13; h >>>= 0; h ^= h >>> 17; h ^= h << 5; h >>>= 0; return h / 4294967296; };
+    var r = rnd(), kind = r < 0.4 ? 'clear' : r < 0.8 ? 'scattered' : 'broken';
+    var per = kind === 'clear' ? 0 : kind === 'scattered' ? 4 : 8;
+    var n = Math.round(per * rep.w * rep.h / 1600), M = 10, clouds = [];
+    for (var i = 0; i < n; i++) {
+      var c = { x: rnd() * (rep.w + 2 * M), y: rnd() * (rep.h + 2 * M), r: 4 + rnd() * 6, a: 0.12 + rnd() * 0.1 };
+      var cv = document.createElement('canvas'), S = 96;
+      cv.width = cv.height = S;
+      var g = cv.getContext('2d');
+      for (var b = 0; b < 6; b++) {
+        var bx = S / 2 + (rnd() - 0.5) * S * 0.45, by = S / 2 + (rnd() - 0.5) * S * 0.3, br = S * (0.18 + rnd() * 0.16);
+        var gr = g.createRadialGradient(bx, by, 0, bx, by, br);
+        gr.addColorStop(0, 'rgba(28,18,10,.55)'); gr.addColorStop(0.6, 'rgba(28,18,10,.3)'); gr.addColorStop(1, 'rgba(28,18,10,0)');
+        g.fillStyle = gr;
+        g.fillRect(0, 0, S, S);
+      }
+      c.img = cv;
+      clouds.push(c);
+    }
+    sky = { rep: rep, kind: kind, clouds: clouds, M: M, vx: 0.22 + rnd() * 0.12, vy: 0.05 + rnd() * 0.06 };
+    return sky;
+  }
+  function drawClouds() {
+    if (!rep) return;
+    var k = skyFor();
+    if (!k.clouds.length) return;
+    var night = lastTint ? lastTint.night : 0;
+    var lv = (1 - Math.min(1, night * 1.3)) * Math.max(0, 1 - storm.lvl * 1.5) * (lowFx() ? 0.5 : 1);
+    if (lv < 0.05) return;
+    var T = Math.floor(headTick) / (rep.meta.tps || 20), W = rep.w + 2 * k.M, H = rep.h + 2 * k.M;
+    var rect = proj.visibleRect(rep.w, rep.h, 0);
+    proj.ground(ctx);
+    k.clouds.forEach(function (c) {
+      var x = ((c.x + k.vx * T) % W + W) % W - k.M, y = ((c.y + k.vy * T) % H + H) % H - k.M;
+      if (x + c.r < rect.x0 || x - c.r > rect.x1 || y + c.r < rect.y0 || y - c.r > rect.y1) return;
+      ctx.globalAlpha = Math.min(1, c.a * 2.3 * lv);
+      ctx.drawImage(c.img, x - c.r, y - c.r * 0.75, 2 * c.r, 1.5 * c.r);
+    });
+    ctx.globalAlpha = 1;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+  }
   // Heat haze around noon: the air wobbles. Horizontal strips of the
   // picture slide a pixel or two on slow, rising waves; in tilt view
   // only the far part of the board (the top of the screen) shimmers,
@@ -3881,6 +3934,7 @@
                result: rep && rep.end ? gameOverText(rep.end.winner) : '' };
     },
     showEndCard: showEndCard,
+    weather: function () { return rep ? { kind: skyFor().kind, clouds: skyFor().clouds.length } : null; },
     placeName: function (spec) { return placeName(spec || (rep && rep.meta.map)); },
     matchStats: function () { return rep ? matchStats() : null; },
     toPage: function (subX, subY) {
