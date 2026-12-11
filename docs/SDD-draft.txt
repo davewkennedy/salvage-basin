@@ -25,7 +25,7 @@ Rev   Date        Author  Description
                           merged; a decision for David.
 0.4   2026-12-11  Dale    Scenario lines for missions 4-6 (12): night,
                           convoy, leash for "ai none", ford and tide,
-                          "when gathered".
+                          "when gathered", convert, flood, drain.
 
 
 APPROVAL (unsigned)
@@ -705,8 +705,19 @@ Mission 6 added (2026-12-11), the first of the second arc:
   replay file. The web build keeps RTS_LOCAL.fords and fordsVersion;
   the canvas draws a flooded ford as water.
 
-Missions: maps/tutorial_1..4.txt (tests/test_tutorial.cpp scripts a
-player through each one) and maps/campaign_1..6.txt.
+Mission 7 added (2026-12-11):
+- "do convert <from> <to> <x0> <y0> <x1> <y1> [<what>]": the entities
+  of <what> (default any) that player <from> has in the tiles (units
+  by tile, buildings by centre) change owner to <to>. Orders, queues
+  and training are cleared; hp stays. Anyone attacking them who is now
+  on their side stops. Pop is recounted each tick as before. Mission
+  7's field folk (player 3, "ai none") join us this way, and the Iron
+  Ferry takes a cut-off group the same way.
+- "do flood <ford>" / "do drain <ford>": setFord by trigger, said as
+  a Flood line (next=0 with no tide); a repeat does nothing. A map
+  should not mix them with "tide", which moves every ford at once.
+ (tests/test_tutorial.cpp scripts a
+player through each one) and maps/campaign_1..7.txt.
 
 
 13. WEATHER AND WATER  (SRS-WTH-001..006; src/weather.cpp)

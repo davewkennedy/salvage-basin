@@ -20,7 +20,7 @@ Rev   Date        Author  Description
                           areas WTH (weather, water) and SRS-AI-007
                           (AI levels that really differ).
 0.4   2026-12-11  Dale    Missions 4-6; the second story arc begins
-                          (SRS-CMP-005, TRG-011, TRG-012).
+                          (SRS-CMP-005, TRG-011..013).
 
 
 APPROVAL (unsigned)
@@ -736,7 +736,13 @@ SRS-TRG-011  A map shall be able to have crossings that flood on a
              floods shall be lost.
 SRS-TRG-012  A trigger shall be able to test the resources a player has
              delivered since the start, whatever was spent since.
-Priority: P2. Verify: T (scenario_ford_tide_gathered, campaign_6_*).
+Mission 7, maps/campaign_7.txt, "The Drowned Fields": a rescue of
+twenty field folk from knolls whose fields drain and flood again in
+turn (campaign_7_winnable, campaign_7_rash_ends_cleanly).
+SRS-TRG-013  A trigger shall be able to move units and buildings from
+             one side to another, and to flood or drain a crossing.
+Priority: P2. Verify: T (scenario_ford_tide_gathered,
+scenario_convert_flood_drain, campaign_6_*, campaign_7_*).
 SRS-CMP-004  Every campaign mission shall end in a win or a loss with a
              closing line, and none shall run on with no way to end
              (a rash plan in the tests ends cleanly in each one).

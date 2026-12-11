@@ -608,3 +608,43 @@ TEST(scenario_ford_tide_gathered) {
     CHECK(MapDef::parse(mapText("ford x 30 0 40 3 off\n"), "t.txt", m, err));
     CHECK(!World::create(t::data(), m, 1, bad, err) && err.find("off the map") != std::string::npos);
 }
+
+// "do convert" (mission 7): units of one side in a rectangle change
+// sides, idle; whoever attacked them from their new side stops.
+// "do flood" / "do drain": a ford with no tide, by trigger.
+TEST(scenario_convert_flood_drain) {
+    World w = load(
+        "ford low 14 0 17 31 the Low Field\n"
+        "trigger give\nwhen time >= 2\ndo convert 2 1 18 18 22 22 worker\n"
+        "trigger wet\nwhen time >= 3\ndo flood low\n"
+        "trigger dry\nwhen time >= 5\ndo drain low\n",
+        "entity worker 2 20 20\nentity worker 2 21 20\nentity worker 2 25 20\nentity melee_a 2 20 19\n");
+    int n2 = 0;
+    for (auto& e : w.entities()) n2 += e.alive && e.owner == 2 && e.kind == t::kind("worker");
+    REQUIRE(n2 == 3);
+    for (int i = 0; i < 41; ++i) w.step();
+    int mine = 0, theirs = 0, soldier = 0;
+    for (auto& e : w.entities()) {
+        if (!e.alive) continue;
+        if (e.kind == t::kind("worker") && tileOf(e.pos.x) >= 18) (e.owner == 1 ? mine : theirs)++;
+        if (e.kind == t::kind("melee_a")) soldier = e.owner;
+    }
+    CHECK_MSG(mine == 2 && theirs == 1 && soldier == 2,
+              std::to_string(mine) + " " + std::to_string(theirs) + " " + std::to_string(soldier));
+    StoryLine fl;
+    CHECK(stepUntil(w, StoryType::Flood, "low 1 14 0 17 31 next=0 the Low Field", 40, &fl) == 60);
+    CHECK(w.fordFlooded(0) && !w.grid().passable(15, 5));
+    CHECK(stepUntil(w, StoryType::Flood, "low 0 14 0 17 31 next=0 the Low Field", 60) == 100);
+    CHECK(!w.fordFlooded(0) && w.grid().passable(15, 5));
+    ScenarioDef sc;
+    std::string err;
+    bool known = false;
+    sc.triggers.push_back(TriggerDef{});
+    CHECK(!parseScenarioLine({"do", "convert", "2", "1", "0", "0"}, "do convert 2 1 0 0", 1, sc, err, known));
+    MapDef m;
+    CHECK(MapDef::parse(mapText("trigger x\ndo convert 2 2 0 0 5 5\n"), "t.txt", m, err));
+    World bad;
+    CHECK(!World::create(t::data(), m, 1, bad, err));
+    CHECK(MapDef::parse(mapText("trigger x\ndo flood nope\n"), "t.txt", m, err));
+    CHECK(!World::create(t::data(), m, 1, bad, err) && err.find("no ford") != std::string::npos);
+}
