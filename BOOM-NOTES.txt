@@ -1325,3 +1325,35 @@ Merged next 800be11 (already in boom-next but for Dale's last few).
   in the last frame: "The other side gave up the basin." (never the
   "every unit and building" line). Same for replays ("P1 wins").
   Checked on a faked end: the three wordings.
+- Album lightbox: "2 of 9 - <- -> to leaf through" by the buttons;
+  the arrow keys move along the strip as it lies (newest on the left,
+  so Right is older); Esc gives focus back to that card's print.
+- Merged Dale's 48b46d2 (concede signal). Real shape: live
+  RTS_LOCAL.conceded = [p, ...] (human and mop-up concedes, in order,
+  set before @E); end line " conceded=2[,3]" (RTSR, RTSC, @E). The
+  parser keeps end.conceded (first, a number) and adds
+  end.concededList (all of them); test_parse checks one, two, none.
+  concededList() joins the live list, the end line, a replay's concede
+  commands and our own concede; conceded(p) reads it. The card's words
+  follow the engine's: "<name> conceded: with their hall gone they
+  could not rebuild." when their Cistern Hall is gone in the last
+  frame, "<name> conceded." when it stands. My toast is gone: Dale's
+  engine message already shows another player's concede.
+- Real mop-up win, end to end (scratch, not in the repo): a hard AI as
+  player 1 against an easy mop-up AI on skirmish_01, seed 1, its 91
+  commands printed as "<tick> cmd ..." (boom/mopcmds.cpp, built against
+  build/librts_sim.a; rebuild the library first after a merge, or the
+  headers do not match and it crashes). Fed to rts_live --lockstep and
+  to the browser (testScript, fast clock, startMatch({ kind:
+  'skirmish', seed: 1, ai: 1, mopUp: true })), both end "end
+  tick=14081 winner=1 hash=03d68c454d6d9cdf conceded=2", the same as
+  the headless run. Browser: RTS_LOCAL.conceded [2], the card "Player 2
+  conceded: with their hall gone they could not rebuild."; its .rtsr
+  and .rtsc end lines carry conceded=2; the .rtsr opened on the
+  replays page says "Player 1 wins - Player 2 conceded: ...". Native:
+  --compact gives a 4.5 KB .rtsc; --verify MATCH on both. Scratch:
+  boom/mop2.sh, mopweb.json, mopall.sh. Hook (tests): RtsViewer
+  .openReplay(text, label) on the replays page.
+- Note for Dale: rts_headless replays have no conceded= on the end
+  line (only the live tools write it), so a headless mop-up replay
+  says "The other side gave up the basin." (the fallback).

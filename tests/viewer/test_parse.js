@@ -67,6 +67,10 @@ function tiny() {
 test('end line: a conceding side (conceded=<p>)', () => {
   const r = R.parse(tiny().replace('end tick=20 winner=1 hash=00ff', 'end tick=20 winner=1 conceded=2 hash=00ff'));
   eq(r.end.conceded, 2, 'conceded');
+  eq(r.end.concededList.join(), '2', 'conceded list');
+  const r3 = R.parse(tiny().replace('end tick=20 winner=1 hash=00ff', 'end tick=20 winner=1 conceded=2,3 hash=00ff'));
+  eq(r3.end.concededList.join(), '2,3', 'two conceded');
+  eq(R.parse(tiny()).end.concededList, undefined, 'none conceded');
   eq(r.end.winner, 1, 'winner');
   eq(r.end.hash, '00ff', 'hash');
 });
