@@ -861,6 +861,152 @@ TEST(campaign_5_winnable) {
     std::printf("    hard seat in mission 5 (c = carry-over), minutes:%s\n", out.c_str());
 }
 
+namespace {
+
+// Mission 5 as a person plays it (Bill, playtest 3-4): build up at home
+// (water, scrap, lean-tos, one trainer, melee and archers), then send
+// the whole army at the Rust Gate's hall, fighting what it meets on the
+// way, then at the Ash Wind's. Nobody stays home. A beaten army (under
+// 5) walks home and builds up again. Returns the winner (0: we lost).
+int playMission5(Bot& b, int limitSec, int* when, int* rustAt) {
+    int lastShelter = -100, n = 0, target = 3;  // the clan to attack
+    bool attacking = false, trainerOrdered = false;
+    const int hx = 7, hy = 11;  // the middle of our hall
+    auto spot = [&](const char* kind, int size, int r0, int& ox, int& oy) {
+        const uint16_t k = t::kind(kind);
+        for (int r = r0; r <= 12; ++r)
+            for (int y = hy - r; y <= hy + r; ++y)
+                for (int x = hx - r; x <= hx + r; ++x) {
+                    if (std::max(std::abs(x - hx), std::abs(y - hy)) != r) continue;
+                    bool ok = true;
+                    for (int yy = y - 1; yy <= y + size && ok; ++yy)
+                        for (int xx = x - 1; xx <= x + size && ok; ++xx)
+                            ok = b.w.grid().passable(xx, yy);
+                    if (ok && b.w.canPlace(1, k, x, y)) {
+                        ox = x;
+                        oy = y;
+                        return true;
+                    }
+                }
+        return false;
+    };
+    b.run(limitSec, [&] {
+        const int sec = int(b.w.tick() / TICKS_PER_SEC);
+        const Player& me = b.w.player(1);
+        auto wk = b.mine("worker");
+        auto hq = b.mine("hq");
+        if (rustAt && *rustAt < 0 && b.objective("rust") == 1) *rustAt = sec;
+        // RTS_M5_DEBUG=1: a line a minute (soldiers of each clan; "+N"
+        // of them within 25 tiles of our hall).
+        if (std::getenv("RTS_M5_DEBUG") && sec % 60 == 0) {
+            int all[4] = {0, 0, 0, 0}, home[4] = {0, 0, 0, 0};
+            for (auto& e : b.w.entities())
+                if (e.alive && e.owner >= 2 && e.owner <= 3 && b.w.data().kinds[e.kind].isUnit() &&
+                    b.w.data().kinds[e.kind].carry == 0) {
+                    ++all[e.owner];
+                    home[e.owner] += tileOf(e.pos.x) < 25 && tileOf(e.pos.y) < 25;
+                }
+            std::printf("      %2d min: wk %zu army %zu pop %d/%d stock %d/%d/%d/%d %s | ash %d+%d rust %d+%d\n",
+                        sec / 60, wk.size(), b.mine("army").size(), me.pop, me.popCap, me.stock[0],
+                        me.stock[1], me.stock[2], me.stock[3], attacking ? "attack" : "home", all[2],
+                        home[2], all[3], home[3]);
+        }
+        if (sec % 10 == 0 && wk.size() < 14 && !hq.empty()) {
+            const Entity* h = b.w.find(hq[0]);
+            if (h && h->trainQ.empty()) b.cmd(CmdType::Train, {}, 0, 0, hq[0], "worker");
+        }
+        int x, y;
+        if (me.pop + 2 >= me.popCap && me.popCap < 200 && me.stock[1] >= 30 &&
+            sec - lastShelter > 25 && wk.size() > 3 && spot("shelter", 2, 3 + n % 3, x, y)) {
+            b.cmd(CmdType::Build, {wk.back()}, x, y, 0, "shelter");
+            lastShelter = sec;
+            ++n;
+        }
+        if (!trainerOrdered && me.stock[1] >= 150 && wk.size() >= 5 && spot("trainer_a", 3, 5, x, y)) {
+            b.cmd(CmdType::Build, {wk[0]}, x, y, 0, "trainer_a");
+            trainerOrdered = true;
+        }
+        for (auto t : b.mine("trainer_a")) {
+            const Entity* e = b.w.find(t);
+            if (e && e->built && e->trainQ.empty())
+                b.cmd(CmdType::Train, {}, 0, 0, t, sec % 20 < 10 ? "melee_a" : "ranged_a");
+        }
+        // A foundation nobody works on (its builder was sent off): the
+        // first worker goes back to it, as a person would.
+        std::vector<EntityId> busy;
+        for (auto& f : b.w.entities()) {
+            if (!f.alive || f.owner != 1 || f.built || !b.w.data().kinds[f.kind].isBuilding()) continue;
+            bool worked = false;
+            for (auto id : wk) {
+                const Entity* e = b.w.find(id);
+                worked |= e->order.type == OrderType::Construct && e->order.target == f.id;
+            }
+            if (!worked && !wk.empty() && sec % 5 == 0) {
+                b.cmd(CmdType::Build, {wk[0]}, 0, 0, f.id);
+                busy.push_back(wk[0]);
+            }
+        }
+        if (sec % 5 == 0)
+            for (size_t i = 0; i < wk.size(); ++i)
+                if (b.idle(wk[i]) && std::find(busy.begin(), busy.end(), wk[i]) == busy.end() &&
+                    sec - lastShelter > 1)
+                    b.cmd(CmdType::Gather, {wk[i]}, 0, 0, b.nearestNode(i % 2 ? "node_b" : "node_a", wk[i]));
+        auto army = b.mine("army");
+        if (!attacking && army.size() >= 14) attacking = true;
+        if (attacking && army.size() < 5) {
+            attacking = false;
+            b.cmd(CmdType::Move, army, 12, 14);
+        }
+        if (sec % 4 != 0 || army.empty() || !attacking) return;
+        Vec2 mid{0, 0};
+        for (auto id : army) {
+            mid.x += b.w.find(id)->pos.x / int32_t(army.size());
+            mid.y += b.w.find(id)->pos.y / int32_t(army.size());
+        }
+        const Entity *hall = nullptr, *near = nullptr;
+        int64_t bd = int64_t(8 * TILE_SUB) * (8 * TILE_SUB);
+        for (auto& e : b.w.entities()) {
+            if (!e.alive || e.owner < 2) continue;
+            if (e.kind == t::kind("hq") && e.owner == target) hall = &e;
+            if (!b.w.data().kinds[e.kind].isUnit()) continue;
+            int64_t d = dist2(e.pos, mid);
+            if (d < bd) {
+                bd = d;
+                near = &e;
+            }
+        }
+        if (!hall && target == 3) {
+            target = 2;
+            return;
+        }
+        if (near) b.cmd(CmdType::Attack, army, 0, 0, near->id);
+        else if (hall && sec % 12 == 0) b.cmd(CmdType::Attack, army, 0, 0, hall->id);
+    });
+    if (when) *when = int(b.w.tick() / TICKS_PER_SEC);
+    return b.w.winner();
+}
+
+}  // namespace
+
+TEST(campaign_5_plain_plan) {
+    // Bill 3-4: a person's plain plan (above) with every carry-over
+    // should win a first try more often than not; it lost both of his.
+    std::string out;
+    int wins = 0;
+    for (uint64_t seed = 1; seed <= 5; ++seed) {
+        Bot b("campaign_5.txt", {"won_campaign_1", "won_campaign_2", "won_campaign_3", "won_campaign_4"},
+              seed);
+        addRivals5(b, seed);
+        int when = 0, rust = -1;
+        int win = playMission5(b, 50 * 60, &when, &rust);
+        wins += win == 1;
+        out += std::string(" ") + (win == 1 ? "won " : "lost ") + std::to_string(when / 60) +
+               (rust >= 0 ? " (rust " + std::to_string(rust / 60) + ")" : "");
+    }
+    std::printf("    plain plan in mission 5, all carry-overs (minutes):%s\n", out.c_str());
+    CHECK_MSG(wins >= 3, std::to_string(wins) + " of 5");
+}
+
 TEST(campaign_5_rash_ends_cleanly) {
     // The rash plan: workers gather and the hall trains workers, but no
     // soldiers; the three we start with charge the Rust Gate's hall at

@@ -3,7 +3,7 @@
 //
 //   rts_headless [--map F] [--data F] [--seed N] [--minutes M]
 //                [--swap-sides] [--rotate-seats N] [--phase A,B]
-//                [--ai A,B[,C,D]] (1 easy..3 hard)
+//                [--ai A,B[,C,D]] (1 easy..3 hard) [--flags a,b] (match flags)
 //                [--replay F [--every N] [--names F]]
 // --swap-sides gives player 1 the units, buildings and stock of player
 // 2 and vice versa (2-player maps), to separate a map-side bias from a
@@ -56,6 +56,7 @@ int main(int argc, char** argv) {
     int level[5] = {2, 2, 2, 2, 2};  // AI skill per player (--ai A,B[,C,D])
     std::string replayPath, namesPath = "data/names-salvage-basin.txt";
     int every = 10;
+    std::string flags;  // --flags a,b: match flags (mission carry-over)
     for (int i = 1; i < argc; ++i) {
         auto next = [&]() -> const char* {
             if (i + 1 >= argc) {
@@ -85,10 +86,11 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(argv[i], "--replay")) replayPath = next();
         else if (!std::strcmp(argv[i], "--every")) every = std::atoi(next());
         else if (!std::strcmp(argv[i], "--names")) namesPath = next();
+        else if (!std::strcmp(argv[i], "--flags")) flags = next();
         else {
             std::fprintf(stderr, "usage: rts_headless [--map F] [--data F] [--seed N] "
                                  "[--minutes M] [--swap-sides] [--phase A,B] [--ai A,B] "
-                                 "[--replay F [--every N] [--names F]]\n");
+                                 "[--flags a,b] [--replay F [--every N] [--names F]]\n");
             return 2;
         }
     }
@@ -118,6 +120,12 @@ int main(int argc, char** argv) {
         for (auto& e : map.entities)
             if (e.owner == 1 || e.owner == 2) e.owner = 3 - e.owner;
         for (int r = 0; r < NUM_RES; ++r) std::swap(map.players[0].stock[r], map.players[1].stock[r]);
+    }
+    for (size_t a = 0; a < flags.size();) {
+        size_t b = flags.find(',', a);
+        if (b == std::string::npos) b = flags.size();
+        if (b > a) map.scenario.flags.push_back(flags.substr(a, b - a));
+        a = b + 1;
     }
     World w;
     if (!World::create(data, map, seed, w, err)) {
