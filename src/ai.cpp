@@ -52,11 +52,11 @@ BasicAi::BasicAi(int player, uint64_t matchSeed, AiConfig cfg)
             break;
         case AI_STYLE_BOOMER:  // a big economy first, then one big army
             cfg_.workerTarget = hard ? 26 : 8;
-            if (hard) depotsMax_ = 4, trainer2At_ = 14, trainersMax_ = 3;
+            if (hard) depotsMax_ = 4, trainer2At_ = 14, trainersMax_ = 3, rebalance_ = 6;
             cfg_.armySize = hard ? 16 : 5;
             firstWave_ = 0;
-            firstAttack_ = (hard ? 9 : 8) * MIN;
-            if (hard) needCap_ = 20, defendUntil_ = 20 * MIN;
+            firstAttack_ = (hard ? 12 : 8) * MIN;
+            if (hard) needCap_ = 20, defendUntil_ = 20 * MIN, leanUntil_ = 7 * MIN, leanArmy_ = 3;
             else armyCap_ = 5;
             break;
         case AI_STYLE_TURTLE:  // a line of lean-tos and a home guard; riders raid
@@ -505,12 +505,12 @@ std::vector<Command> BasicAi::think(const World& w) {
         if (!found) lastGather_.push_back({wk->id, bestNode->id, w.tick()});
     }
 
-    // Hard: every 30 s, up to two workers leave a resource it has far
-    // too much of (they are given a new job when idle).
+    // Hard: every 30 s, up to two workers (hard boomer: six) leave a
+    // resource it has far too much of (they get a new job when idle).
     if (cfg_.level >= 3 && w.tick() % (30 * TICKS_PER_SEC) < uint32_t(cfg_.thinkEvery)) {
         int moved = 0;
         for (auto* wk : workers) {
-            if (moved >= 2) break;
+            if (moved >= rebalance_) break;
             if (wk->order.type != OrderType::Gather && wk->order.type != OrderType::Return) continue;
             int r = wk->order.x;
             if (r < 0 || r >= NUM_RES || stock[r] < 2 * PLENTY || wk->carry > 0) continue;
@@ -560,6 +560,7 @@ std::vector<Command> BasicAi::think(const World& w) {
         const KindDef& tk = D.kinds[t->kind];
         if (int(t->trainQ.size()) >= trainQMax_ || tk.trains.empty()) continue;
         if (armyCap_ > 0 && int(army.size()) >= armyCap_) break;
+        if (w.tick() < leanUntil_ && int(army.size()) >= leanArmy_) break;
         uint16_t pick = tk.trains[rng_.below(uint32_t(tk.trains.size()))];
         if (cfg_.level >= 3) {
             // Hard: the most counter for what it can pay. Each kind

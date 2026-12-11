@@ -603,9 +603,13 @@ raidFrom_, stream_), whose defaults are the plain levels above:
                          3:00; after it, every group of half the size
                          goes. Every group is a raid (below).
   boomer "Builders"      easy 8 / hard 26 workers (hard: four drop-offs,
-                         three trainers); no attack before 8:00 / 9:00,
-                         then one big army (hard: groups up to 20,
-                         defends home until 20:00).
+                         three trainers, at most 3 soldiers until 7:00,
+                         up to 6 workers a half-minute moved off a
+                         surplus); no attack before 8:00 / 12:00, then
+                         one big army (hard: groups up to 20, defends
+                         home until 20:00). Hard styles are
+                         rock-paper-scissors: rusher > boomer > turtle
+                         > rusher.
   turtle "Wall-keepers"  lean-tos in a line 7 tiles from home toward the
                          map centre, 3 tiles apart (easy 2, hard 6);
                          hard defends home all match with the home
