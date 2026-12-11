@@ -390,24 +390,40 @@ WHAT'S NEW
    soldier at a gate calls four riders from the hall. A gate held
    alone for 20 s ("when held", "hold 20") drains its ford for good
    ("do drain"; its tide triggers stop). The keepers join us at the
-   first gate ("do convert", player 3's crops count the gates). Riders
-   raid our hall every 75 s from 3:00. Win: all three gates and the
+   first gate ("do convert", player 3's crops count the gates). Two
+   riders raid our hall every 90 s from 3:00. Win: all three gates and the
    Iron Ferry's hall burnt; the win line closes the arc ("The Wet
    Season is over."). Lose: our hall falls, or 35:00. Won mission 9:
    three Rust Gate Breakers. MISSIONS has "arcEnd: true" for it, and
    arcDone(2) is missions 6-10.
    Engine: nothing new (fords, do flood/drain, held, convert, civil).
    Rates (RTS_PLAN_SEEDS=20): the plain plan (gates Mill, Works, Low at
-   low water, then the hall) wins 20/20 fresh (7:33-19:01, most 8-10)
-   and 20/20 with mission 9 won. The rash plan (straight at the hall,
-   tide or not) loses 20/20 at 6:32 (our hall, left empty, falls to
-   the riders). Bots in our seat: 0/20 hard, normal and carried over.
+   low water, then the hall; beaten there, it goes home and comes back
+   with 12) wins 19/20 fresh (7:57-19:31, most 8-11) and 19/20 with
+   mission 9 won (7:19-9:40). The two losses end cleanly at 35:00: the
+   riders killed the workers while the army was away and the water ran
+   out. The rash plan (straight at the hall, tide or not) loses 20/20:
+   13 at 8:35 (our hall, left empty, falls to the riders), 7 at 35:00.
+   Bots in our seat: 0/20 hard, normal and carried over.
+   The test plays 5 seeds (all won). On dale-fair the first version
+   stalled at the hall on 2 carried seeds; the regroup fixed that.
    Once across, the east bank joins the gates, so the tide matters for
    the first crossing, the raids and reinforcements, not between gates.
    New hook: RTS_LOCAL.arcName ("Long Well" / "Wet Season", '' off
    the campaign). Boomhauer: the arc-end card says "The Long Well story
    is complete" whenever arc 1 is done (viewer.js ~4876); mission 10
    wants arcDone(2) and arcName there.
+
+29. Two asks from Boomhauer (via Hank):
+   - tutorials() entries carry "arc": 1 for missions 1-5, 2 for 6-10,
+     0 for the tutorials (modes smoke checks it).
+   - A concede (or any defeat of player 1) in a mission with two or
+     more rivals left now ends it with no winner (World::checkVictory,
+     maps with a scenario only); it ran on before. The web build's end
+     card already says "Mission failed. Try again, ..." for a concede.
+     Two-player missions were already over (the rival is the last one
+     standing). Test mission_concede_ends_it (missions 7, 9 and 10).
+     Hashes of 2-player matches and of random maps are unchanged.
 
 THE SECOND ARC: "THE WET SEASON" (missions 6-10)
 ------------------------------------------------------------------------------
@@ -490,7 +506,8 @@ HOW TO TRY IT
 
 TESTS
 ------------------------------------------------------------------------------
-126 unit tests, --skip-perf (mission 10 added 2, plain and rash;
+127 unit tests, --skip-perf (mission_concede_ends_it; mission 10
+added 2, plain and rash;
 mission 9 added 3: plain, rash and
 "held"; mission 8 added 2, a plain and a
 rash plan; playtest 4 added 2, the halt flicker and civil folk;
