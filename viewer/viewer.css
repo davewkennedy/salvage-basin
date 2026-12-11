@@ -14,6 +14,8 @@
   --brass: #c9a032;
   --p1: #c8553d;
   --p2: #3f7cac;
+  --p3: #7d9a3b;
+  --p4: #9b59b6;
   --font: Bahnschrift, "DIN Alternate", "Segoe UI", Tahoma, Verdana, sans-serif;
   /* Rivets along an edge: small radial dots. */
   --rivets: radial-gradient(circle at 50% 50%, rgba(230,210,180,.35) 0 1.4px, rgba(0,0,0,.45) 1.6px 2.2px, transparent 2.4px);
@@ -200,6 +202,8 @@ button.short { opacity: .75; }
 }
 .pl.p1 { border-color: var(--p1); }
 .pl.p2 { border-color: var(--p2); }
+.pl.p3 { border-color: var(--p3); }
+.pl.p4 { border-color: var(--p4); }
 .pl .name { font-weight: 600; letter-spacing: .03em; margin-bottom: 2px; }
 .pl .defeated { color: #ff8a7a; font-weight: 600; }
 .res { display: grid; grid-template-columns: 1fr 1fr; gap: 1px 10px; margin: 2px 0 3px; }
@@ -452,3 +456,21 @@ button.short { opacity: .75; }
 #intro-brief p { margin: 0 0 6px; font-size: 13px; line-height: 1.45; color: var(--ink); }
 #intro-brief { margin-bottom: 6px; padding-left: 10px; border-left: 2px solid rgba(224,164,88,.35); }
 #intro-brief:empty { display: none; }
+
+/* Free-for-all: you are out, the others fight on. */
+#watching {
+  position: absolute; left: 50%; top: 12px; transform: translateX(-50%); z-index: 6;
+  padding: 8px 14px; border-radius: 4px; border: 1px solid var(--rust); white-space: nowrap;
+  background: var(--grain), linear-gradient(rgba(58,46,36,.95), rgba(28,21,16,.95));
+  box-shadow: 0 4px 14px rgba(0,0,0,.5);
+}
+#watching b { color: #ff8a6a; }
+#endcard td small { display: block; font-size: 10px; color: var(--muted); font-weight: 400; }
+.title-menu .row #title-players { min-width: 0; width: 120px; }
+/* Free-for-all: four player panels; the stocks go on one line (icons
+   and numbers; hover an icon for its name) so the panel stays short. */
+#hud.many .res { grid-template-columns: repeat(4, auto); justify-content: start; gap: 0 10px; }
+#hud.many .res .kv { display: none; }
+#hud.many .pl { margin: 3px 0 4px; padding-top: 3px; padding-bottom: 3px; }
+/* The Map button's label can be long (free-for-all): one line. */
+#map-button { max-width: 300px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

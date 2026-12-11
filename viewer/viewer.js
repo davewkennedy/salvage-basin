@@ -134,6 +134,15 @@
     resize();
     updateBuildPanel();
     buildLegend();
+    // The Fog menu lists every player (3-4 in a free-for-all).
+    var fsel = $('fog'), np = rep.meta.players || 2;
+    for (var p = 3; p <= np; p++) {
+      if (fsel.querySelector('option[value="' + p + '"]')) continue;
+      var o = document.createElement('option');
+      o.value = String(p);
+      o.textContent = 'Player ' + p + ' view';
+      fsel.appendChild(o);
+    }
   }
 
   // Map key: the four resource symbols (drawn by art.js, so they match
@@ -457,6 +466,13 @@
       if (w > 1) return { title: mi.tut ? 'Lesson failed' : 'Mission failed', detail: mi.text || (mi.tut ? 'Try the lesson again.' : 'The mission is lost.'), color: '#ff7a6a' };
       return { title: 'Mission over', detail: mi.text || 'No winner.', color: '#ffe9a8' };
     }
+    var ffa = rep && (rep.meta.players || 2) > 2;
+    if (live && ffa) {
+      if (w === 1) return { title: 'Victory!', detail: 'Every other side is gone. You are the last one standing.', color: '#8fe08f' };
+      if (w > 1) return { title: 'Defeat', detail: 'Player ' + w + ' is the last side standing.', color: '#ff7a6a' };
+      return { title: 'Match over', detail: 'No winner.', color: '#ffe9a8' };
+    }
+    if (!live && ffa && w > 0) return { title: 'Player ' + w + ' wins', detail: 'Every other side is gone.', color: COLORS.p[w] || '#ffe9a8' };
     if (live) {
       if (w === 1) return { title: 'Victory!', detail: 'You destroyed every enemy unit and building.', color: '#8fe08f' };
       if (w > 1 && conceded(1)) return { title: 'Defeat', detail: 'You conceded.', color: '#ff7a6a' };
@@ -498,8 +514,30 @@
     return '';
   }
   var stuckShown = false, stuckDismissed = false;
+  // Free-for-all: once you are out the others fight on. The fog
+  // lifts (nothing left to hide), a banner says so, Leave goes to the
+  // title, and the end card comes when one side remains.
+  var watching = false;
+  function updateWatching(fr) {
+    if (watching || !live || !rep || rep.end || (rep.meta.players || 2) <= 2) return;
+    if (!fr.players[1] || !fr.players[1].defeated) return;
+    watching = true;
+    stuckDismissed = true;
+    $('stuck').hidden = true;
+    if ($('concede')) $('concede').hidden = true;
+    fogView = 0;
+    $('fog').value = '0';
+    var b = el('div', { id: 'watching', role: 'status' },
+      '<b>You were defeated.</b> The others fight on: watching with the fog lifted.' +
+      ' <button id="watch-leave">Leave</button> <button id="watch-new">New match</button>');
+    $('stage').appendChild(b);
+    $('watch-leave').onclick = function () { b.remove(); showTitle(); };
+    $('watch-new').onclick = function () { post('new', function () { location.reload(); }); };
+    toast('You were defeated; the match goes on without you', 'info');
+  }
   function updateStuck(fr) {
-    var why = live && rep && !rep.end && !stuckDismissed ? cannotRecover(fr) : '';
+    updateWatching(fr);
+    var why = live && rep && !rep.end && !stuckDismissed && !watching ? cannotRecover(fr) : '';
     var box = $('stuck');
     if (!why) { if (stuckShown) box.hidden = true; stuckShown = false; return; }
     if (!stuckShown) {
@@ -569,7 +607,9 @@
     var g = $('goal');
     var np = rep && rep.meta.players || 2;
     g.innerHTML = live
-      ? '<b>Goal: destroy every enemy unit and building.</b><br>You are Player 1 (red). Gather resources, build, train an army, and attack.<br>You lose if all of yours are destroyed.'
+      ? (np > 2 ? '<b>Free-for-all: be the last side standing.</b><br>You are Player 1 (red) against ' + (np - 1) +
+         ' computer players, who fight each other too.<br>You lose if all of yours are destroyed.'
+         : '<b>Goal: destroy every enemy unit and building.</b><br>You are Player 1 (red). Gather resources, build, train an army, and attack.<br>You lose if all of yours are destroyed.')
       : '<b>Replay: ' + np + ' AI players.</b><br>Goal of the match: destroy every enemy unit and building.';
     g.hidden = false;
     g.classList.remove('fade');
@@ -1883,7 +1923,7 @@
     var t = Math.floor(headTick);
     html += '<div class="kv">' + esc(String(rep.meta.map || '')) + ', seed ' + esc(String(rep.meta.seed)) +
       (rep.end ? ', ended at ' + fmtTime(rep.end.tick) + (rep.end.winner > 0 ? ' (P' + rep.end.winner + ' won)' : '') : '') + '</div>';
-    if (html !== hudKey) { $('hud').innerHTML = html; hudKey = html; }
+    if (html !== hudKey) { $('hud').innerHTML = html; hudKey = html; $('hud').classList.toggle('many', np > 2); }
     $('clock').textContent = fmtTime(t) + '  t=' + t;
     if (!live) $('scrub').value = String(t);
     if (live) {
@@ -2460,13 +2500,14 @@
   // stock), units trained, buildings raised, units and buildings lost.
   function matchStats() {
     var np = rep.meta.players || 2, S = [], first = rep.frames[0];
-    for (var p = 0; p <= np; p++) S.push({ gathered: 0, trained: 0, built: 0, lost: 0, bLost: 0 });
+    for (var p = 0; p <= np; p++) S.push({ gathered: 0, trained: 0, built: 0, lost: 0, bLost: 0, out: 0 });
     var seen = new Map();
     first.ents.forEach(function (e) { seen.set(e.id, { start: true, built: !!e.built }); });
     for (var i = 1; i < rep.frames.length; i++) {
       var a = rep.frames[i - 1], b = rep.frames[i];
       for (var q = 1; q <= np; q++) {
         if (!a.players[q] || !b.players[q]) continue;
+        if (b.players[q].defeated && !S[q].out) S[q].out = b.tick;
         for (var r = 0; r < 4; r++) {
           var dlt = b.players[q].stock[r] - a.players[q].stock[r];
           if (dlt > 0) S[q].gathered += dlt;
@@ -2503,6 +2544,17 @@
     // A mission: only your column (the other side is the script's).
     var cols = [];
     for (var c = 1; c <= (mi ? 1 : np); c++) cols.push(c);
+    // Free-for-all: columns in finishing order, with a Place row.
+    var places = null;
+    if (!mi && np > 2) {
+      cols.sort(function (a, b) {
+        var oa = a === rep.end.winner ? Infinity : (S[a].out || rep.end.tick + 1);
+        var ob = b === rep.end.winner ? Infinity : (S[b].out || rep.end.tick + 1);
+        return ob - oa || a - b;
+      });
+      places = {};
+      cols.forEach(function (p, i) { places[p] = i + 1; });
+    }
     var win = live ? rep.end.winner === 1 : rep.end.winner > 0;
     var card = document.createElement('div');
     card.id = 'endcard';
@@ -2525,6 +2577,13 @@
       });
       return tr + '</tr>';
     }).join('');
+    if (places) {
+      var ord = ['', '1st', '2nd', '3rd', '4th'];
+      body = '<tr><td>Place</td>' + cols.map(function (p) {
+        return '<td' + (places[p] === 1 ? ' class="top"' : '') + '>' + ord[places[p]] +
+          (S[p].out ? '<small> out ' + fmtTime(S[p].out) + '</small>' : '') + '</td>';
+      }).join('') + '</tr>' + body;
+    }
     if (mi && mi.objs[1]) body = '<tr><td>Objectives done</td><td>' + mi.objs[0] + ' of ' + mi.objs[1] + '</td></tr>' + body;
     var L = window.RTS_LOCAL;
     var canStart = !!(L && typeof L.startMatch === 'function');
@@ -2556,6 +2615,7 @@
     if (fb) fb.focus();
   }
   function liveOver() {
+    if ($('watching')) $('watching').remove();
     if (!endSounded && rep && rep.end) {
       endSounded = true;
       Sfx.play(rep.end.winner === 1 ? 'victory' : 'defeat');
@@ -2829,6 +2889,7 @@
     try { daily = canStart && typeof L.dailyMap === 'function' ? L.dailyMap() : null; } catch (e) { daily = null; }
     // Opponent skill (Dale's RTS_LOCAL.ai: 1 easy, 2 normal, 3 hard).
     var hasAi = !!(L && L.ai !== undefined && canStart);
+    var hasPlayers = !!(L && L.players !== undefined && canStart);
     var aiNow = hasAi ? (+L.ai || 2) : 2, aiPick = aiNow;
     var t = el('div', { id: 'title', role: 'dialog', 'aria-label': 'Salvage Basin' });
     t.innerHTML =
@@ -2840,7 +2901,10 @@
       '<button id="title-skirmish" class="big">Skirmish<small>The hand-made basin, you against the computer</small></button>' +
       (canRandom ? '<div class="row"><button id="title-random" class="big">Random map<small>A new basin every match</small></button>' +
         '<select id="title-style" title="Map style"><option value="any">Any style</option><option value="basin">Open basin</option>' +
-        '<option value="canyon">Canyon</option><option value="lakes">Dry lakes</option></select></div>' : '') +
+        '<option value="canyon">Canyon</option><option value="lakes">Dry lakes</option></select>' +
+        (hasPlayers ? '<select id="title-players" title="Players"><option value="2">1 rival</option>' +
+          '<option value="3">3-way free-for-all</option><option value="4">4-way free-for-all</option></select>' : '') +
+        '</div>' : '') +
       (daily ? '<button id="title-daily" class="big daily">Today\'s map<small>A new basin each day, the same for everyone' +
         (daily.date ? ' &middot; ' + esc(String(daily.date)) : '') + '</small></button>' : '') +
       (tuts.length ? '<div class="row"><button id="title-tutorial" class="big">Tutorial<small id="title-tut-blurb"></small></button>' +
@@ -2865,6 +2929,7 @@
       '<div class="title-foot">An original game in progress. Art drawn in code; sound synthesised.</div>';
     document.body.appendChild(t);
     soundLabel();
+    if ($('title-players') && +L.players > 2) $('title-players').value = String(L.players);
     if (curMap && $('title-style')) {
       var m = /^random:(\w+):/.exec(curMap);
       if (m) $('title-style').value = m[1];
@@ -2901,7 +2966,9 @@
       var style = $('title-style').value;
       if (canStart) {
         leaveTitle();
-        L.startMatch(Object.assign({ kind: 'random', style: style, sym: 'any', seed: Math.floor(Math.random() * 1000000) }, aiOpt()));
+        var np = hasPlayers ? +$('title-players').value : 2;
+        L.startMatch(Object.assign({ kind: 'random', style: style, sym: 'any', seed: Math.floor(Math.random() * 1000000) },
+          np > 2 ? { players: np } : {}, aiOpt()));
         return;
       }
       // Until RTS_LOCAL.startMatch exists: the Map menu does it.
