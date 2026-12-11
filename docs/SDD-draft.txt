@@ -221,6 +221,23 @@ list back. rts_headless --ai takes up to four values. The web Map menu
 has Players 2/3/4 and a skill row per rival (local-engine.js, rts.ai.list).
 A defeated player's units are gone; the match runs until one side is
 left (the human may watch the rest or start a new match).
+It always ends (SRS-FFA-007), in two ways:
+- Hunt mode (src/ai.cpp, every level): once no rival still in the
+  match owns a building, the idle soldiers attack the nearest enemy
+  unit, seen or not (their tracks give them away). This also runs
+  when the AI has only soldiers left. A leashed AI never hunts.
+- The stalemate rule (World::endStalemate): in a match of 3+ players
+  under standard victory, after 5 minutes with no damage dealt, if a
+  player still in it owns no buildings, or after 15 minutes either
+  way, the match ends. The player still in it whose entities are worth
+  the most (the sum of their kinds' costs) wins, and a tie is no
+  winner. lastFight_ (the last tick any damage landed) is not hashed;
+  it is a pure function of the match so far.
+Neither can happen in a 2-player match, so 2-player hashes are
+unchanged. In tests/test_mapgen.cpp, ffa_always_ends: four maps with
+player 1 conceding at once all end, three by elimination in 17-23
+minutes and one (canyon:12:ffa4, two broke economies) by the rule at
+67 minutes.
 
 
 5. PATHFINDING  (SRS-MOV-001, 002, 005, 008)

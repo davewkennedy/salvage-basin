@@ -226,3 +226,78 @@ TEST(mapgen_ffa_world_plays) {  // SRS-FFA-004: four AIs, each its own skill
     }
     for (int p = 1; p <= 4; ++p) CHECK_MSG(w.player(p).pop > 5, "player " + std::to_string(p));
 }
+
+TEST(ffa_always_ends) {  // Bill CHECK 2-2: a watched FFA ran 447 minutes
+    // Player 1 concedes at once (the human knocked out) and the computer
+    // players fight it out. Every match must end, by elimination (the
+    // hunt mode sends the last soldiers after the last stragglers) or,
+    // failing that, by the stalemate rule; well inside 3 game hours.
+    const char* specs[] = {"random:canyon:5:ffa3", "random:basin:3:ffa4", "random:lakes:8:ffa3",
+                           "random:canyon:12:ffa4"};
+    std::string out;
+    for (const char* spec : specs) {
+        MapDef m;
+        std::string err;
+        REQUIRE(MapDef::loadFile(spec, m, err));
+        World w;
+        REQUIRE(World::create(t::data(), m, 5, w, err));
+        std::vector<BasicAi> ais;
+        for (int p = 2; p <= w.numPlayers(); ++p) ais.emplace_back(p, 5, AiConfig{1 + p % 3});
+        Command c;
+        c.player = 1;
+        c.type = CmdType::Concede;
+        w.submit(c);
+        const uint32_t limit = 3 * 3600 * TICKS_PER_SEC;
+        while (w.winner() < 0 && w.tick() < limit) {
+            for (auto& a : ais)
+                for (auto& cmd : a.think(w)) w.submit(cmd);
+            w.step();
+        }
+        if (w.winner() < 0)
+            for (int p = 1; p <= w.numPlayers(); ++p) {
+                int b = 0, u = 0, wk = 0;
+                for (auto& e : w.entities())
+                    if (e.alive && e.owner == p) {
+                        if (w.data().kinds[e.kind].isBuilding()) ++b;
+                        else if (w.data().kinds[e.kind].carry) ++wk;
+                        else ++u;
+                    }
+                std::printf("      DBG p%d def=%d b=%d army=%d wk=%d stock=%d/%d pop=%d/%d\n", p, int(w.player(p).defeated), b, u, wk, w.player(p).stock[0], w.player(p).stock[1], w.player(p).pop, w.player(p).popCap);
+            }
+        CHECK_MSG(w.winner() >= 0, std::string(spec) + ": still running at 3 hours");
+        out += std::string(" ") + spec + "=" + std::to_string(w.winner()) + (w.stalemate() ? "s" : "") +
+               "@" + std::to_string(w.tick() / TICKS_PER_SEC / 60) + "m";
+    }
+    std::printf("    winner@minutes (s = stalemate rule):%s\n", out.c_str());
+}
+
+TEST(ffa_stalemate_rule) {
+    // Three players; player 3 has no buildings, only a soldier in a far
+    // corner, and nobody fights. Five quiet minutes end the match: the
+    // player worth the most wins (player 2 has an extra trainer). A
+    // two-player match never ends this way.
+    auto make = [](int players) {
+        std::string s = "map 1\nsize 40 40\nrows\n";
+        for (int y = 0; y < 40; ++y) s += std::string(40, '.') + "\n";
+        s += "end\n";
+        for (int p = 1; p <= players; ++p) s += "player " + std::to_string(p) + " stock 0 0 0 0\n";
+        s += "entity hq 1 3 3\nentity hq 2 35 35\nentity trainer_a 2 30 35\n";
+        if (players == 3) s += "entity melee_a 3 37 2\n";
+        else s += "entity melee_a 2 37 2\n";
+        MapDef m;
+        std::string err;
+        World w;
+        if (!MapDef::parse(s, "t.txt", m, err) || !World::create(t::data(), m, 1, w, err)) {
+            std::printf("%s\n", err.c_str());
+            std::exit(2);
+        }
+        return w;
+    };
+    World w = make(3);
+    for (uint32_t i = 0; i <= World::STALEMATE_TICKS + 2 && w.winner() < 0; ++i) w.step();
+    CHECK(w.winner() == 2 && w.stalemate());
+    CHECK(w.tick() >= World::STALEMATE_TICKS);
+    World two = make(2);
+    for (uint32_t i = 0; i <= World::STALEMATE_TICKS + 100; ++i) two.step();
+    CHECK(two.winner() < 0 && !two.stalemate());
+}

@@ -786,6 +786,13 @@ Priority: P2. Verify: T (tests/test_mapgen.cpp mapgen_ffa_*,
 tools/test_live_verify.sh part 5, rts_mapgen --check, modes smoke).
 Status 2026-12-11: built. 88 x 72 maps; ffa3 leaves the bottom-left
 corner empty. Two-player maps and their hashes are unchanged.
+SRS-FFA-007  A free-for-all shall always end (Bill CHECK 2-2: two
+             computer players with no buildings ran 447 minutes).
+SRS-FFA-008  A shared map link shall carry the computer players'
+             skills (&ai=2, or &ai=3,1,2 for a free-for-all).
+Verify: T (test_mapgen ffa_always_ends, ffa_stalemate_rule; modes
+smoke). Status 2026-12-11: built. Hunt mode in every AI level, plus a
+stalemate rule as the backstop (SDD section 4).
 
 4.4 Phase 5: multiplayer  (area NET)
 SRS-NET-001  Two to eight players shall be able to play one match over a

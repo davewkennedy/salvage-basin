@@ -777,6 +777,7 @@ void World::updateUnits() {
         Entity* t = findMut(id);
         if (!t || !t->alive) continue;
         t->hp -= dmg;
+        lastFight_ = tick_;
         if (t->hp <= 0) kill(*t);
     }
 }
@@ -1651,6 +1652,49 @@ void World::checkVictory() {
         }
     }
     if (winner_ < 0 && numPlayers() >= 2 && alive <= 1) winner_ = alive == 1 ? last : 0;
+    if (winner_ < 0 && numPlayers() >= 3 && scen_.standardVictory &&
+        tick_ >= lastFight_ + STALEMATE_TICKS)
+        endStalemate(tick_ >= lastFight_ + 3 * STALEMATE_TICKS);
+}
+
+// Free-for-all backstop (Bill CHECK 2-2: two AIs with no buildings ran
+// on for 447 game minutes). In a match of 3+ players under standard
+// victory, once some player still in it owns no buildings and nobody
+// has hurt anybody for STALEMATE_TICKS (or nobody has for three times
+// that, buildings or not: two broke economies that can no longer train
+// a soldier, seen on random:canyon:12:ffa4), the match ends: the
+// player still in it whose entities are worth the most (the sum of
+// their kinds' costs) wins; a tie at the top is no winner (0). Two-
+// player matches never get here, so their hashes are unchanged;
+// lastFight_ is a pure function of the match so far and is not hashed.
+void World::endStalemate(bool anyway) {
+    std::vector<int64_t> worth(players_.size(), 0);
+    std::vector<int> buildings(players_.size(), 0);
+    for (auto& e : ents_) {
+        if (!e.alive || !e.owner) continue;
+        const KindDef& kd = data_->kinds[e.kind];
+        for (int r = 0; r < NUM_RES; ++r) worth[e.owner] += kd.cost[r];
+        if (kd.isBuilding()) ++buildings[e.owner];
+    }
+    bool homeless = false;
+    for (size_t p = 1; p < players_.size(); ++p)
+        if (!players_[p].defeated && buildings[p] == 0) homeless = true;
+    if (!homeless && !anyway) return;
+    int best = 0;
+    int64_t top = -1;
+    bool tie = false;
+    for (size_t p = 1; p < players_.size(); ++p) {
+        if (players_[p].defeated) continue;
+        if (worth[p] > top) {
+            top = worth[p];
+            best = int(p);
+            tie = false;
+        } else if (worth[p] == top) {
+            tie = true;
+        }
+    }
+    winner_ = tie ? 0 : best;
+    stalemate_ = true;
 }
 
 uint64_t World::computeHash() const {

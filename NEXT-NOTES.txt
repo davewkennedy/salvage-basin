@@ -255,6 +255,19 @@ WHAT'S NEW
    the match with no winner instead of running on between the AIs.
    Mission 3's endings no longer say "The end."
    The play order is M1 to M5, so nextMission chains 3 to 4 to 5.
+18. Bill's playtest round 2 (mine):
+   - CHECK 2-2: a free-for-all always ends. Every AI level now hunts
+     once no rival still in the match owns a building: its idle
+     soldiers go for the nearest enemy unit. A stalemate rule is the
+     backstop: 5 quiet minutes (no damage at all) with a homeless
+     player still in it, or 15 quiet minutes either way, end the
+     match, and the richest player wins (see JUDGEMENT CALLS). Test:
+     ffa_always_ends (4 maps, the human concedes at once).
+   - CHECK 2-6: the storm chip hides when the match ends, and
+     RTS_LOCAL.storm goes back to 'off'.
+   - CHECK 2-12: the Map menu's share link carries the skills,
+     "&ai=2" or "&ai=3,1,2" for a free-for-all. A link sets them for
+     that match only; the player's saved choice stays as it was.
 
 HOW TO TRY IT
 ------------------------------------------------------------------------------
@@ -271,8 +284,9 @@ HOW TO TRY IT
 
 TESTS
 ------------------------------------------------------------------------------
-106 unit tests (missions 4 and 5 added 7: a scripted win and a rash plan
-for each, the ai-none leash, the new scenario lines, night), plus
+108 unit tests (missions 4 and 5 added 7: a scripted win and a rash plan
+for each, the ai-none leash, the new scenario lines, night; the FFA
+fix added 2), plus
 CTest 8/8 (mapgen_check is new; live verify now
 covers a 4-player match). Wasm parity passes. Web smoke and modes
 smoke pass; modes smoke covers the Map menu, tutorial 1 to its first
@@ -295,6 +309,14 @@ the same split).
 
 JUDGEMENT CALLS (David: change any of these)
 ------------------------------------------------------------------------------
+- FFA stalemate: the winner is the player still in the match whose
+  units and buildings cost the most in total. A tie is no winner.
+  Hunt mode knows where the last stragglers are (no fog) once their
+  side has no buildings. The rule needs 3+ players. Hunt mode works in
+  any match, but only once a side has no buildings, which the 2-player
+  hash test never reaches (a3477cae2c731791 is unchanged). The end card does not say
+  why the match ended: World::stalemate() is there if Boomhauer wants
+  a line for it.
 - Mission 4 is short and sharp: the escort plan in the tests wins in
   5-6 minutes, with all six bearers, on 5 seeds, with and without
   killing the lookouts. A rash escort that runs ahead loses at 3:45.

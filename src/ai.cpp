@@ -166,7 +166,38 @@ std::vector<Command> BasicAi::think(const World& w) {
             if (kd.popProvided > 0 && !trainsWorker) popBuildings.push_back(&e);
         }
     }
-    if (hqs.empty() && workers.empty()) return out;
+    // Hunt mode (see step 5): attacks the nearest enemy unit once no
+    // rival still in the match owns a building; false if not.
+    auto hunt = [&](Vec2 from, const std::vector<EntityId>& ids) {
+        if (ids.empty()) return false;
+        bool homes = false;
+        const Entity* t = nullptr;
+        int64_t bd = INT64_MAX;
+        for (auto& e : w.entities()) {
+            if (!e.alive || e.owner == 0 || e.owner == player_ || w.player(e.owner).defeated) continue;
+            if (D.kinds[e.kind].isBuilding()) homes = true;
+            if (!D.kinds[e.kind].isUnit()) continue;
+            int64_t d = dist2(e.pos, from);
+            if (d < bd) {
+                bd = d;
+                t = &e;
+            }
+        }
+        if (!t || homes) return false;
+        Command c = make(w, CmdType::Attack);
+        c.units = ids;
+        c.target = t->id;
+        out.push_back(c);
+        return true;
+    };
+    if (hqs.empty() && workers.empty()) {
+        // Only soldiers left (Bill CHECK 2-2): they still hunt.
+        std::vector<EntityId> idleArmy;
+        for (auto* a : army)
+            if (a->order.type == OrderType::Idle) idleArmy.push_back(a->id);
+        if (!army.empty() && !w.leash(player_)) hunt(army[0]->pos, idleArmy);
+        return out;
+    }
     Vec2 home = !hqs.empty() ? hqs[0]->pos : workers[0]->pos;
     int32_t stock[NUM_RES];
     for (int r = 0; r < NUM_RES; ++r) stock[r] = me.stock[r];
@@ -483,6 +514,12 @@ std::vector<Command> BasicAi::think(const World& w) {
         }
         return out;
     }
+    // Hunt (every level; Bill CHECK 2-2): when no rival still in the
+    // match owns a building, only stragglers are left. Their tracks give
+    // them away: every idle soldier goes for the nearest enemy unit, seen
+    // or not, so the match ends instead of idling on. (Two-player test
+    // matches never reach this: the loser has buildings to the end.)
+    if (hunt(home, idle)) return out;
     if (go) attacked_ = true;
     if (go && prey) {
         Command c = make(w, CmdType::Attack);
