@@ -1044,3 +1044,176 @@ rebuilt. Commits 5c2ec74, 4db8057, 71f431c.
   day, its twist's badge, green with a tick when won, amber when only
   tried, faded when not played, today ringed); hover for the twist and
   the result. Shown once any challenge day is stored.
+
+PASS 19 (2026-12-11 day; Bill round 5 viewer items, AI personalities)
+Merged next b44a489, then 3a08225 (Dale's AI personalities); native and
+wasm rebuilt. Commits a164dcd (Bill r5), then the AI styles commit.
+- M6 tide clock: while the water is low and no 20 s warning is up, the
+  ford chip is a quiet one-liner, "Next high water in 2:10" (the
+  soonest dry ford's nextTick; class .quiet). The warning and "Low
+  water in" chips are unchanged. Checked on M6 seed 1: 3:50 at 0:10.
+- M7 rescued folk: folkSet(p, frameIndex) = units that came over from
+  a civil side (rescueTally joined/taken, plus the newest frame, as
+  the ledger lags one) to a side with no hall. They are never idle
+  workers (no glow, "." skips them), the side panel says "Field folk
+  N" instead of Salvagers (a civil side's people too), and the
+  selection panel and hover tip say "Field folk" (civil-owned ones:
+  "waiting for help"). folkName() is the civil side's name. Checked:
+  4 joined at 0:23, "Idle Salvagers: 0", "Field folk 4 / Army 11".
+- Untouched also needs a building of yours (built, or there at the
+  start). The idle glow is off once rep.end, RTS_LOCAL.missionEnd or
+  the end card is there.
+- Top bar at 1366 keeps one row: at 1000 px and wider the header does
+  not wrap; #live-status and #groups shrink with an ellipsis (groups
+  have a full-text title); the word "Groups" hides under 1500 px.
+  Measured: 1366 ends at 1354 px, 1180 still one row.
+- Items 5 (weir scrap row on the M6 card) and 6 (attack-move) wait on
+  Dale's hooks; neither is in next yet.
+- AI personalities (Dale, SRS-AI-008): replay-parse reads "pstyle <p>
+  <id> <name>|<text>" into r.pstyles (test in test_parse.js).
+  aiStyleOf(p): live RTS_LOCAL.aiStyle, else rep.pstyles; known ids
+  only (STYLE_NAMES rusher/boomer/turtle). Side panel: under a rival's
+  name, a badge and "Wall-keepers today" (named sides: "Iron Ferry
+  are Raiders today"; replays drop "today") with the hint below, also
+  under fog. End card: "Their plan: Raiders - <hint>" (free-for-all
+  and replays: "P3's plan:"). Title: the Skirmish card adds "their
+  plan <badge> Wall-keepers" when RTS_LOCAL.aiStyles forces one.
+  Badges drawn in modIcon: st-rusher two charging chevrons, st-boomer
+  a gabled hall and a roof going up, st-turtle a block wall and a
+  pennant. Scratch: boom/r5c.json, r5d.json, r5e.json (title).
+- Judgement: the title badge shows even when Normal is picked (normal
+  plays no plan); its tooltip says so.
+- Attack-move (Dale's command 8, SRS-CMD-007): A arms it while you
+  have units selected (amove); the next left-click on the map sends {
+  type: 'attackmove', units, x, y, queue } (Shift keeps it armed for
+  more points); Esc or right-click disarms (Esc then keeps the
+  selection). The pointer gets a pulsing red-orange sight ring and a
+  plate "Attack-move: left-click where to go" (drawAmoveCursor, screen
+  space). Units on order 6 draw an orange dashed line and an X to the
+  spot; the selection panel says "Attack-move to (x, y)". Parser:
+  ORDER_NAMES[6] 'Attack-move', CMD_NAMES[8] 'AttackMove'. How to
+  play and a title tip teach it. NEEDS Dale: 'attackmove: 8' in the
+  TYPES maps of viewer/local-engine.js and tools/live_server.js (not
+  my files; asked via Hank).
+- M6 end card: countedObjectives() reads "N/M" from
+  RTS_LOCAL.objectives (Dale's {gathered} tag); a line naming the
+  weir gives a "Scrap for the weir 412 of 800" row (green when met),
+  above Objectives done.
+- Merged Dale's 1fa0606 (attackmove in both TYPES maps). Checked live:
+  A, hover (sight ring and plate), left-click: the unit went to order
+  6. Short screens (820 px tall or less): the plan's hint moves to the
+  tooltip, so the side panel needs no scrollbar at 1366x768.
+
+PASS 20 (2026-12-11 afternoon; Bill round 5 batch 2, Peggy's note)
+Merged next 634a44e; native and wasm rebuilt.
+- M10 end card (Bill MED): the stray "Begin the next story" came from
+  a text swap on the buttons' HTML; with no next mission the label was
+  '' and '><' matched between two buttons. The buttons now come from
+  missionButtons(o) (pure; RtsViewer.missionButtons for tests): "Begin
+  the next story" is the Next button's own text, only when there is a
+  next mission you can start. modes_smoke checks five cases (ids,
+  primary, the next text, no loose text).
+- End card on short screens: focus({ preventScroll }) and scrollTop 0
+  so the title stays in view; under 880 px tall the card is tighter
+  (30 px heading, smaller medals in one wide row, 2 px table rows, 112
+  px reel frames). A faked M10 win at 1366x768: 561 px, no scrollbar.
+- Rescue rows ("Folk brought over" ...) only on the rescue mission:
+  isRescueMission() = RTS_LOCAL.missionKind === 'rescue' when Dale
+  adds it, else mission id (or replay file) campaign_7.
+- No-economy missions (M8): when you started with no Salvager and no
+  building (hadEconomy) and gathered, trained and built nothing, the
+  three economy rows go. Untouched in M8: Bill's shot was taken a
+  minute after a164dcd (needs a building of yours), so his build did
+  not have it; M8 frame 0 has no P1 building, so it no longer shows.
+- Loss with a counted objective (M6): a line under the detail,
+  "Scrap for the weir: 0 of 800" (.ec-near). Side panel: the winner is
+  never "defeated", and the info line names the winner ("(Iron Ferry
+  won)", "(you won)") instead of "(P2 won)".
+- Title (Peggy): the Skirmish card's plan badge hides while Normal is
+  picked (normal plays no plan).
+- Scratch: boom/r6a.json (M8 buildings), r6b.json (M6 loss on a fast
+  clock), r6c.json (faked M10 win card), r6.sh runner. For a 768 px
+  viewport run with H=911.
+- Merged Dale's 0b0b547 (zones, M10 ford next=, missionKind, M10 raid
+  line); native and wasm rebuilt.
+- M9 Market Stones (Bill MED): zonesNow() reads live RTS_LOCAL.zones =
+  [{ id, name, x0, y0, x1, y1, holder }] (tiles inclusive; holder 1 us,
+  2/3 that side alone, 0 nobody, -1 contested). Shown while the watches
+  run: until the objective with the zone's id (M9 'stones') is settled.
+  zoneHolder() works it out by the same rule when a zone has no
+  holder. drawZones() runs right after the fog (a known place stays
+  visible): a crawling dashed outline in the holder's colour (sand for
+  nobody, a fast red-orange pulse when contested), four corner stones.
+  #zone-chip under the top bar: 'Market Stones: ours / contested / Iron
+  Ferry / nobody holds them', the holder's colour as its left edge;
+  optional short, nextTick and nextName give a shorter name and a
+  countdown. It drops below the ford chip if both show. Hook:
+  RtsViewer.zones() -> { zones: [{ id, holder }], chip }. Checked on M9
+  with the real hook: nobody, then ours once my army stood there.
+  Scratch: boom/r6e.json (faked zones), r6g.json (real hook).
+- Rescue rows: live now keys on RTS_LOCAL.missionKind === 'rescue'
+  only; a replay (no kind) on the file campaign_7.
+- M10 fords (Dale's next=): checked on a fast clock: 'Next high water in
+  2:26', then 'High water at the Works Ford in 5 s' with the pulse,
+  then 'Low water in ...'. The raid line 'Iron Ferry raiders at our
+  hall!' fires raidAlert (toast with J); J glides there.
+- Toasts above story lines: placeToasts() lifts #toasts over Dale's
+  #story-log (both bottom middle) every frame and on each toast; the
+  raid toast (J) was hidden behind the raid line. Scratch: r6f.json,
+  r6h.json.
+- Peggy's review of next (REVIEW-NEXT.txt):
+  - Intro keys: Enter or Space presses the focused button (Back to
+    title no longer starts the mission); Esc means Back to title.
+  - Every live end card has "Back to title" (skirmish, random, daily,
+    challenge, free-for-all), for the Journal, streak and campaign.
+    After a match has ended, the title's same choice (Today's map, the
+    challenge, the skirmish, the same mission) starts it again instead
+    of going back to the finished match (var over in showTitle).
+  - Tutorial flags: RtsViewer.frameFlag(x, y) glides and zooms out (never
+    in) to frame the flag and your units (the selected ones when you
+    have more than 16), in the room left by the objectives box (left),
+    the chips (top 34 px) and the story lines (bottom). NEEDS Dale: his
+    glideTo in local-engine.js should call it after the opening (the
+    first flag keeps its hall framing). Checked on tutorial 1's second
+    flag: all three Salvagers and the flag in view.
+  - Daily challenge after midnight: challengeMatch() is settled once
+    per match (chMemo), at the start (modChip calls it), and recorded
+    under the challenge's own date, so a late win keeps the streak.
+  - 1366x625 intro: the objectives box hides under the intro (it lists
+    them itself); under 660 px a shorter picture; the button row is
+    sticky at the card's bottom (M7: Begin at 550 inside a card ending
+    at 565).
+  - Journal: closing (Esc or Close) gives focus back to its opener.
+  - Not mine, for Dale: the bad &aistyle= / &ai= toast (urlNotice) and
+    M5's blurb "The finale." (local-engine.js:108).
+  Scratch: boom/r6i.json (flag framing), r6j.json, r6k.json (keys,
+  title, journal, intro at 1366x625).
+- Screenshots stay in the scratchpad from now on (Hank: no new PNGs in
+  the repo). My shot chromium moved to devtools port 8487.
+  - Item 9 (armed twist, "Pop 6 of 5 room (room lost)"): over room
+    with no building lost shows the usual full hint ("full: build a
+    Lean-to", or what it needs); "(room lost)" only for real losses
+    (the ledger's bLost). Scratch: boom/r6l.json.
+- Smoke tests under load (Hank: viewer_smoke failed once on a busy
+  machine): stuck_smoke waits for the stuck message and the Pop hint
+  together (it read the side panel once, at the first stuck frame),
+  and every step waits on a condition with a named step in the
+  failure. live_smoke's start, clock, explore, gather and reload waits
+  are time-based on conditions (15-40 s) instead of fixed counts or
+  sleeps.
+- Merged next a8d4f40 (Dale: Full/Small replay download, mop-up, saved
+  match fixtures, glideTo calling frameFlag for the opening flag).
+  Integration: modes_smoke wanted the camera at cx 12 (between HQ and
+  flag); frameFlag framed the flag and units only (cx 14). frameFlag
+  now adds your hall for a flag set in the first 3 s, and the check
+  (Dale's file, Hank OK) tests what matters: the HQ and the flag on
+  the map and clear of the objectives box (polls up to 5 s). Asked
+  Dale (via Hank) to call frameFlag for every flag, not only the
+  opening one: Peggy's case was the second flag.
+- Bill round 5 final (PLAYTEST-5.txt):
+  - 5-6 Journal: a mission waits (up to 3 s) for RTS_LOCAL.missionEnd
+    before writing, so losses and concedes are "Mission failed" /
+    "Conceded", not "No winner".
+  - 5-12 Title: today's map keeps the place on one line (ellipsis,
+    full name in its tooltip), less room kept for the postcard.
+  - 5-13 Headings (ending, end card, intro): text-wrap: balance.

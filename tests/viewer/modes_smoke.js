@@ -158,6 +158,31 @@ async function go(url) {
         return { yes, no, n: Object.keys(all).length + 1, endHow: RTS_LOCAL.endHow }; })()`);
       check(cd.yes === true && cd.no === false && cd.n === 10 && cd.endHow === '',
         'campaignDone() needs the first arc (missions 1-5) won (' + JSON.stringify(cd) + ')');
+      // The mission end card's buttons (Bill r5: the last mission of an
+      // arc, with no next mission, showed a stray "Begin the next story"
+      // between two buttons). Each case: the button ids in order, the
+      // primary one, the next button's text, and no loose text.
+      const mbs = await evalJs(`(() => {
+        const one = (o) => { const d = document.createElement('div'); d.innerHTML = RtsViewer.missionButtons(o).btns;
+          const loose = Array.prototype.some.call(d.childNodes, (n) => n.nodeType === 3 && n.textContent.trim());
+          const nx = d.querySelector('#ec-next');
+          return [Array.prototype.map.call(d.querySelectorAll('button'), (b) => b.id).join(' '),
+            (d.querySelector('.primary') || {}).id || '', nx ? nx.textContent : '', loose].join('|'); };
+        const m10 = { id: 'campaign_10', tut: false, next: '', nextLabel: '' };
+        const m5 = { id: 'campaign_5', tut: false, next: 'campaign_6', nextLabel: 'Next mission' };
+        return [
+          one({ mi: m10, won: true, canStart: true, arcEnd: true, arcDone: false }),
+          one({ mi: m10, won: true, canStart: true, arcEnd: true, arcDone: true }),
+          one({ mi: m5, won: true, canStart: true, arcEnd: true, arcDone: true }),
+          one({ mi: m5, won: true, canStart: true, arcEnd: false }),
+          one({ mi: m5, won: false, canStart: true, arcEnd: false })]; })()`);
+      check(JSON.stringify(mbs) === JSON.stringify([
+        'ec-again ec-title|ec-again||false',
+        'ec-story ec-again ec-title|ec-story||false',
+        'ec-story ec-next ec-again ec-title|ec-story|Begin the next story|false',
+        'ec-next ec-again ec-title|ec-next|Next mission|false',
+        'ec-again ec-title|ec-again||false']),
+        'mission end card buttons: no stray next-story label without a next mission (' + JSON.stringify(mbs) + ')');
       const bad = await evalJs(`RTS_LOCAL.startMatch({ kind: 'tutorial', mission: 'nope' })`);
       check(bad === false, 'startMatch refuses an unknown mission');
       await evalJs(`setTimeout(() => RTS_LOCAL.startMatch({ kind: 'tutorial', mission: 'tutorial_1' }), 0); 1`);
@@ -182,18 +207,26 @@ async function go(url) {
         'mission messages show, {keys} replaced (' + story.log[0] + ')');
       const fm = story.marks.filter((m) => m.id === 'flag1')[0];
       check(fm && fm.x === 19 && fm.y === 13 && fm.text && story.flag === 1, 'the flag marker is on the map, and in RTS_LOCAL.marks (' + JSON.stringify(story.marks) + ')');
-      // The glide takes 0.9 s: poll until the camera settles (up to 2 s).
       // The opening flag frames the HQ (centre 4.5,13.5) and the flag
-      // (19.5,13.5) together (Bill CHECK 22), so it ends between them.
-      let hooks = null;
-      for (let i = 0; i < 20; i++) {
+      // (19.5,13.5) together (Bill CHECK 22; RtsViewer.frameFlag, which
+      // also keeps them clear of the objectives box, Peggy). The glide
+      // takes 0.9 s: poll until both are on the map and clear of the box.
+      const VIS = `(() => { const m = document.getElementById('map').getBoundingClientRect();
+        const ob = document.getElementById('story-objectives'), o = ob && !ob.hidden ? ob.getBoundingClientRect() : null;
+        const inView = (p) => p.x > m.left + 8 && p.x < m.right - 8 && p.y > m.top + 8 && p.y < m.bottom - 8 &&
+          !(o && p.x < o.right && p.y < o.bottom);
+        const hq = RtsViewer.toPage(4.5 * 256, 13.5 * 256), fl = RtsViewer.toPage(19.5 * 256, 13.5 * 256);
+        return { hq: inView(hq), flag: inView(fl) }; })()`;
+      let hooks = null, vis = null;
+      for (const w0 = Date.now(); Date.now() - w0 < 5000;) {
         hooks = await evalJs('({ next: RTS_LOCAL.nextMission, end: RTS_LOCAL.missionEnd, cam: RtsViewer.state().cam })');
-        if (Math.abs(hooks.cam.cx - 12) < 1.5 && Math.abs(hooks.cam.cy - 13.5) < 1.5) break;
+        vis = await evalJs(VIS);
+        if (vis.hq && vis.flag) break;
         await sleep(100);
       }
       check(hooks.next === 'tutorial_2' && hooks.end === null, 'nextMission and missionEnd (' + JSON.stringify(hooks) + ')');
-      check(Math.abs(hooks.cam.cx - 12) < 1.5 && Math.abs(hooks.cam.cy - 13.5) < 1.5,
-        'the camera frames the HQ and the opening flag (' + JSON.stringify(hooks.cam) + ')');
+      check(vis.hq && vis.flag, 'the camera frames the HQ and the opening flag, clear of the objectives box (' +
+        JSON.stringify(vis) + ' ' + JSON.stringify(hooks.cam) + ')');
       const onView = await evalJs(`(() => { const r = document.getElementById('map').getBoundingClientRect();
         const p = RtsViewer.toPage(19.5 * 256, 13.5 * 256), h = RtsViewer.toPage(4.5 * 256, 13.5 * 256);
         const inside = (q) => q.x > r.left + 40 && q.x < r.right - 40 && q.y > r.top + 40 && q.y < r.bottom - 40;

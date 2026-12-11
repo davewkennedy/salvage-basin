@@ -17,6 +17,7 @@
   var fogView = 0;          // 0 all, else player
   var selected = [];        // entity ids
   var placing = -1;         // live: building kind being placed
+  var amove = false;        // live: A pressed, the next left-click attack-moves
   var mouse = { x: 0, y: 0, in: false };
   var drag = null;          // live: {x0, y0, x1, y1} in canvas px
   var view = { tile: 8, dpr: 1 };
@@ -115,11 +116,23 @@
   // The same text again within a few seconds refreshes the old message
   // instead of stacking a copy.
   var toastList = [];
+  // Toasts sit above a mission's story lines (Dale's #story-log, at the
+  // bottom middle too): M10's raid line and its "Raiders at your camp"
+  // toast came at once, and the toast (J to jump) was hidden behind it.
+  var toastLift = -1;
+  function placeToasts() {
+    var box = $('toasts'), sl = $('story-log');
+    if (!box) return;
+    var h = sl && !sl.hidden && sl.offsetParent ? sl.offsetHeight : 0;
+    var b = h > 0 ? 14 + h + 8 : 16;
+    if (b !== toastLift) { toastLift = b; box.style.bottom = b + 'px'; }
+  }
   // A toast; the same text again while it is up adds to its count
   // ("(x3)") instead of stacking (round 3, Peggy N3). n: how many at once.
   function toast(text, kind, n, onClick) {
     var box = $('toasts'), now = Date.now();
     n = n || 1;
+    placeToasts();
     var old = toastList.filter(function (t) { return t.text === text; })[0];
     if (old) {
       old.count += n;
@@ -252,6 +265,12 @@
     var k = rep.kinds[e.kind], t = esc(kindName(e.kind));
     if (k.cat === 'n') return t + ' <span class="kv">' + esc(resName(k.resource)) + ', ' + e.amount + ' left</span>';
     var who = e.owner === 1 && live ? 'yours' : pName(e.owner);
+    // Folk (a civil side's, or rescued with no hall) are not Salvagers
+    // (Bill r5: "Salvager - Field folk").
+    if (k.cat === 'u' && (civil(e.owner) || folkSet(e.owner, frameIndex())[e.id])) {
+      t = esc(folkName());
+      if (civil(e.owner)) who = 'waiting for help';
+    }
     var extra = [who];
     if (k.cat === 'u') {
       extra.push(R.ORDER_NAMES[e.order] || '');
@@ -757,6 +776,14 @@
   function missionFile() {
     return String(rep && rep.meta.map || '').replace(/^.*[\\/]/, '').replace(/\.txt$/, '');
   }
+  // The rescue mission (M7): its end card counts the folk brought over.
+  // M10 also has a civil side, but nobody is rescued there (Bill r5).
+  // Live: Dale's RTS_LOCAL.missionKind; a replay: the mission file.
+  function isRescueMission() {
+    var L = window.RTS_LOCAL;
+    if (live) return !!(L && L.mission && L.missionKind === 'rescue');
+    return missionFile() === 'campaign_7';  // a replay has no kind
+  }
   function replayWho() {
     var m = rep.meta, np = m.players || 2;
     if (m.mode !== 'live') return np + ' AI players';
@@ -840,10 +867,18 @@
     try { return L && typeof L.dailyChallenge === 'function' ? L.dailyChallenge() : null; } catch (e) { return null; }
   }
   // Today's challenge, if that is the match on screen (live or a shared
-  // link with the same spec), else null.
+  // link with the same spec), else null. Settled once per match, when it
+  // starts (Peggy: a challenge begun before midnight and won after it
+  // was no longer today's, so the win was not counted and the streak
+  // broke); the day it is recorded under is the challenge's own date.
+  var chMemo = { rep: null, c: null };
   function challengeMatch() {
+    if (!rep) return null;
+    if (chMemo.rep === rep) return chMemo.c;
     var c = todayChallenge();
-    return c && rep && (rep.meta.map === c.spec || (live && window.RTS_LOCAL.map === c.spec)) ? c : null;
+    c = c && (rep.meta.map === c.spec || (live && window.RTS_LOCAL.map === c.spec)) ? c : null;
+    chMemo = { rep: rep, c: c };
+    return c;
   }
   // Your challenge days (localStorage rts.challenge): { 'YYYY-MM-DD':
   // { tries, won, best (seconds of the fastest win), ai, mod } }, the
@@ -890,6 +925,30 @@
   function streakText(n) { return n + (n === 1 ? ' day' : ' days'); }
   // A small badge per twist, drawn in code (32 px, 2x).
   var modArt = {};
+  // AI personalities (Dale, SRS-AI-008): live RTS_LOCAL.aiStyle { p: {
+  // id, name, text } }, replays "pstyle" header lines (rep.pstyles).
+  // Easy and hard rivals on skirmish and random maps only.
+  var STYLE_NAMES = { rusher: 'Raiders', boomer: 'Builders', turtle: 'Wall-keepers' };
+  function aiStyleOf(p) {
+    if (!rep) return null;
+    var L = window.RTS_LOCAL, s = live ? L && L.aiStyle && L.aiStyle[p] : rep.pstyles && rep.pstyles[p];
+    return s && s.id && STYLE_NAMES[s.id] ? s : null;
+  }
+  // Under the side's name: "Iron Ferry are Raiders today", or for an
+  // unnamed side just "Raiders today" (the heading says "Player 2").
+  function styleLine(p, s) {
+    var who = pName(p), when = live ? ' today' : '';
+    return /^Player \d+$/.test(who) ? s.name + when : who + ' are ' + s.name + when;
+  }
+  // The title's skirmish card, when a link or the Map menu chose the
+  // rivals' plan for this tab (RTS_LOCAL.aiStyles, e.g. "turtle").
+  function forcedPlan() {
+    var L = window.RTS_LOCAL, ids = L && typeof L.aiStyles === 'string' ? L.aiStyles.split(',') : [];
+    ids = ids.filter(function (v, i) { return STYLE_NAMES[v] && ids.indexOf(v) === i; });
+    if (!ids.length) return '';
+    return ' <span class="plan" title="Easy and hard rivals play this plan (normal has none)">&middot; their plan <img alt="" src="' + modIcon('st-' + ids[0]) + '">' +
+      esc(ids.map(function (v) { return STYLE_NAMES[v]; }).join(', ')) + '</span>';
+  }
   function modIcon(id) {
     if (modArt[id]) return modArt[id];
     var d = 2, c = document.createElement('canvas');
@@ -960,6 +1019,30 @@
       g.strokeStyle = '#d9b27a'; g.lineWidth = 1.4;
       g.beginPath(); g.moveTo(24, 26); g.quadraticCurveTo(13, 22, 10, 9); g.stroke();
       g.fillStyle = '#9a9088'; g.beginPath(); g.arc(10, 9, 2.6, 0, Math.PI * 2); g.fill();
+    } else if (id === 'st-rusher') {
+      // Raiders: two chevrons charging, dust kicked up behind.
+      line('#e07a52', 3, [9, 9, 16, 16, 9, 23]);
+      line('#f0b07a', 3, [17, 9, 24, 16, 17, 23]);
+      g.fillStyle = '#b98a52';
+      [[4, 12], [3, 17], [5, 21]].forEach(function (p) { g.fillRect(p[0], p[1], 1.8, 1.8); });
+    } else if (id === 'st-boomer') {
+      // Builders: a gabled hall, a second roof rising beside it.
+      g.fillStyle = '#8a6a48'; g.fillRect(6, 17, 12, 9);
+      g.fillStyle = '#c48a3c'; g.beginPath(); g.moveTo(4, 18); g.lineTo(12, 10); g.lineTo(20, 18); g.closePath(); g.fill();
+      g.fillStyle = '#6b5236'; g.fillRect(19, 20, 8, 6);
+      line('#e8c48a', 1.3, [18, 21, 23, 15, 28, 21]);
+      line('#d9b27a', 1.2, [23, 15, 23, 11]); line('#d9b27a', 1.2, [21, 12, 25, 12]);
+      g.fillStyle = '#2a1e14'; g.fillRect(10, 21, 4, 5);
+    } else if (id === 'st-turtle') {
+      // Wall-keepers: a block wall with a pennant over it.
+      g.fillStyle = '#8f8a80';
+      for (var row = 0; row < 3; row++) for (var col = 0; col < 4; col++) {
+        var bx = 4 + col * 6 + (row % 2 ? 3 : 0);
+        if (bx > 24) continue;
+        g.fillRect(bx, 16 + row * 4, 5.2, 3.2);
+      }
+      line('#d9b27a', 1.3, [16, 16, 16, 5]);
+      g.fillStyle = '#c9584a'; g.beginPath(); g.moveTo(16.5, 5); g.lineTo(24, 7.5); g.lineTo(16.5, 10); g.closePath(); g.fill();
     } else {
       g.fillStyle = '#e8c48a'; g.font = 'bold 16px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('?', 16, 17);
     }
@@ -972,6 +1055,7 @@
   function modChip() {
     if (modChipFor === rep) return;
     modChipFor = rep;
+    challengeMatch();  // settle it now, at the start
     if ($('mod-chip')) $('mod-chip').remove();
     var m = mapMod();
     if (!m) return;
@@ -1250,8 +1334,54 @@
     var g = glide;
     cam.cx = g.x0 + (g.x1 - g.x0) * e;
     cam.cy = g.y0 + (g.y1 - g.y0) * e;
+    if (g.z1 !== undefined) cam.zoom = g.z0 + (g.z1 - g.z0) * e;
     applyCam();
     if (glide === g && g.t >= g.dur) glide = null;
+  }
+  // A new mission flag, framed with your people (Peggy: tutorial 1's
+  // camera went to the next flag and left the Salvagers off screen or
+  // under the objectives box, as the lesson said to box them). Frames
+  // the flag and your units (the selected ones when you have many),
+  // zooming out only, in the part of the map the objectives box and
+  // the chips leave free. Dale's mark glide calls it when it is there.
+  // Returns false when it cannot (no map yet, tilted view).
+  function frameFlag(fx_, fy_) {
+    if (!rep || !rep.frames.length || !canvas.width || !proj.isTop()) return false;
+    var fr = rep.frames[rep.frames.length - 1], S = sub(), pts = [[fx_ + 0.5, fy_ + 0.5]], mine = [];
+    fr.ents.forEach(function (e) {
+      var k = rep.kinds[e.kind];
+      if (e.owner === 1 && k && k.cat === 'u') mine.push(e);
+    });
+    if (mine.length > 16) {
+      var picked = mine.filter(function (e) { return selected.indexOf(e.id) >= 0; });
+      mine = picked.length && picked.length <= 16 ? picked : [];
+    }
+    mine.forEach(function (e) { pts.push([e.x / S, e.y / S]); });
+    // The opening flag (first 3 s): the hall too, so the first view
+    // shows home and where to go (Bill CHECK 22).
+    if (fr.tick <= 3 * (rep.meta.tps || 20)) fr.ents.forEach(function (e) {
+      var k = rep.kinds[e.kind];
+      if (e.owner === 1 && k && k.key === 'hq') pts.push([e.x / S, e.y / S]);
+    });
+    var x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    pts.forEach(function (p) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); });
+    var d = view.dpr || 1, cr = canvas.getBoundingClientRect();
+    // Room taken: the objectives box on the left, the chips at the top,
+    // the story lines at the bottom.
+    var left = 0, top = 34, bot = 0, ob = $('story-objectives'), sl = $('story-log');
+    if (sl && !sl.hidden && sl.offsetParent && sl.offsetHeight) bot = Math.min(cr.height / 3, sl.offsetHeight + 14);
+    if (ob && !ob.hidden && ob.offsetParent) {
+      var r = ob.getBoundingClientRect();
+      if (r.width > 0 && r.right - cr.left < cr.width / 2) left = r.right - cr.left + 8;
+    }
+    var aw = canvas.width - left * d, ah = canvas.height - (top + bot) * d;
+    var fit = Math.max(1e-3, Math.min(canvas.width / rep.w, canvas.height / rep.h));
+    var pad = 2.5, t = Math.min(aw / (x1 - x0 + 2 * pad), ah / (y1 - y0 + 2 * pad));
+    var z = Math.max(1, Math.min(cam.zoom, t / fit)), tile = fit * z;
+    var cx = (x0 + x1) / 2 - (left * d / 2) / tile, cy = (y0 + y1) / 2 - ((top - bot) * d / 2) / tile;
+    directorOff();
+    glide = { x0: cam.cx, y0: cam.cy, x1: cx, y1: cy, z0: cam.zoom, z1: z, t: 0, dur: 0.9 };
+    return true;
   }
   // The last alert's place; J or a click on its toast goes there.
   var lastAlert = null;
@@ -1758,25 +1888,135 @@
   var fordChip = null;
   function updateFordChip() {
     var fs = fordsNow(), head = '', why = '';
-    var t = Math.floor(headTick), tps = rep.meta.tps || 20, warn = null, low = null;
+    var t = Math.floor(headTick), tps = rep.meta.tps || 20, warn = null, low = null, next = null;
     if (fs && !(rep.end && t >= rep.end.tick)) fs.forEach(function (f) {
       if (!(f.nextTick > 0)) return;
       var left = Math.max(0, Math.ceil((f.nextTick - t) / tps));
       if (!f.flooded && left <= FORD_WARN && (!warn || left < warn.left)) warn = { f: f, left: left };
+      if (!f.flooded && (!next || left < next.left)) next = { f: f, left: left };
       if (f.flooded && (!low || left < low.left)) low = { f: f, left: left };
     });
     if (warn) { head = 'High water at ' + warn.f.name + ' in ' + warn.left + ' s'; why = 'Anyone in the ford is swept away'; }
     else if (low) { head = 'Low water in ' + low.left + ' s'; why = low.f.name + ' is under water'; }
+    // Low water, no warning yet (Bill r5): a quiet clock, one line.
+    else if (next) head = 'Next high water in ' + Math.floor(next.left / 60) + ':' + ('0' + next.left % 60).slice(-2);
+    var quiet = !warn && !low && !!next;
     if (!fordChip) {
       if (!head) return;
       fordChip = el('div', { id: 'ford-chip', role: 'status' }, '<b></b><span></span>');
       document.getElementById('stage').appendChild(fordChip);
     }
     fordChip.classList.toggle('warn', !!warn);
+    fordChip.classList.toggle('quiet', quiet);
     var b = fordChip.firstChild, sp = fordChip.lastChild;
     if (b.textContent !== head) b.textContent = head;
     if (sp.textContent !== why) { sp.textContent = why; sp.hidden = !why; }
     fordChip.hidden = !head;
+  }
+  // --------------------------------------------------------------- zones
+  // A held ground (M9's Market Stones; Dale's hook, map line "zone
+  // stones 36 21 44 29 The Market Stones"): live RTS_LOCAL.zones = [{ id,
+  // name, x0, y0, x1, y1, holder }], tiles inclusive. holder: 1 us, 2 or
+  // 3 that side alone, 0 nobody, -1 contested (World::holderOf); when
+  // a zone has none it is worked out here by the same rule (a soldier
+  // of one side there and nobody else's unit). Drawn like a ford: a
+  // dashed outline in the holder's colour (sand when nobody, a
+  // red-orange flicker when contested), and a chip "Market Stones: ours
+  // / contested / Iron Ferry" while the watches run: until the
+  // objective with the zone's id is settled (M9's "stones"). Optional
+  // extras a later map may give: short (the chip's name), nextTick and
+  // nextName (a countdown), active: false.
+  function zonesNow() {
+    var L = window.RTS_LOCAL;
+    if (!live || !L || !Array.isArray(L.zones) || !L.zones.length) return null;
+    var objs = Array.isArray(L.objectives) ? L.objectives : [];
+    var on = L.zones.filter(function (z) {
+      if (z.active === false) return false;
+      return !objs.some(function (o) { return o && o.id === z.id && o.state !== 0; });
+    });
+    return on.length ? on : null;
+  }
+  function zoneHolder(z, fr) {
+    if (typeof z.holder === 'number') return z.holder;
+    if (!fr) return 0;
+    var x0 = Math.min(z.x0, z.x1), x1 = Math.max(z.x0, z.x1), y0 = Math.min(z.y0, z.y1), y1 = Math.max(z.y0, z.y1);
+    var sides = {}, soldier = {}, n = 0;
+    fr.ents.forEach(function (e) {
+      var k = rep.kinds[e.kind];
+      if (!k || k.cat !== 'u' || !(e.owner > 0)) return;
+      var tx = Math.floor(e.x / sub()), ty = Math.floor(e.y / sub());
+      if (tx < x0 || tx > x1 || ty < y0 || ty > y1) return;
+      if (!sides[e.owner]) { sides[e.owner] = true; n++; }
+      if (!(k.carry > 0)) soldier[e.owner] = true;
+    });
+    if (n > 1) return -1;
+    var only = +Object.keys(sides)[0] || 0;
+    return only && soldier[only] ? only : 0;
+  }
+  function zoneWord(h) {
+    if (h === -1) return 'contested';
+    if (!h) return 'nobody holds them';
+    return live && h === 1 ? 'ours' : pShort(h);
+  }
+  function drawZones() {
+    var zs = zonesNow();
+    if (!zs) return;
+    var fr = rep.frames[frameIndex()];
+    zs.forEach(function (z) {
+      var h = zoneHolder(z, fr);
+      var x0 = Math.min(z.x0, z.x1), y0 = Math.min(z.y0, z.y1), w = Math.abs(z.x1 - z.x0) + 1, hh = Math.abs(z.y1 - z.y0) + 1;
+      var col = h > 0 ? COLORS.p[h] : h === -1 ? '#e8743c' : '#e8d3a8';
+      var pulse = h === -1 ? 0.5 + 0.5 * Math.sin(animT * 7) : 0.5 + 0.5 * Math.sin(animT * 1.6);
+      ctx.save();
+      ctx.globalAlpha = h === 0 ? 0.06 : 0.1 + 0.06 * pulse;
+      ctx.fillStyle = col;
+      ctx.fillRect(x0, y0, w, hh);
+      ctx.globalAlpha = h === 0 ? 0.55 : 0.7 + 0.25 * pulse;
+      ctx.strokeStyle = col;
+      ctx.lineWidth = Math.max(0.05, 2 * view.dpr / view.tile);
+      ctx.setLineDash([0.45, 0.25]);
+      ctx.lineDashOffset = -animT * 0.4;
+      ctx.strokeRect(x0 + 0.05, y0 + 0.05, w - 0.1, hh - 0.1);
+      // Corner stones: four small squares so the ground reads as a place.
+      ctx.setLineDash([]);
+      ctx.globalAlpha = 0.85;
+      ctx.fillStyle = '#d8c8a8';
+      [[x0, y0], [x0 + w, y0], [x0, y0 + hh], [x0 + w, y0 + hh]].forEach(function (c) {
+        ctx.fillRect(c[0] - 0.18, c[1] - 0.18, 0.36, 0.36);
+      });
+      ctx.restore();
+    });
+  }
+  var zoneChip = null;
+  function updateZoneChip() {
+    var zs = zonesNow(), head = '', why = '', h = 0;
+    var t = Math.floor(headTick), tps = rep.meta.tps || 20;
+    var z = zs && !(rep.end && t >= rep.end.tick) ? zs[0] : null;
+    if (z) {
+      h = zoneHolder(z, rep.frames[frameIndex()]);
+      var nm = z.short ? String(z.short) : String(z.name || 'The ground').replace(/^the /i, '');
+      head = nm + ': ' + zoneWord(h);
+      if (z.nextTick > t) {
+        var left = Math.ceil((z.nextTick - t) / tps);
+        why = (z.nextName ? String(z.nextName) : 'Next watch') + ' in ' + Math.floor(left / 60) + ':' + ('0' + left % 60).slice(-2);
+      }
+    }
+    if (!zoneChip) {
+      if (!head) return;
+      zoneChip = el('div', { id: 'zone-chip', role: 'status' }, '<b></b><span></span>');
+      document.getElementById('stage').appendChild(zoneChip);
+    }
+    zoneChip.className = h > 0 ? (live && h === 1 ? 'ours' : 'theirs') : h === -1 ? 'contested' : '';
+    if (h > 0) zoneChip.style.setProperty('--zc', COLORS.p[h]); else zoneChip.style.removeProperty('--zc');
+    var b = zoneChip.firstChild, sp = zoneChip.lastChild;
+    if (b.textContent !== head) b.textContent = head;
+    if (sp.textContent !== why) { sp.textContent = why; sp.hidden = !why; }
+    zoneChip.hidden = !head;
+  }
+  function zonesState() {
+    var zs = zonesNow(), fr = rep && rep.frames.length ? rep.frames[frameIndex()] : null;
+    return { zones: zs ? zs.map(function (z) { return { id: z.id, holder: zoneHolder(z, fr) }; }) : null,
+             chip: zoneChip && !zoneChip.hidden ? zoneChip.textContent : '' };
   }
   function fordsState() {
     return { fords: fordsNow(), key: ford.key, anim: !!ford.anim,
@@ -1924,6 +2164,7 @@
       things.push(d);
     });
     if (fogView) drawFog(frame);
+    drawZones();  // a known place: above the fog
     lap('memory+fog');
     if (!photo) drawRings(byId, frame);
     lap('rings');
@@ -1983,6 +2224,7 @@
     lap('bars+orders+marks');
     if (placing >= 0 && mouse.in) drawGhost();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
+    if (live && !photo) drawAmoveCursor();
     if (drag) {
       ctx.fillStyle = 'rgba(255,233,168,.08)';
       ctx.fillRect(Math.min(drag.x0, drag.x1), Math.min(drag.y0, drag.y1),
@@ -2501,7 +2743,9 @@
       var k = rep.kinds[d.e.kind], e = d.e;
       if (k.cat !== 'u') return;
       var p = scr(d.x, d.y), q = null, col = '#ffe14d';
-      if (e.order === 1) q = scr((e.ox + 0.5) * sub(), (e.oy + 0.5) * sub());
+      if (e.order === 1 || e.order === 6) q = scr((e.ox + 0.5) * sub(), (e.oy + 0.5) * sub());
+      if (e.order === 6) col = '#ff9a4a';  // attack-move: orange
+      else if (e.order === 1) { /* move */ }
       else if (e.target && byId.has(e.target)) {
         var td = byId.get(e.target);
         q = scr(td.x, td.y);
@@ -2520,7 +2764,7 @@
       ctx.stroke();
       ctx.setLineDash([]);
       ctx.globalAlpha = 1;
-      if (e.order === 1) {
+      if (e.order === 1 || e.order === 6) {
         var s = Math.max(3 * view.dpr, view.tile * 0.15);
         ctx.strokeStyle = col;
         ctx.lineWidth = Math.max(1.5, view.tile / 12);
@@ -3448,7 +3692,7 @@
   var sideSeen = { rep: null };
   function updateHud() {
     if (!rep) return;
-    var fr = rep.frames[frameIndex()];
+    var fi = frameIndex(), fr = rep.frames[fi];
     var html = '';
     var np = rep.meta.players || 0;
     namesCheck();
@@ -3457,29 +3701,37 @@
     for (var p = 1; p <= np; p++) {
       var P = fr.players[p];
       if (!P) continue;
-      var wk = 0, army = 0, bld = 0, hall = false;
+      var wk = 0, army = 0, bld = 0, hall = false, folk = civil(p) ? null : folkSet(p, fi), nfolk = 0;
       fr.ents.forEach(function (e) {
         if (e.owner !== p) return;
         var k = rep.kinds[e.kind];
         if (k.cat === 'b') { bld++; if (k.key === 'hq') hall = true; }
+        else if (!folk || folk[e.id]) nfolk++;  // a civil side's people are all folk
         else if (k.carry > 0) wk++;
         else army++;
       });
-      if (wk + army + bld > 0) sideSeen[p] = true;
+      if (wk + army + bld + nfolk > 0) sideSeen[p] = true;
       if (quietSides && p !== 1 && !sideSeen[p]) continue;
       // A side seen once that has nothing left is out (Bill 4: a clan
       // wiped out in M5 still said "hidden by fog"), even if the sim
       // has not flagged it.
-      var out = P.defeated || (p !== 1 && sideSeen[p] && wk + army + bld === 0);
+      // The winner is never "defeated" (Bill r5: M6's loss showed both
+      // sides defeated, as the Iron Ferry had nothing left in the field).
+      var out = !(rep.end && rep.end.winner === p) && (P.defeated || (p !== 1 && sideSeen[p] && wk + army + bld + nfolk === 0));
       html += '<div class="pl' + (fogView && p !== fogView ? ' slim' : '') + ' p' + p + '"><div class="name">' + esc(pName(p)) +
         (live && p === 1 ? ' (you)' : '') + (out ? (civil(p) ? ' <span class="kv">none left out there</span>' : ' <span class="defeated">defeated</span>') : '') + '</div>';
+      // The rival's plan (AI personality) and its one-line hint.
+      var sty = !out && !(live && p === 1) && aiStyleOf(p);
+      var styHtml = !sty ? '' : '<div class="aistyle" data-tip="' + esc(sty.text) + '"><img alt="" src="' + modIcon('st-' + sty.id) + '"><span>' +
+        esc(styleLine(p, sty)) + '<small>' + esc(sty.text) + '</small></span></div>';
       if (fogView && p !== fogView) {
         if (out) { html += '</div>'; continue; }
         // Under one player's fog the others' economy is hidden, live and
         // in replays (switch Fog to All to see everything).
-        html = html.replace(/<\/div>$/, ' <span class="kv">(hidden by fog)</span></div>') + '</div>';
+        html = html.replace(/<\/div>$/, ' <span class="kv">(hidden by fog)</span></div>') + styHtml + '</div>';
         continue;
       }
+      html += styHtml;
       html += '<div class="res">';
       for (var r = 0; r < 4; r++) html += '<span data-tip="' + esc(resTip(r)) + '"><img class="ri" alt="" src="' + Art.resourceIcon(r, 32) + '"><span class="kv">' + esc(resName(r)) + '</span> ' + P.stock[r] + '</span>';
       html += '</div>';
@@ -3494,15 +3746,20 @@
       var over = full && P.pop > P.cap;
       html += '<div class="stats"><span class="st"><span class="kv" title="Units you have / room for units. ' + esc(name('shelter')) +
         's and the ' + esc(name('hq')) + ' add room.">Pop</span> ' + P.pop + (noRoom ? '' : ' of ' + P.cap + ' room') + '</span>' +
-        (over ? ' <span class="poplost" data-tip="Buildings that gave room were lost. Your units stay; build more room to train again.">(room lost)</span>'
+        // Over room with no building lost (Peggy: the armed twist starts
+        // every side over its room): the usual full hint, not 'room lost'.
+        (over ? (((rep.ledger ? matchStats()[p] : null) || {}).bLost > 0 ?
+          ' <span class="poplost" data-tip="Buildings that gave room were lost. Your units stay; build more room to train again.">(room lost)</span>' :
+          ' <span class="popfull">(' + esc(popFullHint(fr)) + ')</span>')
           : full ? ' <span class="popfull">(' + esc(popFullHint(fr)) + ')</span>' : '') +
-        ' <span class="st"><span class="kv" data-tip="' + esc(name('worker')) + 's gather resources and build. Idle ones wear a ... bubble; the Idle button or . picks the next.">' + esc(name('worker')) + 's</span> ' + wk + '</span>' +
+        (nfolk && !wk ? '' : ' <span class="st"><span class="kv" data-tip="' + esc(name('worker')) + 's gather resources and build. Idle ones wear a ... bubble; the Idle button or . picks the next.">' + esc(name('worker')) + 's</span> ' + wk + '</span>') +
+        (nfolk ? ' <span class="st"><span class="kv" data-tip="Folk who came over to this side. They walk with it but do not gather or build.">' + esc(folkName()) + '</span> ' + nfolk + '</span>' : '') +
         ' <span class="st"><span class="kv" data-tip="Fighters: every unit that does not gather.">Army</span> ' + army + '</span>' +
         ' <span class="st"><span class="kv" data-tip="Buildings standing, finished or not.">Bldg</span> ' + bld + '</span></div></div>';
     }
     var t = Math.floor(headTick);
     html += '<div class="kv">' + esc(String(rep.meta.map || '')) + ', seed ' + esc(String(rep.meta.seed)) +
-      (rep.end ? ', ended at ' + fmtTime(rep.end.tick) + (rep.end.winner > 0 ? ' (P' + rep.end.winner + ' won)' : '') : '') + '</div>';
+      (rep.end ? ', ended at ' + fmtTime(rep.end.tick) + (rep.end.winner > 0 ? ' (' + (live && rep.end.winner === 1 ? 'you' : esc(pShort(rep.end.winner))) + ' won)' : '') : '') + '</div>';
     if (html !== hudKey) { $('hud').innerHTML = html; hudKey = html; $('hud').classList.toggle('many', np > 2); }
     $('clock').textContent = fmtTime(t) + '  t=' + t;
     if (!live) $('scrub').value = String(t);
@@ -3527,25 +3784,29 @@
     if (!selected.length) {
       html = live ? 'Click or drag to select your units. Right-click to act.' : 'Click a unit, building or resource.';
     } else if (selected.length > 1) {
-      var counts = {};
+      var counts = {}, fs = folkSet(1, frameIndex());
       selected.forEach(function (id) {
         var e = fr.ents.get(id);
-        if (e) counts[e.kind] = (counts[e.kind] || 0) + 1;
+        if (!e) return;
+        // Rescued folk read as folk, not Salvagers (Bill r5).
+        var key = fs[id] || civil(e.owner) ? 'folk' : e.kind;
+        counts[key] = (counts[key] || 0) + 1;
       });
       html = '<table>' + Object.keys(counts).map(function (k) {
-        return '<tr><td>' + esc(kindName(+k)) + '</td><td>' + counts[k] + '</td></tr>';
+        return '<tr><td>' + esc(k === 'folk' ? folkName() : kindName(+k)) + '</td><td>' + counts[k] + '</td></tr>';
       }).join('') + '</table>';
     } else {
       var e = fr.ents.get(selected[0]);
       if (!e) { html = 'Gone.'; }
       else {
         var k = rep.kinds[e.kind];
-        var rows = [['Name', esc(name(k.key)) + ' <span class="kv">(' + esc(k.key) + ')</span>']];
+        var isFolk = k.cat === 'u' && (civil(e.owner) || folkSet(e.owner, frameIndex())[e.id]);
+        var rows = [['Name', isFolk ? esc(folkName()) : esc(name(k.key)) + ' <span class="kv">(' + esc(k.key) + ')</span>']];
         if (k.cat !== 'n') rows.push(['Owner', pName(e.owner), 'minor']);
         if (k.cat !== 'n') rows.push(['HP', e.hp + ' / ' + k.hp]);
         if (k.cat === 'u') {
           var o = R.ORDER_NAMES[e.order] || ('order ' + e.order);
-          if (e.order === 1) o += ' to (' + e.ox + ', ' + e.oy + ')';
+          if (e.order === 1 || e.order === 6) o += ' to (' + e.ox + ', ' + e.oy + ')';
           else if (e.target) {
             var te = fr.ents.get(e.target);
             o += ' ' + (te ? esc(kindName(te.kind)) + (te.owner ? ' (P' + te.owner + ')' : '') : '#' + e.target);
@@ -3818,11 +4079,17 @@
     var p = canvasPos(ev);
     if (ev.button === 0 && placing < 0 && markClick(p)) return;
     if (ev.button === 2) {
+      if (amove) { amove = false; return; }
       if (placing >= 0) { placing = -1; updateBuildPanel(); return; }
       if (live) rightClick(p, ev.shiftKey);
       return;
     }
     if (ev.button !== 0) return;
+    if (live && amove) {
+      attackMove(p, ev.shiftKey);
+      if (!ev.shiftKey) amove = false;
+      return;
+    }
     if (live && placing >= 0) {
       var g = ghostTile();
       var builders = ownSelected().filter(function (e) { return rep.kinds[e.kind].canBuild; });
@@ -4105,6 +4372,47 @@
     fx.marker(x, y, col);
     Sfx.play('command');
   }
+  // Attack-move: every selected unit of yours walks to the tile and
+  // fights what it sees on the way (workers just walk; Dale's engine).
+  function attackMove(p, queue) {
+    var units = ownSelected().filter(function (e) { return rep.kinds[e.kind].cat === 'u'; });
+    var s = toSub(p.x, p.y), tx = Math.floor(s.x / sub()), ty = Math.floor(s.y / sub());
+    if (!units.length || tx < 0 || ty < 0 || tx >= rep.w || ty >= rep.h) return;
+    coach.commanded = true;
+    send({ type: 'attackmove', units: units.map(function (e) { return e.id; }), x: tx, y: ty, queue: queue });
+    barkFor(units, 'attack');
+    cmdMark('255,140,74', s.x / sub(), s.y / sub());
+  }
+  // The pointer while attack-move is armed: a red-orange sight ring
+  // round the cursor and a small plate saying what a click does.
+  function drawAmoveCursor() {
+    if (!amove || !mouse.in) return;
+    if (!ownSelected().some(function (e) { return rep.kinds[e.kind].cat === 'u'; })) { amove = false; return; }
+    var d = view.dpr, x = mouse.x, y = mouse.y, r = 11 * d, pulse = 0.5 + 0.5 * Math.sin(animT * 6);
+    ctx.save();
+    ctx.lineWidth = 2 * d;
+    ctx.strokeStyle = 'rgba(0,0,0,.55)';
+    ctx.beginPath(); ctx.arc(x, y, r + d, 0, Math.PI * 2); ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,' + Math.round(120 + 40 * pulse) + ',74,.95)';
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke();
+    // Four ticks pointing in, like a sight.
+    [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(function (o) {
+      ctx.beginPath();
+      ctx.moveTo(x + o[0] * (r + 5 * d), y + o[1] * (r + 5 * d));
+      ctx.lineTo(x + o[0] * (r - 4 * d), y + o[1] * (r - 4 * d));
+      ctx.stroke();
+    });
+    var lab = 'Attack-move: left-click where to go';
+    ctx.font = '600 ' + Math.round(12 * d) + 'px Bahnschrift, "Segoe UI", sans-serif';
+    var tw = ctx.measureText(lab).width + 14 * d, th = 20 * d;
+    var lx = Math.min(canvas.width - tw - 4 * d, x + r + 8 * d), ly = Math.max(4 * d, y - r - th - 2 * d);
+    plateSmall(lx, ly, tw, th);
+    ctx.fillStyle = '#ffd0a8';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(lab, lx + tw / 2, ly + th / 2 + 0.5 * d);
+    ctx.restore();
+  }
   function rightClick(p, queue) {
     var units = ownSelected();
     if (units.length) coach.commanded = true;
@@ -4198,8 +4506,20 @@
   window.addEventListener('keydown', function (ev) {
     if (ev.target.tagName === 'INPUT' || ev.target.tagName === 'SELECT') return;
     if (ev.key === ' ') { togglePlay(); ev.preventDefault(); }
-    if (ev.key === 'Escape') { placing = -1; selected = []; updateBuildPanel(); }
+    if (ev.key === 'Escape') {
+      if (amove) { amove = false; return; }  // Esc first drops attack-move, keeps the selection
+      placing = -1; selected = []; updateBuildPanel();
+    }
     if (live && ev.key === '.') nextIdle();
+    // Attack-move (Dale's command 8): A, then left-click the ground.
+    // The units walk there and fight what they meet on the way.
+    if (live && (ev.key === 'a' || ev.key === 'A') && !ev.ctrlKey && !ev.altKey && !ev.metaKey &&
+        !document.querySelector('#info-body button[data-key="A"]')) {
+      if (ownSelected().some(function (e) { return rep.kinds[e.kind].cat === 'u'; }) && !rep.end) {
+        amove = true; placing = -1; updateBuildPanel();
+      }
+      ev.preventDefault();
+    }
     if (live && ev.key === ',') selectArmy();
     // Train / Build hotkeys: a selected building's Train buttons first,
     // else the Build buttons of a selected worker.
@@ -4236,24 +4556,27 @@
 
   // -------------------------------------------------------- idle workers
   // The convoy's bearers walk on their own (Dale's script): never idle.
+  // Rescued folk (M7, no hall) are not Salvagers: never idle (Bill r5).
   function idleWorkers() {
-    var fr = rep.frames[rep.frames.length - 1], out = [], bear = bearerSet();
+    var fr = rep.frames[rep.frames.length - 1], out = [], bear = bearerSet(), folk = folkSet(1);
     fr.ents.forEach(function (e) {
       var k = rep.kinds[e.kind];
-      if (e.owner === 1 && k.cat === 'u' && k.carry > 0 && e.order === 0 && !e.queued && !bear[e.id]) out.push(e.id);
+      if (e.owner === 1 && k.cat === 'u' && k.carry > 0 && e.order === 0 && !e.queued && !bear[e.id] && !folk[e.id]) out.push(e.id);
     });
     return out.sort(function (a, b) { return a - b; });
   }
   var idleKey = '';
   function updateIdle() {
     if (!live || !rep) return;
-    var n = idleWorkers().length, key = n + (rep.end ? 'e' : '');
+    // Over once the sim ends, the mission ends or the card is up.
+    var L = window.RTS_LOCAL, over = !!rep.end || !!(L && L.missionEnd) || !!document.getElementById('endcard');
+    var n = idleWorkers().length, key = n + (over ? 'e' : '');
     if (key === idleKey) return;
     idleKey = key;
     var b = $('idle');
     b.textContent = 'Idle ' + name('worker') + 's: ' + n;
     // No glow once the match is over (Bill 4-11).
-    b.classList.toggle('has', n > 0 && !rep.end);
+    b.classList.toggle('has', n > 0 && !over);
   }
   // Select the next idle worker after the one selected now.
   function nextIdle() {
@@ -4324,11 +4647,13 @@
       var n = aliveIds(groups[g]).length;
       if (n) parts.push('<b>' + g + '</b>:' + n);
     });
-    var html = parts.length ? 'Groups ' + parts.join(' ') : '';
+    // "Groups" drops on narrow screens (CSS), so the bar stays one row.
+    var html = parts.length ? '<span class="gl">Groups </span>' + parts.join(' ') : '';
     if (html !== groupsKey) {
       groupsKey = html;
       $('groups').innerHTML = html;
       $('groups').hidden = !html;
+      $('groups').title = parts.length ? 'Control groups (Ctrl+number sets, number recalls): ' + parts.join(' ').replace(/<\/?b>/g, '') : '';
     }
   }
 
@@ -4629,7 +4954,10 @@
       rep.frames[0].ents.forEach(function (e) { if (e.owner === q && rep.kinds[e.kind].cat !== 'n') any = true; });
       return any;
     });
-    if (won && foe && S[p].bLost === 0) out.push(['untouched', 'Won without losing a building']);
+    // ... and a building of yours to keep (Bill r5: M7 has none).
+    var hadB = S[p].built > 0;
+    if (!hadB) rep.frames[0].ents.forEach(function (e) { if (e.owner === p && rep.kinds[e.kind].cat === 'b') hadB = true; });
+    if (won && foe && hadB && S[p].bLost === 0) out.push(['untouched', 'Won without losing a building']);
     if (S[p].gathered >= 3000 && others.every(function (q) { return S[p].gathered > S[q].gathered; }))
       out.push(['prospector', 'Gathered the most: ' + S[p].gathered]);
     if (mins >= 10 && !S[p].out && S[p].lost > 0 && others.every(function (q) { return S[p].lost * 2 <= S[q].lost; }))
@@ -4717,9 +5045,14 @@
   function journalLoad() {
     try { var j = JSON.parse(localStorage.getItem(JOURNAL_KEY) || '[]'); return Array.isArray(j) ? j : []; } catch (e) { return []; }
   }
-  function journalWrite() {
+  // A mission's own end (Dale's RTS_LOCAL.missionEnd: won or not) comes
+  // just after the end frame: wait for it a little (Bill 5-6: mission
+  // losses and concedes were logged as "No winner" from rep.end.winner).
+  function journalWrite(tries) {
     if (!live || !rep || !rep.end) return;
     var L = window.RTS_LOCAL || {}, S = matchStats(), mi = missionInfo(), np = rep.meta.players || 2;
+    var me = mi && L.missionEnd && typeof L.missionEnd === 'object' ? L.missionEnd : null;
+    if (mi && !me && (tries || 0) < 12) { setTimeout(function () { try { journalWrite((tries || 0) + 1); } catch (e) { if (window.console) console.warn("journal: " + e.message); } }, 250); return; }
     var tl = timelineData([1]), army = 0;
     tl.army[1].forEach(function (v) { if (v > army) army = v; });
     var pn = placeName(rep.meta.map), w = rep.end.winner;
@@ -4729,7 +5062,8 @@
       kind: mi ? (mi.tut ? 'lesson' : 'mission') : /^random:/.test(rep.meta.map || '') ? (np > 2 ? np + '-way' : 'random') : 'skirmish',
       daily: !!(L.dailyMap && (function () { try { return L.dailyMap().spec === rep.meta.map; } catch (e) { return false; } })()),
       ai: +L.ai || 0,
-      res: w === 1 ? 'won' : w > 1 ? (conceded(1) ? 'conceded' : 'lost') : 'none',
+      res: me ? (me.won ? 'won' : conceded(1) ? 'conceded' : 'lost') :
+        w === 1 ? 'won' : w > 1 ? (conceded(1) ? 'conceded' : 'lost') : conceded(1) ? 'conceded' : 'none',
       ticks: rep.end.tick, tps: rep.meta.tps || 20,
       gathered: S[1] ? S[1].gathered : 0, trained: S[1] ? S[1].trained : 0, lost: S[1] ? S[1].lost : 0, army: army,
       medals: earnMedals(1).map(function (m) { return m[0]; }),
@@ -4781,7 +5115,7 @@
         (e.challenge ? ' <i class="jr-daily jr-ch">challenge</i>' : '') +
         (e.mod && MOD_NAMES[e.mod] ? ' <i class="jr-mod">' + esc(MOD_NAMES[e.mod][0]) + '</i>' : '') + '</td><td>' +
         (e.kind === 'lesson' || e.kind === 'mission' ? e.kind : (AI[e.ai] ? AI[e.ai] + ' AI' : 'AI') + (e.kind === 'skirmish' ? '' : ', ' + e.kind)) +
-        '</td><td>' + RES[e.res] + '</td><td>' + jTime(e) + '</td></tr>';
+        '</td><td>' + (e.res === 'lost' && (e.kind === 'mission' || e.kind === 'lesson') ? 'Mission failed' : RES[e.res]) + '</td><td>' + jTime(e) + '</td></tr>';
     }).join('');
     var tc = todayChallenge(), cst = chStreak(tc ? tc.date : '');
     var chAll = chLoad(), chDays = Object.keys(chAll).length;
@@ -4818,13 +5152,17 @@
       '<div class="jr-btns">' + (j.length ? '<button id="jr-clear" class="link">Tear out the pages</button>' : '') +
       '<button id="jr-close">Close</button></div></div>');
     ($('title') || document.body).appendChild(p);
-    $('jr-close').onclick = function () { p.remove(); };
+    // Closing gives focus back to what opened it (Peggy: Esc left it on
+    // the page).
+    var opener = document.activeElement && document.activeElement !== document.body ? document.activeElement : null;
+    var shut = function () { p.remove(); var b = opener && opener.isConnected ? opener : $('title-journal'); if (b) b.focus(); };
+    $('jr-close').onclick = shut;
     if ($('jr-clear')) $('jr-clear').onclick = function () {
       if (!confirm('Clear the journal? This cannot be undone.')) return;
       try { localStorage.removeItem(JOURNAL_KEY); localStorage.removeItem(CH_KEY); } catch (e) { /* */ }
       p.remove(); showJournal();
     };
-    p.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') { ev.stopPropagation(); p.remove(); } });
+    p.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') { ev.stopPropagation(); shut(); } });
     $('jr-close').focus();
   }
   // ------------------------------------------------------------ timeline
@@ -5151,7 +5489,7 @@
     var box = el('div', { 'class': 'ec-reel', role: 'group', 'aria-label': 'Highlights' },
       '<div class="ec-reel-head"><span>Highlights</span><small>click a frame for a print</small></div><div class="ec-strip"></div>');
     card.querySelector('table').insertAdjacentElement('afterend', box);
-    var strip = box.querySelector('.ec-strip'), d = view.dpr, small = innerHeight < 700;
+    var strip = box.querySelector('.ec-strip'), d = view.dpr, small = innerHeight < 880;
     var tw = Math.round((small ? 112 : 140) * d), th = Math.round(tw * 0.62);
     ms.forEach(function (m, i) {
       var f = el('button', { 'class': 'ec-frame' + (m.keeper ? ' keeper' : ''), title: m.label + ' (' + fmtTime(m.t) + ')' },
@@ -5227,6 +5565,53 @@
     st.textContent = missionInfo() ? result(rep.end.winner).title : full;
     st.title = full;
   }
+  // Objectives with a running count, from RTS_LOCAL.objectives: [{ label,
+  // n, of }]. The label: "Scrap for the weir" when the line names one,
+  // else "<Resource> brought home" by the resource it names.
+  function countedObjectives() {
+    var L = window.RTS_LOCAL, out = [];
+    (L && Array.isArray(L.objectives) ? L.objectives : []).forEach(function (o) {
+      var t = String(o && o.text || ''), m = /(\d+)\s*\/\s*(\d+)/.exec(t);
+      if (!m) return;
+      var res = '';
+      for (var r = 0; r < 4 && !res; r++) if (new RegExp('\\b' + resName(r) + '\\b', 'i').test(t)) res = resName(r);
+      var label = /\bweir\b/i.test(t) ? (res || 'Scrap') + ' for the weir' : (res || 'Count') + (res ? ' brought home' : '');
+      out.push({ label: label, n: +m[1], of: +m[2] });
+    });
+    return out;
+  }
+  // A mission end card's buttons and story line, from plain inputs (so
+  // a test can try every case): { mi, won, canStart, arcEnd, arcDone,
+  // arcName, moreToCome } -> { btns, arcLine }. The last mission of a
+  // story arc won (Dale's RTS_LOCAL.arcEnd), and with it that story
+  // (arcDone): its ending first, then "Begin the next story" only if
+  // there is a next mission (Bill r5: with none, the old text swap
+  // dropped a stray label between two buttons). The last mission built
+  // so far of an unfinished arc says so (moreToCome).
+  // Side p started with a worker or a building (anything to run an
+  // economy with).
+  function hadEconomy(p) {
+    var any = false;
+    rep.frames[0].ents.forEach(function (e) {
+      var k = e.owner === p && rep.kinds[e.kind];
+      if (k && (k.cat === 'b' || k.carry > 0)) any = true;
+    });
+    return any;
+  }
+  function missionButtons(o) {
+    var mi = o.mi, won = !!o.won, story = won && !mi.tut && o.arcEnd;
+    var ending = story && o.arcDone, next = won && !!mi.next && !!o.canStart;
+    var nextText = story ? 'Begin the next story' : mi.nextLabel;
+    var btns = (ending ? '<button id="ec-story" class="primary">The end of the story</button>' : '') +
+      (next ? '<button id="ec-next"' + (ending ? '' : ' class="primary"') + '>' + esc(nextText) + '</button>' : '') +
+      '<button id="ec-again"' + (ending || next ? '' : ' class="primary"') + '>' +
+      (won ? (mi.tut ? 'Replay lesson' : 'Replay mission') : 'Try again') + '</button>' +
+      '<button id="ec-title">Back to title</button>';
+    var arcLine = '';
+    if (story) arcLine = '<p class="ec-arc">' + esc(o.arcName ? 'The ' + o.arcName + ' story is complete.' : 'This story is complete.') + '</p>';
+    else if (won && !mi.tut && o.moreToCome) arcLine = '<p class="ec-arc">' + esc(String(o.moreToCome)) + '</p>';
+    return { btns: btns, arcLine: arcLine };
+  }
   function showEndCard() {
     if (!rep || !rep.end || $('endcard')) return;
     var r = result(rep.end.winner), S = matchStats(), np = rep.meta.players || 2;
@@ -5267,7 +5652,7 @@
     }
     // A rescue (M7): who came over, who is still with you, who was
     // taken; and the fighters lost (not counting the rescued).
-    var rescue = !escort && cols.length === 1 && cols[0] === 1 ? rescueTally() : null;
+    var rescue = !escort && cols.length === 1 && cols[0] === 1 && isRescueMission() ? rescueTally() : null;
     if (rescue && rescue.joined.size + rescue.taken.size > 0) {
       var lastFr = rep.frames[rep.frames.length - 1], alive = 0, felled = 0;
       rescue.joined.forEach(function (id) { if (lastFr.ents.has(id)) alive++; });
@@ -5277,6 +5662,11 @@
       rows = [['Folk brought over', 'joined'], ['With you at the end', 'alive'], ['Taken by raiders', 'taken', 1],
               ['Raiders felled', 'felled'], ['Fighters lost', 'lost', 1]];
     }
+    // A mission with no economy (M8: an army only, no Salvagers and no
+    // buildings at the start) says nothing about gathering, training or
+    // building (Bill r5: three rows of 0).
+    var s0 = S[cols[0]] || {};
+    if (mi && !escort && cols.length === 1 && !s0.gathered && !s0.trained && !s0.built && !hadEconomy(cols[0])) rows = rows.slice(3);
     var head = '<tr><th></th>';
     cols.forEach(function (p) {
       head += '<th><span class="sw" style="background:' + COLORS.p[p] + '"></span>' +
@@ -5299,35 +5689,32 @@
           (S[p].out ? '<small> out ' + fmtTime(S[p].out) + '</small>' : '') + '</td>';
       }).join('') + '</tr>' + body;
     }
+    // A counted objective (M6's weir, Dale's {gathered} tag: "...: 412/800
+    // (3:10 left)") gets its own row, "Scrap for the weir 412 of 800".
+    // A loss also says how close it came, under the detail line (Bill
+    // r5: "Scrap for the weir: 620 of 800").
+    var closeLine = '';
+    if (mi && live && cols.length === 1) countedObjectives().forEach(function (c) {
+      body = '<tr><td>' + esc(c.label) + '</td><td' + (c.n >= c.of ? ' class="top"' : '') + '>' + c.n + ' of ' + c.of + '</td></tr>' + body;
+      if (rep.end.winner !== 1 && c.n < c.of) closeLine += '<p class="ec-near">' + esc(c.label) + ': <b>' + c.n + '</b> of ' + c.of + '</p>';
+    });
     if (mi && mi.objs[1]) body = '<tr><td>Objectives done</td><td>' + mi.objs[0] + ' of ' + mi.objs[1] + '</td></tr>' + body;
     var L = window.RTS_LOCAL;
     var canStart = !!(L && typeof L.startMatch === 'function');
     var won = rep.end.winner === 1, btns, arcLine = '';
     if (mi) {
       if (won) card.classList.add('mission');
-      btns = (won && mi.next && canStart ? '<button id="ec-next" class="primary">' + esc(mi.nextLabel) + '</button>' : '') +
-        '<button id="ec-again"' + (won && mi.next && canStart ? '' : ' class="primary"') + '>' +
-        (won ? (mi.tut ? 'Replay lesson' : 'Replay mission') : 'Try again') + '</button>' +
-        '<button id="ec-title">Back to title</button>';
-      // The last mission of a story arc won (Dale's RTS_LOCAL.arcEnd),
-      // and with it that story (RTS_LOCAL.arcName, arcDone(n)): its
-      // ending first, then the next story if there is a next mission. The last mission built so far of an unfinished arc says
-      // so (RTS_LOCAL.moreToCome) where a Next button would be.
-      var arcEnd = !!(L && L.arcEnd);
-      if (won && !mi.tut && !arcEnd && L && L.moreToCome) arcLine = '<p class="ec-arc">' + esc(String(L.moreToCome)) + '</p>';
       var arcN = arcOfMission(mi.id), arcName = (L && L.arcName) || (ARCS[arcN] ? ARCS[arcN].name : '');
-      var storyDone = arcName ? 'The ' + arcName + ' story is complete.' : 'This story is complete.';
-      if (won && !mi.tut && arcEnd && arcN && arcDone(arcN)) {
-        btns = '<button id="ec-story" class="primary">The end of the story</button>' +
-          btns.replace(' class="primary"', '').replace('>' + esc(mi.nextLabel) + '<', '>Begin the next story<');
-        arcLine = '<p class="ec-arc">' + esc(storyDone) + '</p>';
-      } else if (won && !mi.tut && arcEnd) {
-        btns = btns.replace('>' + esc(mi.nextLabel) + '<', '>Begin the next story<');
-        arcLine = '<p class="ec-arc">' + esc(storyDone) + '</p>';
-      }
+      var mb = missionButtons({ mi: mi, won: won, canStart: canStart, arcEnd: !!(L && L.arcEnd),
+        arcDone: !!(arcN && arcDone(arcN)), arcName: arcName, moreToCome: L && L.moreToCome });
+      btns = mb.btns;
+      arcLine = mb.arcLine;
     } else {
       btns = (live ? '<button id="ec-again" class="primary">Play again</button>' : '') +
-        (live && canStart ? '<button id="ec-random">New random map</button>' : '');
+        (live && canStart ? '<button id="ec-random">New random map</button>' : '') +
+        // Back to the title, its Journal, challenge card and campaign (Peggy:
+        // only a mission's card had it).
+        (live ? '<button id="ec-title">Back to title</button>' : '');
     }
     var place = !mi && placeName(rep.meta.map);
     var mod = !mi && mapMod(), chNow = !mi && live ? challengeMatch() : null, modLine = '';
@@ -5340,9 +5727,15 @@
       }
       if (live && /^https?:$/.test(location.protocol)) btns += '<button id="ec-share" title="A link to this map and its twist, for anyone">Copy link</button>';
     }
+    // The rivals' plans (AI personalities): "Their plan: Raiders".
+    for (var sp = 1; sp <= (rep.meta.players || 2); sp++) {
+      var sst = !(live && sp === 1) && aiStyleOf(sp);
+      if (sst) modLine += '<p class="ec-mod ec-plan"><img alt="" src="' + modIcon('st-' + sst.id) + '"><span>' +
+        ((rep.meta.players || 2) > 2 || !live ? esc(pShort(sp)) + "'s plan: " : 'Their plan: ') + '<b>' + esc(sst.name) + '</b> &middot; ' + esc(sst.text) + '</span></p>';
+    }
     card.innerHTML = '<div class="ec-inner">' + (mi ? '<p class="ec-kicker">' + esc(mi.title) + '</p>' :
       place ? '<p class="ec-kicker">' + esc(place.name) + '</p>' : '') +
-      '<h2>' + esc(r.title) + '</h2><p class="ec-detail">' + esc(r.detail) + '</p>' + arcLine + modLine +
+      '<h2>' + esc(r.title) + '</h2><p class="ec-detail">' + esc(r.detail) + '</p>' + closeLine + arcLine + modLine +
       '<p class="ec-time">Match time ' + fmtTime(rep.end.tick) + '</p>' +
       medalsHtml(live ? 1 : rep.end.winner > 0 ? rep.end.winner : 1) +
       (rep.frames.length >= 10 ? '<div class="ec-tabs" role="tablist"><button role="tab" data-v="scores" aria-selected="true">Scores</button>' +
@@ -5372,8 +5765,12 @@
       if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url).then(done, fail); else fail();
       Sfx.play('ui');
     };
+    // Focus the main button without scrolling to it: on a short screen
+    // a tall card scrolls, and the title must stay in view (Bill r5).
     var fb = $('ec-story') || $('ec-next') || $('ec-again') || $('ec-close');
-    if (fb) fb.focus();
+    if (fb) { try { fb.focus({ preventScroll: true }); } catch (e) { fb.focus(); } }
+    var inner = card.querySelector('.ec-inner');
+    if (inner) inner.scrollTop = 0;
   }
   // Scores or Timeline on the end card (the timeline is built the
   // first time it is asked for).
@@ -5567,6 +5964,34 @@
     }
     return rescueScan.R;
   }
+  // Folk that came over to side p and cannot work (p has no hall, as in
+  // M7): { id: true }, else {}. They read "Field folk", not Salvagers,
+  // and are never idle workers (Bill r5). The ledger lags a frame, so
+  // the newest change is looked at directly too.
+  function folkSet(p, i) {
+    var set = {};
+    if (!rep || !rep.frames.length) return set;
+    if (i === undefined) i = rep.frames.length - 1;
+    var fr = rep.frames[i];
+    var hall = false;
+    fr.ents.forEach(function (e) { if (e.owner === p && rep.kinds[e.kind] && rep.kinds[e.kind].key === 'hq') hall = true; });
+    if (hall) return set;
+    var civ = false;
+    for (var q = 2; q <= (rep.meta.players || 0); q++) if (civil(q)) civ = true;
+    if (!civ) return set;
+    var R = rescueTally();
+    (p === 1 ? R.joined : R.taken).forEach(function (id) { set[id] = true; });
+    var a = i > 0 ? rep.frames[i - 1] : null;
+    if (a) fr.ents.forEach(function (e) {
+      var o = a.ents.get(e.id);
+      if (e.owner === p && o && o.owner !== p && civil(o.owner)) set[e.id] = true;
+    });
+    return set;
+  }
+  function folkName() {
+    for (var q = 2; q <= (rep.meta.players || 0); q++) if (civil(q)) return pName(q);
+    return 'Field folk';
+  }
   function convertsIn(a, b) {
     var S = sub(), groups = [];
     b.ents.forEach(function (e) {
@@ -5639,6 +6064,8 @@
     cue.tick = t;
     // Fords: the tide turning, and the 20 s warning starting.
     updateFordChip();
+    updateZoneChip();
+    placeToasts();
     var fds = fordsNow(), fl = {}, fw = {};
     (fds || []).forEach(function (f) {
       fl[f.id] = !!f.flooded;
@@ -5733,7 +6160,7 @@
     try { localStorage.setItem('rts.helpOpen', helpBox.open ? '1' : '0'); } catch (e) { /* no storage */ }
   });
   $('help').innerHTML = window.RTS_LIVE
-    ? '<b>Goal:</b> destroy every enemy unit and building.<br>Hover over anything on the map for its name.<br><b>Play:</b> left-click or drag to select your units; right-click ground to move, a resource to gather, an enemy to attack, your unfinished building to help build. Shift queues. S stops. "." or the Idle button picks the next idle worker; "," selects your whole army. Double-click a unit for all of its kind on screen. Click again on a crowd for the next unit in it. Wheel or +/- zooms; arrow keys, the middle mouse button, the screen edges or the minimap move around; H goes home. Q W E R T: the Train or Build buttons (the letter is on each button). Ctrl+1-9 (or Alt+1-9) stores the selection as a group, Shift+number adds to it, the number selects it, twice looks at it. With a building selected, right-click sets its rally point. With a worker selected, pick a building on the right and click to place it. Select a building to train units. <b>View:</b> V tilts the board, [ and ] turn it; Alt+drag (or Shift+middle-drag) swings the camera around freely, Alt+wheel turns. P is photo mode.'
+    ? '<b>Goal:</b> destroy every enemy unit and building.<br>Hover over anything on the map for its name.<br><b>Play:</b> left-click or drag to select your units; right-click ground to move, a resource to gather, an enemy to attack, your unfinished building to help build. Shift queues. S stops. A then left-click the ground attack-moves: they walk there and fight whatever they meet on the way (Esc or right-click cancels). "." or the Idle button picks the next idle worker; "," selects your whole army. Double-click a unit for all of its kind on screen. Click again on a crowd for the next unit in it. Wheel or +/- zooms; arrow keys, the middle mouse button, the screen edges or the minimap move around; H goes home. Q W E R T: the Train or Build buttons (the letter is on each button). Ctrl+1-9 (or Alt+1-9) stores the selection as a group, Shift+number adds to it, the number selects it, twice looks at it. With a building selected, right-click sets its rally point. With a worker selected, pick a building on the right and click to place it. Select a building to train units. <b>View:</b> V tilts the board, [ and ] turn it; Alt+drag (or Shift+middle-drag) swings the camera around freely, Alt+wheel turns. P is photo mode.'
     : 'Hover over anything on the map for its name.<br><b>Keys:</b> space plays or pauses. Click to select; shift-click adds. Fog shows what one player could see. Wheel or +/- zooms; arrow keys, the middle mouse button or the minimap move around. <b>View:</b> V tilts the board, [ and ] turn it; Alt+drag (or Shift+middle-drag) swings the camera around freely, Alt+wheel turns. P is photo mode.';
 
   // ---------------------------------------------------------- view tools
@@ -6294,6 +6721,9 @@
     var hasAi = !!(L && L.ai !== undefined && canStart);
     var hasPlayers = !!(L && L.players !== undefined && canStart);
     var aiNow = hasAi ? (+L.ai || 2) : 2, aiPick = aiNow;
+    // After a match has ended (an end card's Back to title), the same
+    // choice starts it again instead of going back to the finished one.
+    var over = !!(rep && rep.end);
     var t = el('div', { id: 'title', role: 'dialog', 'aria-label': 'Salvage Basin' });
     t.innerHTML =
       '<canvas id="title-bg"></canvas>' +
@@ -6301,7 +6731,7 @@
       '<h1>Salvage Basin</h1>' +
       '<p class="tag">Water is power. Scrap is everything else.</p>' +
       '<div class="title-menu">' +
-      '<button id="title-skirmish" class="big">Skirmish<small>The hand-made basin, you against the computer</small></button>' +
+      '<button id="title-skirmish" class="big">Skirmish<small>The hand-made basin, you against the computer' + forcedPlan() + '</small></button>' +
       (canRandom ? '<div class="row"><button id="title-random" class="big">Random map<small>A new basin every match</small></button>' +
         '<select id="title-style" title="Map style"><option value="any">Any style</option><option value="basin">Open basin</option>' +
         '<option value="canyon">Canyon</option><option value="lakes">Dry lakes</option></select>' +
@@ -6310,7 +6740,7 @@
         '</div>' : '') +
       (daily || chal ? '<div class="row daily-row">' : '') +
       (daily ? '<button id="title-daily" class="big daily">Today\'s map' +
-        (placeName(daily.spec) ? ':<span class="td-place">' + esc(placeName(daily.spec).name) + '</span>' : '') +
+        (placeName(daily.spec) ? ':<span class="td-place" title="' + esc(placeName(daily.spec).name) + '">' + esc(placeName(daily.spec).name) + '</span>' : '') +
         '<small>' + (chal ? 'The same for everyone' : 'A new basin each day, the same for everyone') +
         (daily.date ? (chal ? '<span class="td-date">' : ' <span class="nowrap">&middot; ') + esc(String(daily.date)) + '</span>' : '') + '</small></button>' : '') +
       (chal ? '<button id="title-challenge" class="big"><img class="ch-icon" alt="" src="' + modIcon(chal.mod.id) + '"><span class="ch-kick">Daily challenge</span>' + esc(chal.mod.name) + '<small>' + esc(chal.mod.text) + '</small>' +
@@ -6358,16 +6788,19 @@
     var aiSegs = Array.prototype.slice.call(t.querySelectorAll('.ai-pick .seg'));
     var aiShow = function () {
       aiSegs.forEach(function (b) { b.setAttribute('aria-checked', +b.dataset.ai === aiPick ? 'true' : 'false'); });
+      // Normal plays no plan (Peggy): no plan badge then.
+      var pl = t.querySelector('#title-skirmish .plan');
+      if (pl) pl.hidden = hasAi && aiPick === 2;
     };
     aiSegs.forEach(function (b) { b.onclick = function () { aiPick = +b.dataset.ai; aiShow(); Sfx.play('ui'); }; });
     aiShow();
     if ($('title-daily')) $('title-daily').onclick = function () {
-      if (curMap === daily.spec && (!hasAi || aiPick === aiNow)) { leaveTitle(true); return; }
+      if (!over && curMap === daily.spec && (!hasAi || aiPick === aiNow)) { leaveTitle(true); return; }
       leaveTitle();
       if (L.startMatch(Object.assign({ kind: 'daily' }, aiOpt())) === false) leaveTitle(true);
     };
     if ($('title-challenge')) $('title-challenge').onclick = function () {
-      if (curMap === chal.spec && (!hasAi || aiPick === aiNow)) { leaveTitle(true); return; }
+      if (!over && curMap === chal.spec && (!hasAi || aiPick === aiNow)) { leaveTitle(true); return; }
       leaveTitle();
       if (L.startMatch(Object.assign({ kind: 'challenge' }, aiOpt())) === false) leaveTitle(true);
     };
@@ -6377,7 +6810,7 @@
         if (L.startMatch(Object.assign({ kind: 'skirmish' }, aiOpt())) === false) leaveTitle(true);
         return;
       }
-      if (curMap && canStart) { leaveTitle(); if (L.startMatch({ kind: 'skirmish' }) === false) leaveTitle(true); return; }
+      if ((curMap || over) && canStart) { leaveTitle(); if (L.startMatch({ kind: 'skirmish' }) === false) leaveTitle(true); return; }
       if (curMap && $('map-button')) {
         leaveTitle(true);
         $('map-button').click();
@@ -6413,7 +6846,7 @@
       tutBlurb();
       $('title-tutorial').onclick = function () {
         var m = tuts[+$('title-mission').value];
-        if (L.mission === m.id) { leaveTitle(true); return; }
+        if (!over && L.mission === m.id) { leaveTitle(true); return; }
         leaveTitle();
         L.startMatch({ kind: 'tutorial', mission: m.id });
       };
@@ -6426,7 +6859,7 @@
       campBlurb();
       $('title-campaign').onclick = function () {
         var m = camp[+$('title-cmission').value];
-        if (L.mission === m.id) { leaveTitle(true); return; }
+        if (!over && L.mission === m.id) { leaveTitle(true); return; }
         leaveTitle();
         L.startMatch({ kind: 'tutorial', mission: m.id });
       };
@@ -6469,6 +6902,7 @@
     'Right-click a building you saw earlier, even in the fog, to send an attack at it.',
     '"." picks the next idle Salvager. H looks at home.',
     'Ctrl+1 to 9 keeps a group; press the number to get it back, twice to look at it.',
+    'A, then left-click the ground: your fighters walk there and take on anything they meet on the way.',
     'P is photo mode. Every picture you save goes on the Roll, and the Roll prints a contact sheet.',
     'V tilts the board. Alt+drag swings the camera all the way around.',
     'Today\'s map is the same basin for everyone, all day.',
@@ -6656,8 +7090,18 @@
       setTimeout(function () { card.remove(); }, 400);
       if (go) { post('go'); setLivePaused(false); Sfx.play('ui'); }
     };
+    // Enter or Space presses the focused button (Peggy: on "Back to
+    // title" it started the mission); with focus elsewhere it begins.
+    // Esc means Back to title.
     var onKey = function (ev) {
-      if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); ev.stopPropagation(); close(true); }
+      if (ev.key === 'Enter' || ev.key === ' ') {
+        ev.preventDefault(); ev.stopPropagation();
+        var f = document.activeElement;
+        if (f && f.tagName === 'BUTTON' && card.contains(f)) f.click(); else close(true);
+      } else if (ev.key === 'Escape') {
+        ev.preventDefault(); ev.stopPropagation();
+        $('intro-title').click();
+      }
     };
     document.addEventListener('keydown', onKey, true);
     $('intro-go').onclick = function () { close(true); };
@@ -6802,6 +7246,7 @@
                result: rep && rep.end ? gameOverText(rep.end.winner) : '' };
     },
     showEndCard: showEndCard,
+    missionButtons: missionButtons,
     // A message from the engine glue (local-engine.js: a map link that
     // was not understood); ms keeps it up longer than the usual 4 s.
     toast: function (text, kind, ms) {
@@ -6844,6 +7289,7 @@
     // Look-and-feel hooks (Boomhauer): move the camera ({ x, y, zoom,
     // tilt, angle } in tiles / radians), the last draw times in ms, and
     // the effect counts.
+    frameFlag: function (x, y) { return frameFlag(x, y); },
     camera: function (o) {
       if (o.tilt !== undefined) setTilt(o.tilt, true);
       if (o.angle !== undefined) { cam.angle = cam.angleTo = o.angle; }
@@ -6889,6 +7335,7 @@
     civil: function (p) { return civil(p); },
     rescue: function () { var R = rep ? rescueTally() : newRescue(); return { joined: R.joined.size, taken: R.taken.size }; },
     fords: function () { return fordsState(); },
+    zones: function () { return zonesState(); },
     coach: function () { return { selected: coach.selected, commanded: coach.commanded }; },
     bark: function () { return bark ? { id: bark.id, text: bark.text } : null; },
     // Medals for side p (test hook); { all: true } shows every medal on
