@@ -351,3 +351,19 @@ KNOWN GAPS / NEXT
 - Only hard uses storms (it attacks under their cover). No level has
   a real mop-up phase.
 - Campaign missions 4+ (the SRS asks for ten in the end).
+  Hank asked for missions 4 and 5 on 12-11. Dale stopped before them
+  because his session context was full, so a fresh session should
+  pick them up. The plan, and what is ready for it:
+  - M4, a night escort of a water caravan through storm country.
+    Spawn the caravan as player-1 units, and use "when area" for its
+    arrival. Scenario storms ("do storm") hide the raiders; "leash"
+    keeps the ambushers by the road; "hold" can mean "caravan stopped
+    under attack for N s".
+  - M5, the finale against two clans in FFA seats (random:*:ffa3
+    shows how the seats work). The story should close the arc of the
+    intro cards; Boomhauer writes the card text, through Hank.
+  - Each mission needs a scripted-win test (see playMission1 in
+    tests/test_tutorial.cpp) and a rash-plan test that never gets
+    stuck (see campaign_1_forgives_a_lost_army: end in a win or in a
+    clean "stranded" loss). Carry-over M3 -> M4 -> M5 uses won_*
+    flags (see campaign_2's veterans). Merge into dale-fair after.
