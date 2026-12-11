@@ -210,7 +210,16 @@
     //                plain line on a concede), else null
     //   spawned      ids of units and buildings made by mission
     //                triggers (not trained)
+    //   endHow       'stalemate' when the free-for-all stalemate rule
+    //                ended the match (end line " stalemate=1"), else ''
+    //   campaignDone() true once every campaign mission (campaign_*)
+    //                has been won in this browser (rts.done)
     canvasMarks: false,
+    endHow: '',
+    campaignDone: function () {
+      var done = missionsDone();
+      return MISSIONS.every(function (m) { return m.id.indexOf('campaign_') !== 0 || !!done[m.id]; });
+    },
     nextMission: mission && MISSIONS.indexOf(mission) + 1 < MISSIONS.length ? MISSIONS[MISSIONS.indexOf(mission) + 1].id : '',
     missionEnd: null,
     spawned: [],
@@ -387,6 +396,7 @@
       if (stormEl) { stormEl.chip.hidden = true; clearInterval(stormTimer); }
       stormState = { phase: 'off', untilTick: 0 };
       api.storm = 'off';
+      api.endHow = / stalemate=1/.test(text) ? 'stalemate' : '';
       g.endLine = text;
       // The mission's own last words, for the end card: the message its
       // win or lose trigger gave as it ended. An end with no such words

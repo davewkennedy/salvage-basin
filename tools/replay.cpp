@@ -212,8 +212,10 @@ void ReplayWriter::command(const Command& c) {
 void ReplayWriter::end(const World& w) {
     if (!out_) return;
     frame(w);
-    std::fprintf(out_, "end tick=%u winner=%d hash=%016llx\n", w.tick(), w.winner(),
-                 (unsigned long long)w.hash());
+    // " stalemate=1": the free-for-all stalemate rule ended it
+    // (World::endStalemate); absent otherwise, so older lines are equal.
+    std::fprintf(out_, "end tick=%u winner=%d hash=%016llx%s\n", w.tick(), w.winner(),
+                 (unsigned long long)w.hash(), w.stalemate() ? " stalemate=1" : "");
     std::fflush(out_);
 }
 

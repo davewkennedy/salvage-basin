@@ -147,6 +147,14 @@ WHAT'S NEW
    - CHECK 2-12: the Map menu's share link carries the skills,
      "&ai=2" or "&ai=3,1,2" for a free-for-all. A link sets them for
      that match only; the player's saved choice stays as it was.
+19. Hooks for Boomhauer's end card and title:
+   - The end line of a match ended by the stalemate rule says so:
+     "end tick=T winner=W hash=H stalemate=1" (in the @E block and the
+     replay file; absent otherwise, so other end lines are unchanged).
+     RTS_LOCAL.endHow is 'stalemate' then, else ''. The replay parser
+     reads it as r.end.stalemate === 1.
+   - RTS_LOCAL.campaignDone(): true once every campaign mission has
+     been won in this browser (from rts.done).
 
 HOW TO TRY IT
 ------------------------------------------------------------------------------
@@ -193,9 +201,8 @@ JUDGEMENT CALLS (David: change any of these)
   Hunt mode knows where the last stragglers are (no fog) once their
   side has no buildings. The rule needs 3+ players. Hunt mode works in
   any match, but only once a side has no buildings, which the 2-player
-  hash test never reaches (a3477cae2c731791 is unchanged). The end card does not say
-  why the match ended: World::stalemate() is there if Boomhauer wants
-  a line for it.
+  hash test never reaches (a3477cae2c731791 is unchanged). The end line
+  says "stalemate=1" when the rule ended it (WHAT'S NEW 19).
 - Mission 4 is short and sharp: the escort plan in the tests wins in
   5-6 minutes, with all six bearers, on 5 seeds, with and without
   killing the lookouts. A rash escort that runs ahead loses at 3:45.
