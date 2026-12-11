@@ -6,6 +6,7 @@
 // Map file lines (after the rows; '#' and '//' rules as for maps):
 //   title <text>                     mission title (shown at the start)
 //   victory standard|none            none: only triggers win or lose
+//   leash <p> <x0> <y0> <x1> <y1>    computer player p's army stays in it
 //   trigger <id> [every <seconds>]   starts a trigger; then its lines:
 //   when time >= <seconds>
 //   when units <player> <what> <cmp> <n>      alive units
@@ -87,6 +88,14 @@ struct ScenarioDef {
     std::string title;
     bool standardVictory = true;
     std::vector<TriggerDef> triggers;
+    // "leash <player> <x0> <y0> <x1> <y1>": that computer player's army
+    // fights only inside the tile rectangle (it guards it, and never
+    // marches on the far base). Mission 1: the Rust Gate holds the
+    // Hollow instead of chasing a beaten army home.
+    struct Leash {
+        int player = 0, x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+    };
+    std::vector<Leash> leashes;
     // Match flags, set by the caller before World::create (not from the
     // map file): what earlier missions left behind. Recorded in replays.
     std::vector<std::string> flags;

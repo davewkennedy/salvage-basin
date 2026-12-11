@@ -128,6 +128,9 @@ title Mission 1: The Dry Season
 weather storms
 springs refill
 victory standard
+// The Rust Gate fights for the Hollow and its own camp, and never
+// marches on ours (Hank: the first mission forgives a lost army).
+leash 2 22 0 63 31
 
 trigger intro
 do message The Long Well has run dry. What is left in our {hq} will not last the season.
@@ -174,7 +177,14 @@ do unmark gate
 do message The Rust Gate has fallen. The Hollow is ours, and the basin will drink this year.
 do win 1
 
+// The first time our soldiers reach the Rust Gate's camp while its own
+// soldiers stand there: fight them first.
+trigger guarded
+when area 1 army 46 0 63 18 >= 1
+when area 2 army 46 0 63 18 >= 3
+do message Tip: their soldiers guard the {hq}. Fight the army first, then the buildings.
+
 trigger fallen
 when buildings 1 hq == 0
-do message Our {hq} has fallen. The dry season will be long.
+do message Our {hq} has fallen. Their soldiers guard the {hq}: fight the army first, then the buildings.
 do lose 1

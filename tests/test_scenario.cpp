@@ -330,3 +330,19 @@ TEST(scenario_match_flags) {  // SRS-CMP-003: carry-over by match flags
     CHECK(!parseScenarioLine({"when", "flag"}, "when flag", 1, sc, err, known));
     CHECK(!parseScenarioLine({"when", "flag", "!"}, "when flag !", 1, sc, err, known));
 }
+
+TEST(scenario_leash) {  // mission 1: the Rust Gate does not chase home
+    ScenarioDef sc;
+    std::string err;
+    bool known = false;
+    CHECK(parseScenarioLine({"leash", "2", "22", "0", "63", "31"}, "leash 2 22 0 63 31", 1, sc, err,
+                            known));
+    CHECK(sc.leashes.size() == 1 && sc.leashes[0].player == 2 && sc.leashes[0].x1 == 63 &&
+          sc.leashes[0].y1 == 31);
+    CHECK(!parseScenarioLine({"leash", "2", "9", "0", "3", "31"}, "leash 2 9 0 3 31", 2, sc, err, known));
+    CHECK(!parseScenarioLine({"leash", "0", "0", "0", "3", "3"}, "leash 0 0 0 3 3", 3, sc, err, known));
+    CHECK(!parseScenarioLine({"leash", "2", "x", "0", "3", "3"}, "leash 2 x 0 3 3", 4, sc, err, known));
+    CHECK(!parseScenarioLine({"leash", "2"}, "leash 2", 5, sc, err, known));
+    World w = load("leash 2 1 1 4 4\n");
+    CHECK(w.leash(2) && w.leash(2)->x1 == 4 && !w.leash(1));
+}
