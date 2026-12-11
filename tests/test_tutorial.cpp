@@ -3,6 +3,7 @@
 // objectives wins each one (SRS-TUT-001..004).
 #include <functional>
 
+#include "rts/ai.h"
 #include "rts/scenario.h"
 #include "test.h"
 
@@ -173,4 +174,46 @@ TEST(tutorial_4_fight) {
                             std::to_string(b.objective("army")) + " hold " +
                             std::to_string(b.objective("hold")) + " camp " +
                             std::to_string(b.objective("camp")));
+}
+
+TEST(campaign_1_story_storm_and_raids) {
+    Bot b("campaign_1.txt");
+    CHECK(b.w.title() == "Mission 1: The Dry Season" && b.w.aiLevel(2) == 1);
+    // Five people walk to the Hollow; the scripted storm comes at 2:00.
+    int stormOn = -1, raiders = 0;
+    bool sent = false;
+    b.run(8 * 60, [&] {
+        if (!sent) {
+            auto wk = b.mine("worker");
+            b.cmd(CmdType::Move, wk, 26, 24);
+            b.cmd(CmdType::Train, {}, 0, 0, b.mine("hq")[0], "worker");
+            sent = true;
+        }
+        if (stormOn < 0 && b.w.stormPhase() == 2) stormOn = int(b.w.tick());
+        if (b.objective("hollow") != 1 && b.w.tick() > 60 * TICKS_PER_SEC && b.w.tick() % 400 == 0)
+            b.cmd(CmdType::Move, b.mine("worker"), 30, 24);
+    });
+    CHECK_MSG(stormOn >= 120 * TICKS_PER_SEC && stormOn <= 121 * TICKS_PER_SEC,
+              std::to_string(stormOn));
+    CHECK(b.objective("hollow") == 1 && b.objective("water") == 0);
+    for (auto& e : b.w.entities())
+        if (e.owner == 2 && e.kind == t::kind("ranged_a")) ++raiders;
+    CHECK(raiders >= 1 || b.w.lost(2, t::kind("ranged_a")) >= 1);
+}
+
+TEST(campaign_1_winnable) {
+    // A hard computer player in our seat wins it (by razing the Rust
+    // Gate's HQ; the objectives are not needed for that).
+    Bot b("campaign_1.txt");
+    AiConfig cfg;
+    cfg.level = 3;
+    BasicAi me(1, 7, cfg), rival(2, 7, AiConfig{1});
+    int win = -1;
+    for (int i = 0; i < 45 * 60 * TICKS_PER_SEC && b.w.winner() < 0; ++i) {
+        for (auto& c : me.think(b.w)) b.w.submit(c);
+        for (auto& c : rival.think(b.w)) b.w.submit(c);
+        b.w.step();
+    }
+    win = b.w.winner();
+    CHECK_MSG(win == 1, "winner " + std::to_string(win) + " at tick " + std::to_string(b.w.tick()));
 }

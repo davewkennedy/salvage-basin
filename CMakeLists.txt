@@ -36,6 +36,11 @@ if(EMSCRIPTEN)
     "-sEXPORTED_RUNTIME_METHODS=ccall,cwrap,UTF8ToString,stringToUTF8,lengthBytesUTF8"
     "SHELL:--embed-file ${CMAKE_SOURCE_DIR}/data@/data"
     "SHELL:--embed-file ${CMAKE_SOURCE_DIR}/maps@/maps")
+  # Relink when an embedded file changes (a new or edited map, say).
+  # The glob is read at configure time: build_wasm.sh re-runs cmake.
+  file(GLOB RTS_EMBEDDED CONFIGURE_DEPENDS
+    ${CMAKE_SOURCE_DIR}/data/* ${CMAKE_SOURCE_DIR}/maps/*)
+  set_target_properties(rts_wasm PROPERTIES LINK_DEPENDS "${RTS_EMBEDDED}")
   return()
 endif()
 

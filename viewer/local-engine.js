@@ -58,7 +58,8 @@
     { id: 'tutorial_1', title: 'Tutorial 1: First steps', blurb: 'Select and move units, look around the map, scout.' },
     { id: 'tutorial_2', title: 'Tutorial 2: Water and scrap', blurb: 'Gather resources and train workers.' },
     { id: 'tutorial_3', title: 'Tutorial 3: Build a camp', blurb: 'Housing, a drop-off by distant scrap, a trainer.' },
-    { id: 'tutorial_4', title: 'Tutorial 4: Hold the line', blurb: 'Train soldiers, learn the counters, beat a raid and strike back.' }
+    { id: 'tutorial_4', title: 'Tutorial 4: Hold the line', blurb: 'Train soldiers, learn the counters, beat a raid and strike back.' },
+    { id: 'campaign_1', title: 'Mission 1: The Dry Season', blurb: 'Race the Rust Gate clan to the springs of the Green Hollow. Dust storms.' }
   ];
   var MISSION_KEY = 'rts.mission';
   // The computer player's skill for skirmish and random maps (missions
@@ -661,16 +662,21 @@
       return '<option value="' + v + '"' + (v === cur ? ' selected' : '') + '>' + t + '</option>';
     };
     var cur = /^random:(\w+):(\d+):(\w+)$/.exec(mapSpec || '');
+    // A random map opened from a link shows its own style and layout;
+    // otherwise the player's remembered choice (which may be "Any").
+    var fromLink = cur && urlMap !== undefined;
+    var curStyle = fromLink ? cur[1] : choice.style;
+    var curSym = fromLink ? cur[3] : choice.sym;
     p.innerHTML =
       '<div style="' + HEAD_CSS + 'margin-bottom:8px">Choose a map</div>' +
       '<label style="display:block;margin:4px 0"><input type="radio" name="mm-kind" value="random"' +
       (!mission && (mapSpec || choice.kind === 'random') ? ' checked' : '') + '> Random map: a new one every match</label>' +
       '<div style="margin:2px 0 8px 22px">' +
-      '<label>Style <select id="mm-style">' + opt('any', 'Any', choice.style) +
-      opt('basin', 'Open basin', choice.style) + opt('canyon', 'Canyon', choice.style) +
-      opt('lakes', 'Dry lakes', choice.style) + '</select></label><br>' +
-      '<label>Layout <select id="mm-sym">' + opt('any', 'Any', choice.sym) +
-      opt('rot', 'Corners (rotated)', choice.sym) + opt('mirror', 'Sides (mirrored)', choice.sym) +
+      '<label>Style <select id="mm-style">' + opt('any', 'Any', curStyle) +
+      opt('basin', 'Open basin', curStyle) + opt('canyon', 'Canyon', curStyle) +
+      opt('lakes', 'Dry lakes', curStyle) + '</select></label><br>' +
+      '<label>Layout <select id="mm-sym">' + opt('any', 'Any', curSym) +
+      opt('rot', 'Corners (rotated)', curSym) + opt('mirror', 'Sides (mirrored)', curSym) +
       '</select></label><br>' +
       '<label>Map seed <input id="mm-seed" type="text" inputmode="numeric" size="10" value="' +
       (cur ? cur[2] : seed + 1) + '"></label> <button id="mm-roll" title="A new random seed">Roll</button>' +

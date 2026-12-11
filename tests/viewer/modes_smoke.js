@@ -144,6 +144,21 @@ async function go(url) {
       const ai = await evalJs('({ level: RTS_LOCAL.ai, meta: RtsViewer.state().rep.meta.ai, button: document.getElementById("map-button").textContent })');
       check(ai.level === 3 && ai.meta === 3 && /Hard AI/.test(ai.button),
         'startMatch: a hard AI, in the replay header too (' + JSON.stringify(ai) + ')');
+      // Campaign mission 1: its story starts, and the storm chip is quiet.
+      await evalJs(`setTimeout(() => RTS_LOCAL.startMatch({ kind: 'tutorial', mission: 'campaign_1' }), 0); 1`);
+      await sleep(800);
+      st = await waitState((s) => s.map === 'campaign_1.txt');
+      let camp = null;
+      for (let i = 0; i < 40; i++) {
+        await sleep(250);
+        camp = await evalJs(`({ title: RTS_LOCAL.storyTitle, objs: RTS_LOCAL.objectives.map((o) => o.id),
+          marks: RTS_LOCAL.marks, storm: RTS_LOCAL.storm, ai: RtsViewer.state().rep.meta.ai })`);
+        if (camp.objs.length) break;
+      }
+      check(camp.title === 'Mission 1: The Dry Season' && camp.objs[0] === 'hollow' &&
+        camp.marks.indexOf('hollow') >= 0 && camp.storm === 'off',
+        'campaign mission 1 starts with its story (' + JSON.stringify(camp) + ')');
+      await shot('modes-6-campaign.png');
     }
   } catch (e) {
     check(false, e.message);

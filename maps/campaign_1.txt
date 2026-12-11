@@ -1,0 +1,179 @@
+map 1
+// Campaign mission 1: The Dry Season. You (south-west) and the
+// Rust Gate clan (north-east, easy AI) race for the Green Hollow.
+size 64 48
+rows
+################################################################
+................................................................
+................................................................
+................................................................
+................................................................
+................................................................
+...........................................###..................
+..........................................#####.................
+..............##..........................#####.................
+..............##..........................#####.................
+..............##...........................###..................
+..............##................................................
+..............##................................................
+..............##................................................
+..............##................................................
+..............##................................................
+..............##................................................
+..............##..............#####.............................
+..............##............#########...........................
+..............##...........###.....###..........................
+..............##..........###.......###..............~~~........
+..........................##.........##.............~~~~~.......
+....................................................~~~~~.......
+....................................................~~~~~.......
+.........~~~.........................................~~~........
+........~~~~~...................................................
+........~~~~~...................................................
+........~~~~~.............##.........##.........##..............
+.........~~~..............###.......###.........##..............
+...........................###.....###..........##..............
+............................#########...........##..............
+..............................#####.............##..............
+................................................##..............
+................................................##..............
+................................................##..............
+................................................##..............
+................................................##..............
+................................................##..............
+...................###..........................##..............
+..................#####.........................##..............
+..................#####.........................................
+..................#####.........................................
+...................###..........................................
+................................................................
+................................................................
+................................................................
+................................................................
+################################################################
+end
+player 1 stock 150 200 50 0
+player 2 stock 200 200 50 50 ai easy
+entity hq 1 5 37
+entity shelter 1 10 41
+entity worker 1 9 36
+entity worker 1 9 37
+entity worker 1 9 38
+entity worker 1 9 39
+entity node_a 0 4 31
+entity node_a 0 5 31
+entity node_b 0 12 33
+entity node_b 0 13 33
+entity node_b 0 14 33
+entity node_b 0 12 34
+entity node_b 0 13 34
+entity node_b 0 14 34
+entity node_d 0 3 43
+entity node_d 0 4 43
+entity node_a 0 31 23
+entity node_a 0 32 23
+entity node_a 0 33 23
+entity node_a 0 31 24
+entity node_a 0 32 24
+entity node_a 0 33 24
+entity node_a 0 31 25
+entity node_a 0 32 25
+entity node_a 0 33 25
+entity node_c 0 29 21
+entity node_c 0 35 27
+entity node_b 0 22 34
+entity node_b 0 23 34
+entity node_b 0 24 34
+entity node_b 0 22 35
+entity node_b 0 23 35
+entity node_b 0 24 35
+entity node_b 0 22 36
+entity node_b 0 23 36
+entity node_b 0 24 36
+entity node_b 0 40 11
+entity node_b 0 41 11
+entity node_b 0 42 11
+entity node_b 0 40 12
+entity node_b 0 41 12
+entity node_b 0 42 12
+entity node_b 0 40 13
+entity node_b 0 41 13
+entity node_b 0 42 13
+entity node_d 0 18 14
+entity node_d 0 19 14
+entity node_d 0 18 15
+entity node_d 0 19 15
+entity hq 2 55 7
+entity shelter 2 52 3
+entity trainer_a 2 56 12
+entity worker 2 53 9
+entity worker 2 53 10
+entity worker 2 53 11
+entity worker 2 54 12
+entity worker 2 52 12
+entity melee_a 2 51 14
+entity melee_a 2 52 15
+entity node_a 0 59 13
+entity node_a 0 60 13
+entity node_b 0 49 5
+entity node_b 0 50 5
+entity node_b 0 51 5
+entity node_b 0 49 6
+entity node_b 0 50 6
+entity node_b 0 51 6
+entity node_d 0 60 3
+entity node_d 0 61 3
+
+title Mission 1: The Dry Season
+weather storms
+springs refill
+victory standard
+
+trigger intro
+do message The Long Well has run dry. What is left in our {hq} will not last the season.
+do message Scouts speak of springs in the Green Hollow, at the heart of the basin. The Rust Gate clan wants them too.
+do objective hollow Bring 5 of your people to the Green Hollow
+do mark hollow 32 24 Green Hollow
+
+trigger brownwall
+when time >= 100
+do message Dust on the horizon. The old ones call it a brown wall: when it comes, you can barely see, and everyone slows down.
+do storm 20 35
+
+trigger reached
+when area 1 any 25 17 39 31 >= 5
+do complete hollow
+do unmark hollow
+do message The springs run sweet. Fill the cisterns before the dry season sets in.
+do objective water Store 600 {res_a}
+do message The Rust Gate has seen us. Their raiders will come for the Hollow.
+do reveal 1 48 1 63 16 6
+
+trigger raid every 180
+when fired reached 60
+when units 2 army <= 5
+when buildings 2 hq >= 1
+do message Raiders from the Rust Gate!
+do spawn melee_a 2 61 2 2
+do spawn ranged_a 2 61 4 1
+do send 2 32 24
+
+trigger watered
+when fired reached
+when stock 1 res_a >= 600
+do complete water
+do message The cisterns are full. Now end the raids for good.
+do objective gate Destroy the {hq} of the Rust Gate
+do mark gate 56 8 Rust Gate
+
+trigger razed
+when buildings 2 hq == 0
+do complete gate
+do unmark gate
+do message The Rust Gate has fallen. The Hollow is ours, and the basin will drink this year.
+do win 1
+
+trigger fallen
+when buildings 1 hq == 0
+do message Our {hq} has fallen. The dry season will be long.
+do lose 1
