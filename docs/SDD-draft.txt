@@ -20,6 +20,9 @@ Rev   Date        Author  Description
 0.3   2026-12-10  Dale    Random maps (4a), AI levels (11), scenarios
                           (12) and weather (13); old 12-14 are now
                           14-16.
+0.4f  2026-12-11  Dale    dale-fair branch only: player frames and the
+                          mirror-symmetry rules (section 15). Not
+                          merged; a decision for David.
 0.4   2026-12-11  Dale    Scenario lines for missions 4-6 (12): night,
                           convoy, leash for "ai none", ford and tide,
                           "when gathered", convert, flood, drain.
@@ -922,6 +925,32 @@ forbidden floating-point code and checks that the checker catches it.
 Side-neutral rule: every tie-break in the sim and the AI must look the
 same after rotating the map 180 degrees (distances, side of a line,
 direction toward a goal), never tile index, scan order or entity ID.
+
+Mirror symmetry (dale-fair branch). Each player gets a frame at
+creation: sx, sy = +1 or -1, from the centre of its starting entities
+against the map centre. Every remaining tie is broken in the frame of
+the player it belongs to (Frame::canon gives the tile index counted
+from that player's corner), so two players whose starts are mirror or
+rotation images make image choices. On top of the frames:
+- No unit rests on a tile edge (World::offEdge nudges it 1 sub-unit
+  toward its frame). Under a flip, an edge point lands in the other
+  tile, so "which tile is it in" was not symmetric.
+- Segment walks (segmentClear) and wall clamps treat both directions
+  the same; the old +1 on negative crossings and the 255-vs-0 clamp
+  did not.
+- Unit update is two-phase: every unit decides, then every unit steers
+  against the positions at the start of the phase, then all moves land
+  at once. Wall pushes in resolveTerrain are summed, not applied one
+  wall after another.
+- Hit rolls are a hash of the sim RNG state, the tick and both
+  positions in the attacker's frame (World::hitRoll), not the next
+  number from one shared stream drawn in ID order.
+- Each player has its own A* budget per tick; Build commands apply
+  after every player's other commands in a tick.
+- Sight circles centre on the true footprint centre (doubled
+  coordinates), and "can I see that point" (seesPoint) counts any tile
+  the point touches.
+mirror_check --watch A,B --from T traces one mirrored pair per tick.
 
 
 16. DESIGNED BUT NOT BUILT YET

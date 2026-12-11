@@ -40,6 +40,25 @@ struct FlowField {
     std::vector<uint32_t> cost;  // integrated cost to goal; UINT32_MAX = none
 };
 
+// A player's frame: which way its start faces, as signs (+1 or -1) on x
+// and y (from where its start sits against the map centre). Ties that
+// would otherwise go by tile index or direction order are broken in the
+// frame instead, so on a symmetric map mirrored players make mirrored
+// choices (fairness: a tile-index tie always favours up/left).
+struct Frame {
+    int8_t sx = 1, sy = 1;
+    // Tile index as seen from this frame.
+    int32_t canon(const Grid& g, int x, int y) const {
+        return (sy > 0 ? y : g.h - 1 - y) * g.w + (sx > 0 ? x : g.w - 1 - x);
+    }
+    // The tile of a sub-unit coordinate, a point on a tile edge counted
+    // in the tile on this frame's near side (the centre of an even-sized
+    // building is a tile corner: plain rounding sent every player's
+    // armies to the corner tile below-right of it).
+    int32_t tileX(int32_t v) const { return sx > 0 || v <= 0 ? v / TILE_SUB : (v - 1) / TILE_SUB; }
+    int32_t tileY(int32_t v) const { return sy > 0 || v <= 0 ? v / TILE_SUB : (v - 1) / TILE_SUB; }
+};
+
 class Pathfinder {
 public:
     // A* from tile (sx,sy) to goal. If the goal is unreachable, plans to
@@ -48,7 +67,7 @@ public:
     // shortcut is taken only if a body of radius `clearance` (sub-units)
     // fits along it. Returns false only if the start tile is blocked.
     bool findPath(const Grid& g, int sx, int sy, const Goal& goal, std::vector<Vec2>& out,
-                  int32_t clearance = 0);
+                  int32_t clearance = 0, Frame fr = Frame());
 
     // True if a unit can walk the straight line between two tile centres
     // (supercover; corner touches need both side tiles open).
@@ -68,7 +87,7 @@ public:
     // rectangle x0..x1, y0..y1; ties go to the tile nearest (refx,refy).
     // Returns false if none.
     bool nearestInRegion(const Grid& g, int x0, int y0, int x1, int y1, int r, int refx, int refy,
-                         int& ox, int& oy);
+                         int& ox, int& oy, Frame fr = Frame());
 
     // Shared flow field for a goal tile (cached, LRU of 8).
     const FlowField& flow(const Grid& g, int gx, int gy, uint32_t now);
@@ -77,7 +96,7 @@ public:
     // the furthest tile up to 8 steps downhill that its body can reach in
     // a straight line. Returns false if the unit's tile has no route.
     static bool flowSteer(const Grid& g, const FlowField& f, Vec2 from, int32_t r, int& ox,
-                          int& oy);
+                          int& oy, Frame fr = Frame());
 
     uint64_t searches = 0;     // stats, not state
     uint64_t flowBuilds = 0;

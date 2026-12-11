@@ -175,6 +175,17 @@ SRS-SIM-008  The simulation shall be able to save its complete state and
   Rationale: Save games, mission retries, desync debugging.
   Source: assumption.   Priority: P2   Verify: T
 
+SRS-SIM-009  (Proposed, dale-fair branch.) On a map whose starts are
+             mirror or rotation images, with both players given image
+             commands and the same random numbers, the two players'
+             states shall stay images of each other for 20 minutes of
+             game time in at least 3 of 4 random maps.
+  Rationale: Fairness is the point of random maps; drift that starts
+             as a sub-tile difference grows into a corner that wins
+             three times as often (FFA tally, 2026-12-11).
+  Source: Hank/David, 2026-12-11.   Priority: P2
+  Verify: T (build/mirror_check)
+
 3.2 Map  (area MAP)
 
 SRS-MAP-001  The game shall load a hand-made map from a plain-text file

@@ -81,6 +81,21 @@ bool World::create(std::shared_ptr<const GameData> data, const MapDef& map, uint
                     return fail("'" + me.kind + "' overlaps a blocked tile or another footprint");
         w.spawn(uint16_t(k), me.owner, me.x, me.y, true);
     }
+    // Frames: the centre of each player's starting entities (doubled
+    // tile coordinates) against the map centre; a start on a centre line
+    // keeps +1 on that axis.
+    for (size_t p = 1; p < w.players_.size(); ++p) {
+        int64_t sx = 0, sy = 0, n = 0;
+        for (auto& me : map.entities)
+            if (size_t(me.owner) == p) {
+                sx += 2 * me.x;
+                sy += 2 * me.y;
+                ++n;
+            }
+        if (!n) continue;
+        w.players_[p].frame.sx = sx > n * (map.w - 1) ? -1 : 1;
+        w.players_[p].frame.sy = sy > n * (map.h - 1) ? -1 : 1;
+    }
     w.ai_.assign(w.players_.size(), 0);
     for (size_t p = 1; p < w.players_.size(); ++p) w.ai_[p] = map.players[p - 1].ai;
     w.pnames_.assign(w.players_.size(), std::string());
@@ -159,6 +174,12 @@ bool World::visible(int p, int x, int y) const {
     return players_[size_t(p)].fog[size_t(grid_.idx(x, y))] & 1;
 }
 
+bool World::seesPoint(int p, Vec2 pos) const {
+    const int x0 = tileOf(pos.x > 0 ? pos.x - 1 : 0), x1 = tileOf(pos.x);
+    const int y0 = tileOf(pos.y > 0 ? pos.y - 1 : 0), y1 = tileOf(pos.y);
+    return visible(p, x0, y0) || visible(p, x1, y0) || visible(p, x0, y1) || visible(p, x1, y1);
+}
+
 bool World::explored(int p, int x, int y) const {
     if (p < 1 || p > numPlayers() || !grid_.inside(x, y)) return false;
     return players_[size_t(p)].fog[size_t(grid_.idx(x, y))] & 2;
@@ -206,7 +227,13 @@ void World::applyCommands() {
     // never rotated in AI matches (the AI's commands all land on even
     // ticks) and putting player 2 first measurably changed nothing
     // (Peggy's review 2026-12-07; STATUS Q12).
+    // dale-fair: Build commands go after everyone's other commands, so no
+    // player's moves see a foundation another player placed this same
+    // tick (player 1's foundation turned player 2's army goal into a
+    // blocked tile, and the two armies moved differently).
     std::stable_sort(now.begin(), now.end(), [](const Command& a, const Command& b) {
+        const bool ba = a.type == CmdType::Build, bb = b.type == CmdType::Build;
+        if (ba != bb) return bb;
         if (a.player != b.player) return a.player < b.player;
         return a.seq < b.seq;
     });
@@ -479,6 +506,9 @@ void World::assignSlots(const std::vector<EntityId>& ids, int gx, int gy) {
     const Vec2 gc = tileCenterVec(gx, gy);
     const int goalRegion = pf_.region(grid_, gx, gy);
     if (goalRegion == 0) return;
+    // Rows and columns counted from the owner's side, and no slot on a
+    // tile edge (see offEdge): a mirrored group gets mirrored slots.
+    const Frame fr = frameOf(find(ids[0])->owner);
     int k = 1;
     while (int64_t(2 * k + 1) * (2 * k + 1) < int64_t(ids.size()) * 3 && k < 64) ++k;
     struct Pt {
@@ -489,7 +519,9 @@ void World::assignSlots(const std::vector<EntityId>& ids, int gx, int gy) {
     std::vector<Pt> pts;
     for (int32_t j = -k; j <= k; ++j)
         for (int32_t i = -k; i <= k; ++i) {
-            Vec2 p{gc.x + i * sp, gc.y + j * sp};
+            Vec2 p{gc.x + i * fr.sx * sp, gc.y + j * fr.sy * sp};
+            if (p.x % TILE_SUB == 0) p.x += fr.sx;
+            if (p.y % TILE_SUB == 0) p.y += fr.sy;
             if (p.x < maxR || p.y < maxR) continue;
             int tx = tileOf(p.x), ty = tileOf(p.y);
             if (pf_.region(grid_, tx, ty) != goalRegion) continue;
@@ -588,27 +620,34 @@ void World::step() {
 }
 
 void World::servicePaths() {
-    // Serve requests round-robin from just after the last unit served, so
-    // when the budget runs out low IDs (one player's starting units) do
-    // not always go first.
-    int budget = PATH_BUDGET;
+    // Each player has its own budget and cursor: requests are served
+    // round-robin from just after that player's last unit served. One
+    // shared budget let whichever player's units came first by ID get
+    // their routes a tick earlier when it ran out (mirrored starts
+    // drifted apart).
+    if (pathCursors_.size() != players_.size()) pathCursors_.assign(players_.size(), 0);
+    std::vector<int> budget(players_.size(), PATH_BUDGET_PER_PLAYER);
     const size_t n = ents_.size();
-    size_t start = size_t(std::upper_bound(ents_.begin(), ents_.end(), pathCursor_,
-                                           [](EntityId v, const Entity& e) { return v < e.id; }) -
-                          ents_.begin());
-    for (size_t k = 0; k < n && budget > 0; ++k) {
-        Entity& e = ents_[(start + k) % n];
-        if (!e.alive || !e.needPath) continue;
-        --budget;
-        pathCursor_ = e.id;
-        int ux = tileOf(e.pos.x), uy = tileOf(e.pos.y);
-        if (!pf_.findPath(grid_, ux, uy, e.pathGoal, e.path, K(*data_, e).radius)) continue;  // retry next tick
-        // Already in a goal tile: still walk to its centre, which is
-        // always within reach of the target (ring goals).
-        if (e.path.empty()) e.path.push_back(tileCenterVec(ux, uy));
-        e.needPath = false;
-        e.pathIdx = 0;
-        e.pathVersion = grid_.version;
+    for (size_t p = 1; p < players_.size(); ++p) {
+        size_t start = size_t(std::upper_bound(ents_.begin(), ents_.end(), pathCursors_[p],
+                                               [](EntityId v, const Entity& e) { return v < e.id; }) -
+                              ents_.begin());
+        for (size_t k = 0; k < n && budget[p] > 0; ++k) {
+            Entity& e = ents_[(start + k) % n];
+            if (!e.alive || !e.needPath || size_t(e.owner) != p) continue;
+            --budget[p];
+            pathCursors_[p] = e.id;
+            int ux = tileOf(e.pos.x), uy = tileOf(e.pos.y);
+            if (!pf_.findPath(grid_, ux, uy, e.pathGoal, e.path, K(*data_, e).radius,
+                              frameOf(e.owner)))
+                continue;  // retry next tick
+            // Already in a goal tile: still walk to its centre, which is
+            // always within reach of the target (ring goals).
+            if (e.path.empty()) e.path.push_back(tileCenterVec(ux, uy));
+            e.needPath = false;
+            e.pathIdx = 0;
+            e.pathVersion = grid_.version;
+        }
     }
 }
 
@@ -770,12 +809,29 @@ const Entity* World::blockerAhead(const Entity& e, int64_t dx, int64_t dy, int32
 void World::updateUnits() {
     pendingDamage_.clear();
     buildUnitIndex();
+    // Two phases, so no unit acts on another's half-updated state: every
+    // unit decides (orders, attacks) on the positions of the tick start,
+    // then every unit steers against the positions before anyone moved,
+    // and the moves land together. Updating one by one in ID order let
+    // one player's units (lower IDs where both trained at once) see the
+    // other's moves a tick early: mirrored starts drifted apart.
     for (size_t i = 0; i < ents_.size(); ++i) {
         Entity& e = ents_[i];
         if (!e.alive || !K(*data_, e).isUnit()) continue;
         updateUnit(e);
-        if (e.alive && e.moving) steerUnit(e);
     }
+    std::vector<std::pair<size_t, Vec2>> moved;
+    for (size_t i = 0; i < ents_.size(); ++i) {
+        Entity& e = ents_[i];
+        if (!e.alive || !e.moving || !K(*data_, e).isUnit()) continue;
+        const Vec2 p0 = e.pos;
+        steerUnit(e);
+        if (e.pos.x != p0.x || e.pos.y != p0.y) {
+            moved.push_back({i, e.pos});
+            e.pos = p0;
+        }
+    }
+    for (auto& [i, p] : moved) ents_[i].pos = p;
     for (auto& [id, dmg] : pendingDamage_) {
         Entity* t = findMut(id);
         if (!t || !t->alive) continue;
@@ -909,22 +965,29 @@ void World::updateUnit(Entity& e) {
     // soldiers and attack-moves). unitsFirst: any unit before any building.
     auto acquire = [&](bool unitsFirst) -> const Entity* {
         int64_t lim = int64_t(sightOf(kd)) * TILE_SUB;
-        int64_t bd = lim * lim + 1;
+        int64_t bd = lim * lim + 1, bk = 0;
         bool bestUnit = false;
         const Entity* best = nullptr;
         for (auto& t : ents_) {
             if (!t.alive || t.owner == 0 || t.owner == e.owner) continue;
             if (t.id == e.avoidTarget && tick_ < e.avoidUntil) continue;
             if (e.owner == 1 && civil(t.owner)) continue;  // townsfolk ("civil")
-            if (!visible(e.owner, tileOf(t.pos.x), tileOf(t.pos.y))) continue;
+            if (!seesPoint(e.owner, t.pos)) continue;
             int64_t d = dist2(e.pos, t.pos);
             const bool unit = unitsFirst && K(D, t).isUnit();
             if (unitsFirst && bestUnit && !unit) continue;
+            // A unit beats any building (attack-move); else the nearest.
+            const bool promote = unit && !bestUnit;
+            // Equal distance: the first in this unit's frame (ID order
+            // would favour one player's mirrored targets).
+            int64_t k = frameKey(e.owner, t.pos);
+            if (!promote && (d > bd || (d == bd && k >= bk))) continue;
             // Only targets it can walk to or already hit from here (an
             // unreachable one made it give up and re-acquire forever:
             // Peggy N3).
-            if ((d < bd || (unit && !bestUnit)) && (inContact(e, t, kd.range) || canReach(e, t))) {
+            if (inContact(e, t, kd.range) || canReach(e, t)) {
                 bd = d;
+                bk = k;
                 best = &t;
                 bestUnit = unit;
             }
@@ -1125,7 +1188,12 @@ void World::updateUnit(Entity& e) {
             if (e.cooldown == 0) {
                 e.cooldown = kd.reloadTicks;
                 const KindDef& tk = K(D, *t);
-                bool hit = kd.accuracy >= 100 || int32_t(rng_.below(100)) < kd.accuracy;
+                // The roll comes from the match seed, the tick and where
+                // the two stand as the attacker's frame sees them, not
+                // from a shared stream drawn in ID order: mirrored
+                // attackers roll alike (fairness), and the dice stay fair.
+                bool hit = kd.accuracy >= 100 ||
+                           int32_t(hitRoll(e, *t) % 100u) < kd.accuracy;
                 if (hit) {
                     int32_t base = kd.attack - tk.armor;
                     if (base < 1) base = 1;
@@ -1188,6 +1256,33 @@ void World::updateUnit(Entity& e) {
     }
 }
 
+uint32_t World::hitRoll(const Entity& a, const Entity& t) const {
+    const Frame f = frameOf(a.owner);
+    const int64_t W = int64_t(grid_.w) * TILE_SUB, H = int64_t(grid_.h) * TILE_SUB;
+    auto cx = [&](int32_t x) { return uint64_t(f.sx > 0 ? x : W - x); };
+    auto cy = [&](int32_t y) { return uint64_t(f.sy > 0 ? y : H - y); };
+    uint64_t z = rng_.state() ^ (uint64_t(tick_) * 0x9E3779B97F4A7C15ULL);
+    for (uint64_t v : {cx(a.pos.x), cy(a.pos.y), cx(t.pos.x), cy(t.pos.y)}) {
+        z += v + 0x9E3779B97F4A7C15ULL;  // splitmix64 steps
+        z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL;
+        z = (z ^ (z >> 27)) * 0x94D049BB133111EBULL;
+        z ^= z >> 31;
+    }
+    return uint32_t(z >> 32);
+}
+
+int64_t World::frameKey(int owner, Vec2 p) const {
+    const Frame f = frameOf(owner);
+    const int64_t W = int64_t(grid_.w) * TILE_SUB, H = int64_t(grid_.h) * TILE_SUB;
+    return (f.sy > 0 ? p.y : H - p.y) * (W + 1) + (f.sx > 0 ? p.x : W - p.x);
+}
+
+void World::offEdge(Entity& e) const {
+    const Frame f = frameOf(e.owner);
+    if (e.pos.x % TILE_SUB == 0) e.pos.x += f.sx;
+    if (e.pos.y % TILE_SUB == 0) e.pos.y += f.sy;
+}
+
 void World::steerUnit(Entity& e) {
     if (e.needPath) return;
     const KindDef& kd = K(*data_, e);
@@ -1199,6 +1294,7 @@ void World::steerUnit(Entity& e) {
         if (e.hasSlot) {
             if (dist2(e.pos, e.slot) <= int64_t(speedOf(kd)) * speedOf(kd)) {
                 e.pos = e.slot;
+                offEdge(e);
                 stopMoving(e);
                 e.arrived = true;
                 return;
@@ -1223,7 +1319,7 @@ void World::steerUnit(Entity& e) {
             if (ux != e.steerTx || uy != e.steerTy || e.pathVersion != grid_.version) {
                 const FlowField& f = pf_.flow(grid_, e.flowGx, e.flowGy, tick_);
                 int ox, oy;
-                if (!Pathfinder::flowSteer(grid_, f, e.pos, kd.radius, ox, oy)) {
+                if (!Pathfinder::flowSteer(grid_, f, e.pos, kd.radius, ox, oy, frameOf(e.owner))) {
                     e.useFlow = false;  // pushed off the field: plan with A*
                     e.needPath = true;
                     return;
@@ -1265,6 +1361,7 @@ void World::steerUnit(Entity& e) {
     const int32_t spd = speedOf(kd);
     if (len <= spd) {
         e.pos = target;
+        offEdge(e);
         if (!e.useFlow) {
             ++e.pathIdx;
             if (e.pathIdx >= e.path.size()) {
@@ -1291,7 +1388,10 @@ void World::steerUnit(Entity& e) {
             const int64_t rx = int64_t(b->pos.x) - e.pos.x, ry = int64_t(b->pos.y) - e.pos.y;
             const int64_t lat = (dx * ry - dy * rx) / len;  // > 0: on our right
             const int32_t R = kd.radius + K(*data_, *b).radius;
-            int side = lat > R / 8 ? -1 : 1;
+            // Dead ahead: keep right, as the frame sees it (a mirrored
+            // start keeps left, so mirrored units pass alike).
+            const Frame fr = frameOf(e.owner);
+            int side = lat > R / 8 ? -1 : lat < -R / 8 ? 1 : fr.sx * fr.sy;
             const int64_t fwd = (rx * dx + ry * dy) / len;
             // 60 degrees off course, 80 when already touching.
             const int64_t c = fwd < R ? 44 : 128, s = fwd < R ? 252 : 222;
@@ -1318,6 +1418,7 @@ void World::steerUnit(Entity& e) {
         }
         e.pos.x += int32_t(dx * spd / len);
         e.pos.y += int32_t(dy * spd / len);
+        offEdge(e);
     }
 
     // Stuck detection: still within half a tile of where it was at the
@@ -1363,8 +1464,6 @@ void World::separate() {
 
     std::vector<int64_t> px(unitIdx.size(), 0), py(unitIdx.size(), 0);
     std::vector<uint8_t> arrive(unitIdx.size(), 0);
-    static const int32_t DIRX[8] = {256, 181, 0, -181, -256, -181, 0, 181};
-    static const int32_t DIRY[8] = {0, 181, 256, 181, 0, -181, -256, -181};
 
     for (size_t a = 0; a < unitIdx.size(); ++a) {
         const Entity& ea = ents_[size_t(unitIdx[a])];
@@ -1387,9 +1486,12 @@ void World::separate() {
                     int32_t d = isqrt32(d2);
                     int64_t ux, uy;
                     if (d == 0) {
-                        int k = int((ea.id * 7u + eb.id * 13u) % 8u);
-                        ux = DIRX[k];
-                        uy = DIRY[k];
+                        // Stacked exactly (a new unit on the spawn tile):
+                        // the later one steps diagonally forward in its
+                        // owner's frame, so mirrored players split alike.
+                        const Frame fa = frameOf(ea.owner);
+                        ux = 181 * fa.sx;
+                        uy = 181 * fa.sy;
                     } else {
                         ux = dx * 256 / d;
                         uy = dy * 256 / d;
@@ -1428,6 +1530,7 @@ void World::separate() {
         int64_t my = py[k] < -maxPush ? -maxPush : (py[k] > maxPush ? maxPush : py[k]);
         e.pos.x += int32_t(mx);
         e.pos.y += int32_t(my);
+        offEdge(e);
         if (arrive[k] && (e.order.type == OrderType::Move || e.order.type == OrderType::AttackMove)) {
             stopMoving(e);
             e.arrived = true;
@@ -1448,16 +1551,20 @@ void World::resolveTerrain() {
         if (!grid_.passable(tx, ty)) {
             // Centre inside a wall or new footprint: nearest open tile.
             bool done = false;
+            const Frame fr = frameOf(e.owner);
             for (int rad = 1; rad < 64 && !done; ++rad) {
                 int64_t best = INT64_MAX;
+                int32_t bestKey = INT32_MAX;
                 int bx = 0, by = 0;
                 for (int y = ty - rad; y <= ty + rad; ++y)
                     for (int x = tx - rad; x <= tx + rad; ++x) {
                         if (y != ty - rad && y != ty + rad && x != tx - rad && x != tx + rad) continue;
                         if (!grid_.passable(x, y)) continue;
                         int64_t d = dist2(e.pos, tileCenterVec(x, y));
-                        if (d < best) {
+                        int32_t key = fr.canon(grid_, x, y);
+                        if (d < best || (d == best && key < bestKey)) {
                             best = d;
+                            bestKey = key;
                             bx = x;
                             by = y;
                         }
@@ -1471,31 +1578,42 @@ void World::resolveTerrain() {
             tx = tileOf(e.pos.x);
             ty = tileOf(e.pos.y);
         }
-        // Push the circle out of neighbouring blocked tiles.
+        // Push the circle out of neighbouring blocked tiles: every push is
+        // measured from the same position and the pushes are added, so
+        // the order the tiles are visited in does not matter (it did, and
+        // a unit and its mirror image ended up a sub-unit apart).
+        const Vec2 p0 = e.pos;
+        int32_t pushX = 0, pushY = 0;
         for (int y = ty - 1; y <= ty + 1; ++y)
             for (int x = tx - 1; x <= tx + 1; ++x) {
                 if ((x == tx && y == ty) || grid_.passable(x, y)) continue;
                 int32_t x0 = x * TILE_SUB, y0 = y * TILE_SUB;
-                Vec2 c{clampI(e.pos.x, x0, x0 + TILE_SUB), clampI(e.pos.y, y0, y0 + TILE_SUB)};
-                int64_t d2 = dist2(e.pos, c);
+                Vec2 c{clampI(p0.x, x0, x0 + TILE_SUB), clampI(p0.y, y0, y0 + TILE_SUB)};
+                int64_t d2 = dist2(p0, c);
                 if (d2 >= int64_t(r) * r || d2 == 0) continue;
                 int32_t d = isqrt32(d2);
-                e.pos.x += int32_t(int64_t(e.pos.x - c.x) * (r - d) / d);
-                e.pos.y += int32_t(int64_t(e.pos.y - c.y) * (r - d) / d);
+                pushX += int32_t(int64_t(p0.x - c.x) * (r - d) / d);
+                pushY += int32_t(int64_t(p0.y - c.y) * (r - d) / d);
             }
-        // The push must never move the centre into a blocked tile.
+        e.pos.x += pushX;
+        e.pos.y += pushY;
+        // The push must never move the centre into a blocked tile (inside
+        // the tile, off both edges: the same margin on either side).
         if (!grid_.passable(tileOf(e.pos.x), tileOf(e.pos.y))) {
-            e.pos.x = clampI(e.pos.x, tx * TILE_SUB, tx * TILE_SUB + TILE_SUB - 1);
-            e.pos.y = clampI(e.pos.y, ty * TILE_SUB, ty * TILE_SUB + TILE_SUB - 1);
+            e.pos.x = clampI(e.pos.x, tx * TILE_SUB + 1, tx * TILE_SUB + TILE_SUB - 1);
+            e.pos.y = clampI(e.pos.y, ty * TILE_SUB + 1, ty * TILE_SUB + TILE_SUB - 1);
         }
+        offEdge(e);
     }
 }
 
-// Spawn on the open ring tile nearest the map centre (ties: first
-// clockwise from the top-left). Facing the centre keeps mirrored starts
-// equal; a fixed corner favoured one side. The random map generator
-// checks with this that both HQs spawn on mirror-image tiles.
-bool trainSpawnTile(const Grid& g, int tx, int ty, int s, int& ox, int& oy) {
+// Spawn on the open ring tile nearest the map centre (ties: the first
+// tile in the owner's frame; the default frame goes clockwise from the
+// top-left). Facing the centre keeps mirrored starts equal; a fixed
+// corner favoured one side. The random map generator checks with the
+// default frame that both HQs spawn on mirror-image tiles (left as it
+// was, so every seed still makes the same map).
+bool trainSpawnTile(const Grid& g, int tx, int ty, int s, int& ox, int& oy, Frame fr) {
     int x0 = tx - 1, y0 = ty - 1, x1 = tx + s, y1 = ty + s;
     std::vector<std::pair<int, int>> ring;
     for (int x = x0; x <= x1; ++x) ring.push_back({x, y0});
@@ -1504,11 +1622,16 @@ bool trainSpawnTile(const Grid& g, int tx, int ty, int s, int& ox, int& oy) {
     for (int y = y1 - 1; y > y0; --y) ring.push_back({x0, y});
     const Vec2 centre{g.w * TILE_SUB / 2, g.h * TILE_SUB / 2};
     int64_t bestD = INT64_MAX;
+    int32_t bestKey = INT32_MAX;
     for (auto& [x, y] : ring) {
         if (!g.passable(x, y)) continue;
         int64_t d = dist2(tileCenterVec(x, y), centre);
-        if (d < bestD) {
+        // Ties: the first tile in the owner's frame (clockwise order is
+        // mirrored on a left-right map, so it favoured one side).
+        int32_t key = fr.canon(g, x, y);
+        if (d < bestD || (d == bestD && key < bestKey)) {
             bestD = d;
+            bestKey = key;
             ox = x;
             oy = y;
         }
@@ -1545,7 +1668,7 @@ void World::updateBuildings() {
         if (head.ticksLeft > 0) --head.ticksLeft;
         if (head.ticksLeft > 0) continue;
         int bx = 0, by = 0;
-        if (trainSpawnTile(grid_, b.tx, b.ty, K(D, b).size, bx, by)) {
+        if (trainSpawnTile(grid_, b.tx, b.ty, K(D, b).size, bx, by, frameOf(b.owner))) {
             spawns.push_back({head.kind, b.owner, bx, by, b.id});
             ++P.pop;
             b.trainQ.erase(b.trainQ.begin());
@@ -1586,12 +1709,19 @@ void World::updateFog() {
         if (!e.alive || e.owner == 0) continue;
         const KindDef& kd = K(*data_, e);
         int r = sightOf(kd) + (kd.isUnit() ? 0 : kd.size / 2);
-        int cx = tileOf(e.pos.x), cy = tileOf(e.pos.y);
+        // Doubled coordinates: the circle is centred on the true centre
+        // (a tile centre for a unit or an odd footprint, a tile corner
+        // for an even one), so mirrored buildings see mirrored tiles.
+        int c2x = kd.isUnit() ? 2 * tileOf(e.pos.x) + 1 : 2 * e.tx + kd.size;
+        int c2y = kd.isUnit() ? 2 * tileOf(e.pos.y) + 1 : 2 * e.ty + kd.size;
+        int cx = c2x / 2, cy = c2y / 2;
         auto& fog = players_[e.owner].fog;
-        int r2 = r * r + r;
-        for (int y = std::max(0, cy - r); y <= std::min(H - 1, cy + r); ++y)
-            for (int x = std::max(0, cx - r); x <= std::min(W - 1, cx + r); ++x)
-                if ((x - cx) * (x - cx) + (y - cy) * (y - cy) <= r2) fog[size_t(y * W + x)] |= 3;
+        int r2 = 4 * (r * r + r);
+        for (int y = std::max(0, cy - r - 1); y <= std::min(H - 1, cy + r); ++y)
+            for (int x = std::max(0, cx - r - 1); x <= std::min(W - 1, cx + r); ++x) {
+                int ddx = 2 * x + 1 - c2x, ddy = 2 * y + 1 - c2y;
+                if (ddx * ddx + ddy * ddy <= r2) fog[size_t(y * W + x)] |= 3;
+            }
     }
     // Scenario "reveal": seen while the reveal lasts.
     for (auto& r : reveals_) {
@@ -1676,7 +1806,7 @@ uint64_t World::computeHash() const {
     h.u32(grid_.version);
     h.u32(nextId_);
     h.u32(nextGroup_);
-    h.u32(pathCursor_);
+    for (EntityId c : pathCursors_) h.u32(c);
     h.i32(winner_);
     for (size_t p = 1; p < players_.size(); ++p) {
         const Player& P = players_[p];
