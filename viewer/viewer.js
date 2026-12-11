@@ -19,8 +19,26 @@
   var placing = -1;         // live: building kind being placed
   var mouse = { x: 0, y: 0, in: false };
   var drag = null;          // live: {x0, y0, x1, y1} in canvas px
-  var view = { tile: 8, ox: 0, oy: 0, dpr: 1 };
-  var terrainCanvas = null;
+  var view = { tile: 8, dpr: 1 };
+  // Look and feel (Boomhauer, 2026-12-10): the camera projection
+  // (proj.js), the procedural art (art.js), the juice (fx.js) and the
+  // sound (sfx.js) are separate files; this one decides what to draw.
+  var Art = window.RtsArt, Fx = window.RtsFx, Sfx = window.RtsSfx;
+  var proj = new window.RtsProj.Proj();
+  var fx = new Fx.Fx();
+  var terrain = null;        // Art.buildTerrain result
+  var fogCanvas = null;      // one pixel per tile, smoothed when drawn
+  var animT = 0;             // seconds of wall time, for animation
+  var drawDt = 0;            // seconds since the last drawn frame
+  var observedIdx = -1;      // last frame index fx has looked at
+  var nodeMax = new Map();   // node id -> largest amount seen (for frac)
+  var hoverId = 0;           // entity under the mouse
+  var pings = [];            // minimap pings: { x, y, t, col }
+  var opts = { day: true, tilt: false };
+  try {
+    opts.day = localStorage.getItem('rts.day') !== '0';
+    opts.tilt = localStorage.getItem('rts.tilt') === '1';
+  } catch (e) { /* no storage */ }
 
   var COLORS = {
     p: [null, '#c8553d', '#3f7cac', '#7d9a3b', '#9b59b6', '#d4a017', '#1abc9c', '#e67e22', '#7f8c8d'],
@@ -57,6 +75,8 @@
       old.el.classList.remove('fade');
       return;
     }
+    if (kind === 'alert') Sfx.play('alert');
+    else if (!kind) Sfx.play('deny', 0.7);
     var el = document.createElement('div');
     el.className = 'toast' + (kind ? ' ' + kind : '');
     el.textContent = n > 1 ? text + ' (x' + n + ')' : text;
@@ -100,26 +120,18 @@
     $('scrub').max = String(last);
     $('scrub').value = String(Math.floor(headTick));
     buildTerrain();
+    fx.reset();
+    observedIdx = -1;
+    nodeMax = new Map();
     resize();
     updateBuildPanel();
     buildLegend();
   }
 
-  // Map key: the four resource symbols (drawn by drawNode, so they match
+  // Map key: the four resource symbols (drawn by art.js, so they match
   // the map) with their names, and the player colours.
   function iconURL(kindIndex) {
-    var k = rep.kinds[kindIndex], c = document.createElement('canvas');
-    c.width = c.height = 44;
-    var oldCtx = ctx, oldView = view;
-    ctx = c.getContext('2d');
-    view = { tile: 40 / k.size, ox: 2, oy: 2, dpr: 1 };
-    try {
-      drawNode({ e: { x: k.size * sub() / 2, y: k.size * sub() / 2 } }, k);
-    } finally {
-      ctx = oldCtx;
-      view = oldView;
-    }
-    return c.toDataURL();
+    return Art.resourceIcon(rep.kinds[kindIndex].resource, 44);
   }
   function buildLegend() {
     var html = '', seen = {};
@@ -161,9 +173,11 @@
   var tipKey = '';
   function updateTip() {
     var tip = $('tip');
+    hoverId = 0;
     if (!rep || !mouse.in || drag) { tip.hidden = true; tipKey = ''; return; }
     var e = pickAt(mouse.x, mouse.y);
     if (!e) { tip.hidden = true; tipKey = ''; return; }
+    hoverId = e.id;
     var html = tipText(e);
     if (html !== tipKey) { tip.innerHTML = html; tipKey = html; }
     tip.hidden = false;
@@ -440,7 +454,7 @@
   // HP since the last frame looked at raises one toast; after that,
   // quiet for ATTACK_QUIET game ticks (20 s), so a long fight does not
   // spam. Returns the text shown, or ''.
-  var ATTACK_QUIET = 400, attackPrev = null, attackNextTick = -1;
+  var ATTACK_QUIET = 400, attackPrev = null, attackNextTick = -1, attackWhere = null;
   function underAttack(prev, fr) {
     if (!prev || !fr || fr.tick < attackNextTick) return '';
     var bld = null, unit = null;
@@ -453,6 +467,7 @@
     var hit = bld || unit;
     if (!hit) return '';
     attackNextTick = fr.tick + ATTACK_QUIET;
+    attackWhere = { x: hit.x / sub(), y: hit.y / sub() };
     return bld ? 'Your base is under attack! (' + kindName(bld.kind) + ')'
                : 'Your units are under attack!';
   }
@@ -460,7 +475,10 @@
     var fr = rep.frames[rep.frames.length - 1];
     if (attackPrev && fr !== attackPrev && !rep.end) {
       var text = underAttack(attackPrev, fr);
-      if (text) toast(text, 'alert');
+      if (text) {
+        toast(text, 'alert');
+        if (attackWhere) pings.push({ x: attackWhere.x, y: attackWhere.y, t: Date.now(), col: '#ff5a4a' });
+      }
     }
     attackPrev = fr;
   }
@@ -526,25 +544,40 @@
   // the middle mouse button, the screen edges and the minimap pan.
   var cam = { zoom: 1, cx: null, cy: null };
   var ZOOM_MAX = 5;
+  // Tilt mode (2.5D): the board turned by cam.angle and tipped back by
+  // cam.pitch. Rotation eases toward cam.angleTo.
+  cam.angle = 0; cam.angleTo = 0; cam.pitch = 0.82;
   function applyCam() {
     var fit = Math.max(1e-3, Math.min(canvas.width / rep.w, canvas.height / rep.h));
     cam.zoom = Math.max(1, Math.min(ZOOM_MAX, cam.zoom));
     view.tile = fit * cam.zoom;
-    var vw = canvas.width / view.tile, vh = canvas.height / view.tile;
-    cam.cx = vw >= rep.w ? rep.w / 2 : Math.max(vw / 2, Math.min(rep.w - vw / 2, cam.cx));
-    cam.cy = vh >= rep.h ? rep.h / 2 : Math.max(vh / 2, Math.min(rep.h - vh / 2, cam.cy));
-    view.ox = canvas.width / 2 - cam.cx * view.tile;
-    view.oy = canvas.height / 2 - cam.cy * view.tile;
+    proj.mode = opts.tilt ? 'tilt' : 'top';
+    if (proj.mode === 'top') {
+      var vw = canvas.width / view.tile, vh = canvas.height / view.tile;
+      cam.cx = vw >= rep.w ? rep.w / 2 : Math.max(vw / 2, Math.min(rep.w - vw / 2, cam.cx));
+      cam.cy = vh >= rep.h ? rep.h / 2 : Math.max(vh / 2, Math.min(rep.h - vh / 2, cam.cy));
+    } else {
+      // Turned, the map no longer lines up with the screen: keep the
+      // centre on the map and let the edges show.
+      cam.cx = Math.max(0, Math.min(rep.w, cam.cx));
+      cam.cy = Math.max(0, Math.min(rep.h, cam.cy));
+    }
+    proj.tile = view.tile;
+    proj.cx = cam.cx; proj.cy = cam.cy;
+    proj.W = canvas.width; proj.H = canvas.height;
+    proj.angle = cam.angle; proj.pitch = cam.pitch;
+    proj.update();
   }
   // Zoom by factor f keeping the map point under canvas pixel (px, py)
   // where it is.
   function zoomAt(f, px_, py_) {
     if (!rep) return;
-    var tx = (px_ - view.ox) / view.tile, ty = (py_ - view.oy) / view.tile;
+    var g0 = proj.toGround(px_, py_);
     cam.zoom *= f;
     applyCam();
-    cam.cx = (canvas.width / 2 - (px_ - tx * view.tile)) / view.tile;
-    cam.cy = (canvas.height / 2 - (py_ - ty * view.tile)) / view.tile;
+    var g1 = proj.toGround(px_, py_);
+    cam.cx += g0.x - g1.x;
+    cam.cy += g0.y - g1.y;
     applyCam();
   }
   function lookAt(tx, ty) {
@@ -553,8 +586,28 @@
     applyCam();
   }
   function panBy(dxPx, dyPx) {
-    cam.cx += dxPx / view.tile;
-    cam.cy += dyPx / view.tile;
+    var d = proj.screenDelta(dxPx, dyPx);
+    cam.cx += d.x;
+    cam.cy += d.y;
+    applyCam();
+  }
+  // Camera mode: top-down (default) or tilted. Turning eases.
+  function setTilt(on) {
+    opts.tilt = !!on;
+    try { localStorage.setItem('rts.tilt', opts.tilt ? '1' : '0'); } catch (e) { /* */ }
+    if (!opts.tilt) { cam.angle = cam.angleTo = 0; }
+    if ($('tilt-btn')) $('tilt-btn').classList.toggle('on', opts.tilt);
+    if (rep) applyCam();
+  }
+  function turnBy(steps) {
+    if (!opts.tilt) setTilt(true);
+    cam.angleTo += steps * Math.PI / 4;
+  }
+  function updateTurn(dt) {
+    if (!rep) return;
+    var d = cam.angleTo - cam.angle;
+    if (Math.abs(d) < 1e-4) { if (d) { cam.angle = cam.angleTo; applyCam(); } return; }
+    cam.angle += d * Math.min(1, dt * 7);
     applyCam();
   }
   canvas.addEventListener('wheel', function (ev) {
@@ -600,16 +653,11 @@
     mctx.fillStyle = '#140f0b';
     mctx.fillRect(0, 0, W, H);
     mctx.imageSmoothingEnabled = true;
-    mctx.drawImage(terrainCanvas, ox, oy, s * rep.w, s * rep.h);
-    if (fogView) {
-      var vis = frame.vis[fogView], exp = frame.exp[fogView];
-      for (var y = 0; y < rep.h; y++)
-        for (var x = 0; x < rep.w; x++) {
-          var i = y * rep.w + x;
-          if (vis[i]) continue;
-          mctx.fillStyle = exp[i] ? 'rgba(20,14,10,.55)' : COLORS.unexplored;
-          mctx.fillRect(ox + x * s, oy + y * s, Math.ceil(s), Math.ceil(s));
-        }
+    mctx.drawImage(terrain.canvas, ox, oy, s * rep.w, s * rep.h);
+    if (fogView && fogCanvas) {
+      mctx.imageSmoothingEnabled = false;
+      mctx.drawImage(fogCanvas, 1, 1, rep.w, rep.h, ox, oy, s * rep.w, s * rep.h);
+      mctx.imageSmoothingEnabled = true;
     }
     list.forEach(function (d) {
       if (!canSee(frame, fogView, d.e)) return;
@@ -623,13 +671,35 @@
         mctx.fillRect(x - z / 2, y - z / 2, z, z);
       }
     });
-    // Camera rectangle.
-    var x0 = (0 - view.ox) / view.tile, y0 = (0 - view.oy) / view.tile;
-    var x1 = (canvas.width - view.ox) / view.tile, y1 = (canvas.height - view.oy) / view.tile;
-    x0 = Math.max(0, x0); y0 = Math.max(0, y0); x1 = Math.min(rep.w, x1); y1 = Math.min(rep.h, y1);
+    // Pings: where something happened (under attack), fading rings.
+    var nowMs = Date.now();
+    pings = pings.filter(function (p) { return nowMs - p.t < 3000; });
+    pings.forEach(function (p) {
+      var f = (nowMs - p.t) / 3000, ring = (nowMs - p.t) % 1000 / 1000;
+      mctx.strokeStyle = p.col;
+      mctx.globalAlpha = 1 - f;
+      mctx.lineWidth = 2 * view.dpr;
+      mctx.beginPath();
+      mctx.arc(ox + p.x * s, oy + p.y * s, (3 + ring * 9) * view.dpr, 0, Math.PI * 2);
+      mctx.stroke();
+      mctx.globalAlpha = 1;
+    });
+    // Camera outline: what the main view shows (a rectangle top-down, a
+    // turned trapezoid when tilted), clipped to the map.
+    mctx.save();
+    mctx.beginPath();
+    mctx.rect(ox, oy, s * rep.w, s * rep.h);
+    mctx.clip();
     mctx.strokeStyle = '#ffe9a8';
     mctx.lineWidth = Math.max(1, view.dpr);
-    mctx.strokeRect(ox + x0 * s, oy + y0 * s, (x1 - x0) * s, (y1 - y0) * s);
+    mctx.beginPath();
+    proj.viewQuad().forEach(function (q, i) {
+      var qx = ox + q.x * s, qy = oy + q.y * s;
+      if (i) mctx.lineTo(qx, qy); else mctx.moveTo(qx, qy);
+    });
+    mctx.closePath();
+    mctx.stroke();
+    mctx.restore();
     mini.dataset.s = String(s);
     mini.dataset.ox = String(ox);
     mini.dataset.oy = String(oy);
@@ -651,10 +721,12 @@
   mini.addEventListener('contextmenu', function (ev) { ev.preventDefault(); });
 
   function sub() { return rep.meta.sub || 256; }
-  function sx(subX) { return view.ox + subX / sub() * view.tile; }
-  function sy(subY) { return view.oy + subY / sub() * view.tile; }
+  // A sim position (sub-tile units) on the canvas, through the camera
+  // projection; z in tiles.
+  function scr(subX, subY, z) { return proj.toScreen(subX / sub(), subY / sub(), z || 0); }
   function toSub(px, py) {
-    return { x: (px - view.ox) / view.tile * sub(), y: (py - view.oy) / view.tile * sub() };
+    var g = proj.toGround(px, py);
+    return { x: g.x * sub(), y: g.y * sub() };
   }
   function canvasPos(ev) {
     var r = canvas.getBoundingClientRect();
@@ -662,41 +734,12 @@
   }
 
   // ------------------------------------------------------------- terrain
-  function hash2(x, y) {
-    var h = (x * 374761393 + y * 668265263) | 0;
-    h = (h ^ (h >>> 13)) * 1274126177 | 0;
-    return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
-  }
-
+  // Built once per map by art.js; the fog layer is one pixel per tile.
   function buildTerrain() {
-    var T = 8;  // pixels per tile in the cached layer
-    terrainCanvas = document.createElement('canvas');
-    terrainCanvas.width = rep.w * T;
-    terrainCanvas.height = rep.h * T;
-    var g = terrainCanvas.getContext('2d');
-    for (var y = 0; y < rep.h; y++)
-      for (var x = 0; x < rep.w; x++) {
-        var t = rep.terrain[y * rep.w + x], n = hash2(x, y);
-        if (t === 0) {
-          var v = Math.round(n * 14) - 7;
-          g.fillStyle = 'rgb(' + (214 + v) + ',' + (186 + v) + ',' + (140 + v) + ')';
-          g.fillRect(x * T, y * T, T, T);
-          if (n > 0.86) {  // scattered pebbles
-            g.fillStyle = 'rgba(120,90,60,.35)';
-            g.fillRect(x * T + 2 + Math.floor(n * 30) % 4, y * T + 3, 1, 1);
-          }
-        } else if (t === 1) {
-          g.fillStyle = '#6e5646';
-          g.fillRect(x * T, y * T, T, T);
-          g.fillStyle = '#8a6d58';
-          g.fillRect(x * T, y * T, T, 2);
-          g.fillStyle = '#4e3c30';
-          g.fillRect(x * T, y * T + T - 1, T, 1);
-        } else {
-          g.fillStyle = n > 0.5 ? '#5a9aa8' : '#5494a2';
-          g.fillRect(x * T, y * T, T, T);
-        }
-      }
+    terrain = Art.buildTerrain(rep.w, rep.h, rep.terrain);
+    fogCanvas = document.createElement('canvas');
+    fogCanvas.width = rep.w + 2;   // a one-tile border repeats the edge,
+    fogCanvas.height = rep.h + 2;  // so the blur does not lighten it
   }
 
   // --------------------------------------------------------------- frames
@@ -733,137 +776,148 @@
   }
 
   // ----------------------------------------------------------------- draw
+  // How tall each kind of building stands in tilt mode, in tiles.
+  var ROLE_HEIGHT = { hq: 1.25, trainer: 0.75, shelter: 0.6, depot: 0.4 };
+  var ROLE_WALL = { hq: '#8b8379', trainer: '#9c8a74', shelter: '#7a5a3a', depot: '#6b5a47' };
+  function team(owner) { return COLORS.p[owner] || '#888888'; }
+  function bHeight(k, e) {
+    var h = ROLE_HEIGHT[roleOf(k)] || 0.6;
+    return e.built ? h : h * Math.max(0.06, e.progress / Math.max(1, k.buildTicks));
+  }
+
   function draw() {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = '#1c1611';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     if (!rep) return;
-    ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(terrainCanvas, view.ox, view.oy, view.tile * rep.w, view.tile * rep.h);
     var cur = currentEntities(), frame = cur.frame;
     var byId = new Map();
     cur.list.forEach(function (d) { byId.set(d.e.id, d); });
-    var order = { n: 0, b: 1, u: 2 };
-    cur.list.sort(function (a, b) { return order[rep.kinds[a.e.kind].cat] - order[rep.kinds[b.e.kind].cat]; });
+    var rect = proj.visibleRect(rep.w, rep.h, 3);
+    // Ground: the board (tilt), terrain, water shimmer, decals.
+    if (!proj.isTop()) {
+      Art.drawPrism(ctx, proj, 0, 0, rep.w, rep.h, -0.9, 0, '#5a4636', null);
+    }
+    proj.ground(ctx);
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(terrain.canvas, 0, 0, rep.w, rep.h);
+    Art.drawWater(ctx, terrain.waterTiles, animT, rect);
+    fx.drawGround(ctx, proj);
+    // Resource nodes lie on the ground, under the fog; buildings and
+    // units stand above it.
+    var things = [];
     cur.list.forEach(function (d) {
+      var k = rep.kinds[d.e.kind], x = d.x / sub(), y = d.y / sub(), m = k.size / 2 + 2;
       if (!canSee(frame, fogView, d.e)) return;
-      var k = rep.kinds[d.e.kind];
+      if (x < rect.x0 - m || x > rect.x1 + m || y < rect.y0 - m || y > rect.y1 + m) return;
       if (k.cat === 'n') drawNode(d, k);
-      else if (k.cat === 'b') drawBuilding(d, k);
+      else things.push(d);
     });
     if (fogView) drawFog(frame);
-    cur.list.forEach(function (d) {
+    drawRings(byId, frame);
+    // Back to front: top-down, buildings first, then units by row;
+    // tilted, by depth into the screen.
+    if (proj.isTop()) {
+      things.sort(function (a, b) {
+        var ca = rep.kinds[a.e.kind].cat, cb = rep.kinds[b.e.kind].cat;
+        return ca !== cb ? (ca === 'b' ? -1 : 1) : a.y - b.y;
+      });
+    } else {
+      things.forEach(function (d) {
+        var k = rep.kinds[d.e.kind], x = d.x / sub(), y = d.y / sub();
+        // A building sorts by its nearest edge, so units behind it stay
+        // behind it.
+        d.depth = proj.depth(x, y) + (k.cat === 'b' ? k.size * 0.35 : 0);
+      });
+      things.sort(function (a, b) { return a.depth - b.depth; });
+    }
+    things.forEach(function (d) {
       var k = rep.kinds[d.e.kind];
-      if (k.cat === 'u' && canSee(frame, fogView, d.e)) drawUnit(d, k);
+      if (k.cat === 'b') drawBuilding(d, k);
+      else drawUnit(d, k, byId);
     });
-    drawSelection(byId, frame);
+    fx.drawAir(ctx, proj, view.dpr);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    drawDayTint(things);
+    things.forEach(function (d) { drawBar(d, rep.kinds[d.e.kind]); });
+    drawOrders(byId);
+    drawRallies(byId, frame);
     if (placing >= 0 && mouse.in) drawGhost();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
     if (drag) {
+      ctx.fillStyle = 'rgba(255,233,168,.08)';
+      ctx.fillRect(Math.min(drag.x0, drag.x1), Math.min(drag.y0, drag.y1),
+                   Math.abs(drag.x1 - drag.x0), Math.abs(drag.y1 - drag.y0));
       ctx.strokeStyle = '#ffe9a8';
-      ctx.lineWidth = 1;
+      ctx.lineWidth = Math.max(1, view.dpr);
       ctx.strokeRect(Math.min(drag.x0, drag.x1), Math.min(drag.y0, drag.y1),
                      Math.abs(drag.x1 - drag.x0), Math.abs(drag.y1 - drag.y0));
     }
-    drawRallies(byId, frame);
     drawMinimap(frame, cur.list);
     if (rep.end && Math.floor(headTick) >= rep.end.tick) drawBanner(result(rep.end.winner));
     else if (live && livePaused) drawPaused();
   }
 
+  // Fog: one pixel per tile, drawn smoothed, so its edges are soft.
+  var fogImg = null, fogSoft = null;
   function drawFog(frame) {
-    var p = fogView, t = view.tile;
-    var vis = frame.vis[p], exp = frame.exp[p];
-    for (var y = 0; y < rep.h; y++)
-      for (var x = 0; x < rep.w; x++) {
-        var i = y * rep.w + x;
-        if (vis[i]) continue;
-        ctx.fillStyle = exp[i] ? 'rgba(20,14,10,.5)' : COLORS.unexplored;
-        ctx.fillRect(Math.floor(view.ox + x * t), Math.floor(view.oy + y * t), Math.ceil(t) + 1, Math.ceil(t) + 1);
+    var vis = frame.vis[fogView], exp = frame.exp[fogView], W2 = rep.w + 2, H2 = rep.h + 2;
+    var g = fogCanvas.getContext('2d');
+    if (!fogImg || fogImg.width !== W2 || fogImg.height !== H2) fogImg = g.createImageData(W2, H2);
+    var px = fogImg.data;
+    for (var y = 0; y < H2; y++)
+      for (var x = 0; x < W2; x++) {
+        var i = Math.min(rep.h - 1, Math.max(0, y - 1)) * rep.w + Math.min(rep.w - 1, Math.max(0, x - 1));
+        var o = (y * W2 + x) * 4;
+        px[o] = 20; px[o + 1] = 14; px[o + 2] = 10;
+        px[o + 3] = vis[i] ? 0 : exp[i] ? 128 : 255;
       }
+    g.putImageData(fogImg, 0, 0);
+    // Blur it up to four pixels per tile: soft, round edges.
+    if (!fogSoft || fogSoft.width !== W2 * 4 || fogSoft.height !== H2 * 4) {
+      fogSoft = document.createElement('canvas');
+      fogSoft.width = W2 * 4;
+      fogSoft.height = H2 * 4;
+    }
+    var fs = fogSoft.getContext('2d');
+    fs.clearRect(0, 0, fogSoft.width, fogSoft.height);
+    fs.imageSmoothingEnabled = true;
+    fs.filter = 'blur(2px)';
+    fs.drawImage(fogCanvas, 0, 0, fogSoft.width, fogSoft.height);
+    fs.filter = 'none';
+    proj.ground(ctx);
+    ctx.imageSmoothingEnabled = true;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, 0, rep.w, rep.h);
+    ctx.clip();
+    ctx.drawImage(fogSoft, -1, -1, W2, H2);
+    ctx.restore();
   }
-
-  function px(v) { return Math.max(1, v); }
 
   function drawNode(d, k) {
-    var t = view.tile, s = k.size * t;
-    var x = sx(d.e.x), y = sy(d.e.y), r = s * 0.42, res = k.resource;
-    ctx.lineWidth = px(t / 10);
-    ctx.strokeStyle = COLORS.resDark[res] || '#000';
-    ctx.fillStyle = COLORS.res[res] || '#ccc';
-    ctx.beginPath();
-    if (res === 0) {            // spring: round pool
-      ctx.arc(x, y, r, 0, Math.PI * 2);
-    } else if (res === 1) {     // wreck heap: jagged pile
-      ctx.moveTo(x - r, y + r * 0.8);
-      ctx.lineTo(x - r * 0.5, y - r * 0.4);
-      ctx.lineTo(x - r * 0.1, y + r * 0.1);
-      ctx.lineTo(x + r * 0.3, y - r * 0.9);
-      ctx.lineTo(x + r, y + r * 0.8);
-      ctx.closePath();
-    } else if (res === 2) {     // salt pan: flat diamond
-      ctx.moveTo(x, y - r * 0.7);
-      ctx.lineTo(x + r, y);
-      ctx.lineTo(x, y + r * 0.7);
-      ctx.lineTo(x - r, y);
-      ctx.closePath();
-    } else {                    // dry garden: clump of three
-      ctx.arc(x - r * 0.45, y + r * 0.25, r * 0.45, 0, Math.PI * 2);
-      ctx.moveTo(x + r * 0.9, y + r * 0.25);
-      ctx.arc(x + r * 0.45, y + r * 0.25, r * 0.45, 0, Math.PI * 2);
-      ctx.moveTo(x + r * 0.45, y - r * 0.4);
-      ctx.arc(x, y - r * 0.4, r * 0.45, 0, Math.PI * 2);
-    }
-    ctx.fill();
-    ctx.stroke();
-  }
-
-  function shade(hex, f) {
-    var n = parseInt(hex.slice(1), 16);
-    var r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
-    return 'rgb(' + Math.round(r * f) + ',' + Math.round(g * f) + ',' + Math.round(b * f) + ')';
+    var e = d.e, m = nodeMax.get(e.id) || 0;
+    if (e.amount > m) { m = e.amount; nodeMax.set(e.id, m); }
+    proj.at(ctx, d.x / sub(), d.y / sub(), 0);
+    Art.drawNode(ctx, k.resource, k.size, m ? e.amount / m : 1, animT, e.id);
   }
 
   function drawBuilding(d, k) {
-    var t = view.tile, e = d.e, s = k.size * t;
-    var x0 = sx(e.x) - s / 2, y0 = sy(e.y) - s / 2, pc = COLORS.p[e.owner] || '#888';
-    var inset = Math.max(1, t * 0.08);
-    ctx.globalAlpha = e.built ? 1 : 0.45;
-    ctx.fillStyle = shade(pc, 0.72);
-    ctx.fillRect(x0 + inset, y0 + inset, s - 2 * inset, s - 2 * inset);
-    ctx.globalAlpha = 1;
-    ctx.lineWidth = px(t / 8);
-    ctx.strokeStyle = COLORS.outline;
-    if (!e.built) ctx.setLineDash([Math.max(2, t / 3), Math.max(2, t / 4)]);
-    ctx.strokeRect(x0 + inset, y0 + inset, s - 2 * inset, s - 2 * inset);
-    ctx.setLineDash([]);
-    // Role glyph in the player's colour.
-    var cx = x0 + s / 2, cy = y0 + s / 2, g = s * 0.28;
-    ctx.fillStyle = pc;
-    ctx.strokeStyle = pc;
-    ctx.lineWidth = px(t / 5);
-    var role = roleOf(k);
-    ctx.beginPath();
-    if (role === 'hq') {                    // keep: square with a tower dot
-      ctx.fillRect(cx - g, cy - g, 2 * g, 2 * g);
-      ctx.fillStyle = '#f1e6d2';
-      ctx.beginPath();
-      ctx.arc(cx, cy, g * 0.45, 0, Math.PI * 2);
-      ctx.fill();
-    } else if (role === 'shelter') {        // roof
-      ctx.moveTo(cx - g * 1.2, cy + g * 0.6);
-      ctx.lineTo(cx, cy - g);
-      ctx.lineTo(cx + g * 1.2, cy + g * 0.6);
-      ctx.closePath();
-      ctx.fill();
-    } else if (role === 'depot') {          // stacked bars
-      for (var i = -1; i <= 1; i++) ctx.fillRect(cx - g, cy + i * g * 0.7 - g * 0.2, 2 * g, g * 0.4);
-    } else if (role === 'trainer') {        // crossed blades
-      ctx.moveTo(cx - g, cy - g); ctx.lineTo(cx + g, cy + g);
-      ctx.moveTo(cx + g, cy - g); ctx.lineTo(cx - g, cy + g);
-      ctx.stroke();
+    var e = d.e, x = d.x / sub(), y = d.y / sub(), role = roleOf(k);
+    var o = { team: team(e.owner), built: e.built, progress: k.buildTicks ? e.progress / k.buildTicks : 1,
+              hp: e.hp / k.hp, t: animT, id: e.id };
+    var z = 0;
+    if (!proj.isTop()) {
+      z = bHeight(k, e);
+      var hs = k.size * 0.45;
+      Art.drawPrism(ctx, proj, x - hs, y - hs, x + hs, y + hs, 0, z, ROLE_WALL[role] || '#8d8378',
+                    e.built ? o.team : null);
     }
-    if (!e.built && k.buildTicks > 0) bar(x0 + inset, y0 + s - inset - Math.max(2, t * 0.3), s - 2 * inset, e.progress / k.buildTicks, '#e0a458');
-    else if (e.hp < k.hp) bar(x0 + inset, y0 - Math.max(3, t * 0.35), s - 2 * inset, e.hp / k.hp, null);
+    proj.at(ctx, x, y, z);
+    Art.drawBuilding(ctx, role, k.size, o);
+    // Smoke from a burning building.
+    if (e.built && o.hp < 0.5 && Math.random() < drawDt * (o.hp < 0.25 ? 7 : 2.5))
+      fx.smoke(x + (Math.random() - 0.5) * k.size * 0.5, y + (Math.random() - 0.5) * k.size * 0.5, z + 0.3);
   }
 
   function roleOf(k) {
@@ -873,12 +927,11 @@
     if (k.pop > 0) return 'shelter';
     return '';
   }
-
-  function unitShape(k) {
-    if (k.carry > 0) return 'circle';           // worker
-    if (k.range > 0) return 'triangle';         // ranged
-    if (k.key.indexOf('fast') === 0) return 'diamond';
-    return 'square';                            // melee and others
+  function unitRole(k) {
+    if (k.carry > 0) return 'worker';
+    if (k.range > 0) return 'slinger';
+    if (k.key.indexOf('fast') === 0) return 'rider';
+    return 'breaker';
   }
 
   // Drawn unit size in canvas px: well above the body radius so units
@@ -888,130 +941,228 @@
     var t = view.tile, body = k.radius / sub() * t;
     return Math.max(5 * view.dpr, body * (k.carry > 0 ? 1.6 : 1.9));
   }
-  function unitPath(shape, x, y, r) {
-    ctx.beginPath();
-    if (shape === 'circle') {
-      ctx.arc(x, y, r * 0.85, 0, Math.PI * 2);
-    } else if (shape === 'triangle') {
-      ctx.moveTo(x, y - r);
-      ctx.lineTo(x + r * 0.95, y + r * 0.75);
-      ctx.lineTo(x - r * 0.95, y + r * 0.75);
-      ctx.closePath();
-    } else if (shape === 'diamond') {
-      ctx.moveTo(x, y - r * 1.1);
-      ctx.lineTo(x + r * 1.1, y);
-      ctx.lineTo(x, y + r * 1.1);
-      ctx.lineTo(x - r * 1.1, y);
-      ctx.closePath();
-    } else {
-      ctx.rect(x - r * 0.8, y - r * 0.8, r * 1.6, r * 1.6);
+  function unitLift() { return proj.isTop() ? 0 : 0.12; }
+
+  function drawUnit(d, k, byId) {
+    var e = d.e, x = d.x / sub(), y = d.y / sub(), role = unitRole(k);
+    var face = null, working = false, aiming = false, tgt = e.target ? byId.get(e.target) : null;
+    if (tgt && (e.order === 2 || e.order === 4 || e.order === 5)) {
+      var tx = tgt.x / sub(), ty = tgt.y / sub(), dist = Math.hypot(tx - x, ty - y);
+      var reach = (rep.kinds[tgt.e.kind].size || 0) / 2 + 0.9;
+      face = Math.atan2(ty - y, tx - x);
+      working = (e.order === 2 || e.order === 5) && dist < reach;
+      aiming = e.order === 4 && k.range > 0 && dist < k.range / sub() + 1.5;
     }
+    var a = fx.stepUnit(e.id, x, y, face, drawDt, role === 'rider', true);
+    var rT = unitDrawR(k) / view.tile;
+    var bob = a.moving ? Math.abs(Math.sin(a.walk)) : 0;
+    proj.at(ctx, x, y, unitLift() + bob * 0.05);
+    if (bob) ctx.scale(1 + bob * 0.05, 1 + bob * 0.05);
+    Art.drawUnit(ctx, role, rT, {
+      team: team(e.owner), facing: a.facing, walk: a.walk, moving: a.moving,
+      carry: k.carry ? e.carry / k.carry : 0, carryRes: e.carryKind, swing: a.swing,
+      aiming: aiming, working: working, t: animT, id: e.id, lod: unitDrawR(k) < 8 * view.dpr
+    });
   }
-  function drawUnit(d, k) {
-    var t = view.tile, e = d.e;
-    var x = sx(d.x), y = sy(d.y);
-    var r = unitDrawR(k);
-    var pc = COLORS.p[e.owner] || '#888';
-    var shape = unitShape(k);
-    ctx.fillStyle = pc;
-    ctx.strokeStyle = COLORS.outline;
-    ctx.lineWidth = Math.max(1, r / 4);
-    unitPath(shape, x, y, r);
-    ctx.fill();
-    ctx.stroke();
-    // A light inner ring: units must not read as resources (player 2's
-    // blue Salvagers looked like Seep Springs).
-    ctx.strokeStyle = 'rgba(255,248,232,.85)';
-    ctx.lineWidth = Math.max(1, r / 7);
-    unitPath(shape, x, y, r * 0.62);
-    ctx.stroke();
-    if (e.carry > 0) {
-      ctx.fillStyle = COLORS.res[e.carryKind] || '#fff';
-      ctx.beginPath();
-      ctx.arc(x + r * 0.6, y - r * 0.6, Math.max(1.5, r * 0.4), 0, Math.PI * 2);
-      ctx.fill();
+
+  // Health bars, upright over the thing, in screen space.
+  function drawBar(d, k) {
+    var e = d.e;
+    if (e.hp >= k.hp && !(k.cat === 'b' && !e.built)) return;
+    if (k.cat === 'b' && !e.built) return;  // the scaffold shows progress
+    var x = d.x / sub(), y = d.y / sub(), p, w;
+    if (k.cat === 'b') {
+      p = proj.toScreen(x, y - k.size / 2, proj.isTop() ? 0 : bHeight(k, e) + 0.2);
+      w = k.size * view.tile * 0.8;
+      p.y -= Math.max(4, view.tile * 0.2);
+    } else {
+      var r = unitDrawR(k);
+      p = proj.toScreen(x, y, unitLift());
+      p.y -= r + Math.max(4, r * 0.5);
+      w = 2 * r;
     }
-    if (e.hp < k.hp) bar(x - r, y - r - Math.max(3, r * 0.6), 2 * r, e.hp / k.hp, null);
+    bar(p.x - w / 2, p.y, w, e.hp / k.hp, null);
   }
 
   function bar(x, y, w, f, color) {
-    var h = Math.max(2, view.tile * 0.22);
-    ctx.fillStyle = 'rgba(0,0,0,.6)';
-    ctx.fillRect(x, y, w, h);
-    ctx.fillStyle = color || (f > 0.5 ? '#6fcf50' : f > 0.25 ? '#e6c229' : '#e5533d');
+    var h = Math.max(3 * view.dpr, view.tile * 0.12);
+    ctx.fillStyle = 'rgba(15,10,6,.75)';
+    ctx.fillRect(x - 1, y - 1, w + 2, h + 2);
+    ctx.fillStyle = color || (f > 0.5 ? '#7bd35a' : f > 0.25 ? '#e6c229' : '#e5533d');
     ctx.fillRect(x, y, w * Math.max(0, Math.min(1, f)), h);
+    ctx.fillStyle = 'rgba(255,255,255,.25)';
+    ctx.fillRect(x, y, w * Math.max(0, Math.min(1, f)), Math.max(1, h * 0.35));
   }
 
-  function drawSelection(byId, frame) {
+  // Selection and hover rings, on the ground under each thing.
+  function drawRings(byId, frame) {
     // Drop what is gone or out of sight: an enemy that walks into the
     // fog must not stay outlined and described (Peggy F4).
     selected = selected.filter(function (id) { return byId.has(id) && canSee(frame, fogView, byId.get(id).e); });
+    var show = selected.slice();
+    if (hoverId && show.indexOf(hoverId) < 0 && byId.has(hoverId) && canSee(frame, fogView, byId.get(hoverId).e)) show.push(hoverId);
+    show.forEach(function (id) {
+      var d = byId.get(id), e = d.e, k = rep.kinds[e.kind], hover = selected.indexOf(id) < 0;
+      var col = k.cat === 'n' ? '#f4f1ea' : (live ? e.owner === 1 : true) ? '#ffe14d' : '#ff6b5a';
+      if (live && e.owner && e.owner !== 1) col = '#ff6b5a';
+      var x = d.x / sub(), y = d.y / sub();
+      proj.at(ctx, x, y, 0);
+      ctx.globalAlpha = hover ? 0.45 : 1;
+      ctx.strokeStyle = col;
+      if (k.cat === 'u') {
+        var r = unitDrawR(k) / view.tile * 0.95 + 0.06;
+        ctx.fillStyle = col;
+        ctx.globalAlpha = hover ? 0.1 : 0.16;
+        ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill();
+        ctx.globalAlpha = hover ? 0.45 : 1;
+        ctx.lineWidth = Math.max(1.5 * view.dpr / view.tile, 0.05);
+        ctx.setLineDash([r * 0.5, r * 0.28]);
+        ctx.lineDashOffset = -animT * 0.5;
+        ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.stroke();
+        ctx.setLineDash([]);
+      } else {
+        // Corner brackets around the footprint.
+        var h = k.size / 2 + 0.06, c = Math.min(0.45, k.size * 0.2);
+        ctx.lineWidth = Math.max(2 * view.dpr / view.tile, 0.07);
+        ctx.beginPath();
+        [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(function (s) {
+          ctx.moveTo(s[0] * h, s[1] * (h - c));
+          ctx.lineTo(s[0] * h, s[1] * h);
+          ctx.lineTo(s[0] * (h - c), s[1] * h);
+        });
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+    });
+  }
+
+  // Where each selected unit is headed: a dashed line and a marker.
+  function drawOrders(byId) {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
     selected.forEach(function (id) {
-      var d = byId.get(id), k = rep.kinds[d.e.kind], t = view.tile;
-      var x = sx(d.x), y = sy(d.y);
-      ctx.strokeStyle = '#ffe14d';
-      ctx.lineWidth = Math.max(1.5, t / 8);
-      ctx.beginPath();
-      if (k.cat === 'u') ctx.arc(x, y, unitDrawR(k) + Math.max(2, t / 8), 0, Math.PI * 2);
-      else ctx.rect(x - k.size * t / 2 - 2, y - k.size * t / 2 - 2, k.size * t + 4, k.size * t + 4);
-      ctx.stroke();
-      // Where it is headed.
-      var e = d.e, tx = null, ty = null, col = '#ffe14d';
-      if (e.order === 1) { tx = sx((e.ox + 0.5) * sub()); ty = sy((e.oy + 0.5) * sub()); }
+      var d = byId.get(id);
+      if (!d) return;
+      var k = rep.kinds[d.e.kind], e = d.e;
+      if (k.cat !== 'u') return;
+      var p = scr(d.x, d.y), q = null, col = '#ffe14d';
+      if (e.order === 1) q = scr((e.ox + 0.5) * sub(), (e.oy + 0.5) * sub());
       else if (e.target && byId.has(e.target)) {
         var td = byId.get(e.target);
-        tx = sx(td.x); ty = sy(td.y);
+        q = scr(td.x, td.y);
         if (e.order === 4) col = '#ff6b5a';
+        else if (e.order === 2) col = '#bfe3ff';
       }
-      if (tx !== null && k.cat === 'u') {
+      if (!q) return;
+      ctx.strokeStyle = col;
+      ctx.globalAlpha = 0.55;
+      ctx.lineWidth = Math.max(1, view.tile / 14);
+      ctx.setLineDash([4 * view.dpr, 5 * view.dpr]);
+      ctx.lineDashOffset = -animT * 12 * view.dpr;
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y);
+      ctx.lineTo(q.x, q.y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.globalAlpha = 1;
+      if (e.order === 1) {
+        var s = Math.max(3 * view.dpr, view.tile * 0.15);
         ctx.strokeStyle = col;
-        ctx.globalAlpha = 0.6;
-        ctx.lineWidth = Math.max(1, t / 12);
-        ctx.setLineDash([4, 4]);
+        ctx.lineWidth = Math.max(1.5, view.tile / 12);
         ctx.beginPath();
-        ctx.moveTo(x, y);
-        ctx.lineTo(tx, ty);
+        ctx.moveTo(q.x - s, q.y - s); ctx.lineTo(q.x + s, q.y + s);
+        ctx.moveTo(q.x + s, q.y - s); ctx.lineTo(q.x - s, q.y + s);
         ctx.stroke();
-        ctx.setLineDash([]);
-        ctx.globalAlpha = 1;
       }
     });
   }
 
+  // The light of the day: a gentle multiply over the scene that runs
+  // through noon, a golden afternoon, dusk, a blue night and dawn, with
+  // the clock of the match (Fx.dayTint); at night, lamps glow at the
+  // finished buildings. Toggle: the Day button (opts.day).
+  var lastTint = null;
+  function drawDayTint(things) {
+    lastTint = null;
+    if (!opts.day) return;
+    var dt = Fx.dayTint(Math.floor(headTick));
+    lastTint = dt;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalCompositeOperation = 'multiply';
+    ctx.fillStyle = dt.col;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.globalCompositeOperation = 'source-over';
+    if (dt.night < 0.08) return;
+    ctx.globalCompositeOperation = 'lighter';
+    things.forEach(function (d) {
+      var k = rep.kinds[d.e.kind];
+      if (k.cat !== 'b' || !d.e.built) return;
+      var x = d.x / sub(), y = d.y / sub(), p = proj.toScreen(x, y + k.size * 0.3, 0);
+      var fl = 0.85 + 0.15 * Math.sin(animT * 9 + d.e.id) * Math.sin(animT * 5.3 + d.e.id * 2);
+      var r = k.size * view.tile * 0.9 * fl;
+      var g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, r);
+      g.addColorStop(0, 'rgba(255,170,80,' + (0.32 * dt.night).toFixed(3) + ')');
+      g.addColorStop(1, 'rgba(255,120,40,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(p.x - r, p.y - r, 2 * r, 2 * r);
+    });
+    ctx.globalCompositeOperation = 'source-over';
+  }
+
   function drawPaused() {
     var d = view.dpr, cx = canvas.width / 2, cy = canvas.height * 0.4;
-    ctx.font = 'bold ' + Math.round(34 * d) + 'px Segoe UI, sans-serif';
-    var w = ctx.measureText('PAUSED').width + 50 * d;
-    ctx.fillStyle = 'rgba(10,6,4,.7)';
-    ctx.fillRect(cx - w / 2, cy - 30 * d, w, 60 * d);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.font = 'bold ' + Math.round(34 * d) + 'px Bahnschrift, "Segoe UI", sans-serif';
+    var w = ctx.measureText('PAUSED').width + 70 * d;
+    plate(cx - w / 2, cy - 32 * d, w, 64 * d, '#e0a458');
     ctx.fillStyle = '#ffe9a8';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText('PAUSED', cx, cy);
-    ctx.font = Math.round(13 * d) + 'px Segoe UI, sans-serif';
-    ctx.fillText('Space or Resume to continue', cx, cy + 44 * d);
+    ctx.font = Math.round(13 * d) + 'px Bahnschrift, "Segoe UI", sans-serif';
+    ctx.fillStyle = '#f1e6d2';
+    ctx.fillText('Space or Resume to continue', cx, cy + 50 * d);
+  }
+
+  // A weathered metal plate: a dark panel with a rim, corner rivets.
+  function plate(x, y, w, h, rim) {
+    var d = view.dpr;
+    var g = ctx.createLinearGradient(0, y, 0, y + h);
+    g.addColorStop(0, 'rgba(62,50,40,.94)');
+    g.addColorStop(1, 'rgba(26,19,14,.94)');
+    ctx.fillStyle = g;
+    ctx.fillRect(x, y, w, h);
+    ctx.strokeStyle = rim;
+    ctx.lineWidth = 2 * d;
+    ctx.strokeRect(x + d, y + d, w - 2 * d, h - 2 * d);
+    ctx.fillStyle = 'rgba(200,180,150,.6)';
+    [[x + 7 * d, y + 7 * d], [x + w - 7 * d, y + 7 * d], [x + 7 * d, y + h - 7 * d], [x + w - 7 * d, y + h - 7 * d]].forEach(function (p) {
+      ctx.beginPath(); ctx.arc(p[0], p[1], 2 * d, 0, Math.PI * 2); ctx.fill();
+    });
   }
 
   // Rally points of the selected buildings: a dashed line and a flag.
   function drawRallies(byId, frame) {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
     selected.forEach(function (id) {
       var d = byId.get(id);
       if (!d || !d.e.rally || rep.kinds[d.e.kind].cat !== 'b') return;
       if (fogView && d.e.owner !== fogView) return;
-      var t = view.tile, x0 = sx(d.x), y0 = sy(d.y), ra = d.e.rally;
-      var x1 = view.ox + (ra.x + 0.5) * t, y1 = view.oy + (ra.y + 0.5) * t;
+      var t = view.tile, p0 = scr(d.x, d.y), ra = d.e.rally;
+      var p1 = proj.toScreen(ra.x + 0.5, ra.y + 0.5, 0), x0 = p0.x, y0 = p0.y, x1 = p1.x, y1 = p1.y;
       ctx.strokeStyle = '#ffe14d';
       ctx.globalAlpha = 0.7;
       ctx.lineWidth = Math.max(1, t / 12);
-      ctx.setLineDash([3, 5]);
+      ctx.setLineDash([3 * view.dpr, 5 * view.dpr]);
+      ctx.lineDashOffset = -animT * 10 * view.dpr;
       ctx.beginPath();
       ctx.moveTo(x0, y0);
       ctx.lineTo(x1, y1);
       ctx.stroke();
       ctx.setLineDash([]);
       ctx.globalAlpha = 1;
-      var h = Math.max(10, t * 1.1);
+      var h = Math.max(10, t * 1.1), wv = Math.sin(animT * 5) * h * 0.06;
       ctx.lineWidth = Math.max(1.5, t / 8);
+      ctx.strokeStyle = '#3b2c1e';
       ctx.beginPath();
       ctx.moveTo(x1, y1);
       ctx.lineTo(x1, y1 - h);
@@ -1019,8 +1170,8 @@
       ctx.fillStyle = COLORS.p[d.e.owner] || '#ffe14d';
       ctx.beginPath();
       ctx.moveTo(x1, y1 - h);
-      ctx.lineTo(x1 + h * 0.7, y1 - h * 0.78);
-      ctx.lineTo(x1, y1 - h * 0.55);
+      ctx.quadraticCurveTo(x1 + h * 0.35, y1 - h * 0.85 + wv, x1 + h * 0.7, y1 - h * 0.78 + wv);
+      ctx.quadraticCurveTo(x1 + h * 0.35, y1 - h * 0.62 - wv, x1, y1 - h * 0.55);
       ctx.closePath();
       ctx.fill();
     });
@@ -1028,23 +1179,20 @@
 
   function drawBanner(r) {
     var d = view.dpr, cx = canvas.width / 2, cy = canvas.height * 0.4;
-    ctx.font = 'bold ' + Math.round(40 * d) + 'px Segoe UI, sans-serif';
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.font = 'bold ' + Math.round(44 * d) + 'px Bahnschrift, "Segoe UI", sans-serif';
     var w1 = ctx.measureText(r.title).width;
-    ctx.font = Math.round(17 * d) + 'px Segoe UI, sans-serif';
-    var w = Math.max(w1, ctx.measureText(r.detail).width) + 60 * d;
-    ctx.fillStyle = 'rgba(10,6,4,.82)';
-    ctx.fillRect(cx - w / 2, cy - 48 * d, w, 96 * d);
-    ctx.strokeStyle = r.color;
-    ctx.lineWidth = 2 * d;
-    ctx.strokeRect(cx - w / 2, cy - 48 * d, w, 96 * d);
+    ctx.font = Math.round(17 * d) + 'px Bahnschrift, "Segoe UI", sans-serif';
+    var w = Math.max(w1, ctx.measureText(r.detail).width) + 80 * d;
+    plate(cx - w / 2, cy - 54 * d, w, 108 * d, r.color);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = r.color;
-    ctx.font = 'bold ' + Math.round(40 * d) + 'px Segoe UI, sans-serif';
+    ctx.font = 'bold ' + Math.round(44 * d) + 'px Bahnschrift, "Segoe UI", sans-serif';
     ctx.fillText(r.title, cx, cy - 14 * d);
     ctx.fillStyle = '#f1e6d2';
-    ctx.font = Math.round(17 * d) + 'px Segoe UI, sans-serif';
-    ctx.fillText(r.detail, cx, cy + 26 * d);
+    ctx.font = Math.round(17 * d) + 'px Bahnschrift, "Segoe UI", sans-serif';
+    ctx.fillText(r.detail, cx, cy + 28 * d);
   }
 
   // ------------------------------------------------------------ HUD, info
@@ -1273,13 +1421,23 @@
   }
 
   function drawGhost() {
-    var k = rep.kinds[placing], g = ghostTile(), t = view.tile;
+    var k = rep.kinds[placing], g = ghostTile();
     var ok = !placeProblem(g);
-    ctx.fillStyle = ok ? 'rgba(120,220,120,.35)' : 'rgba(230,80,60,.4)';
-    ctx.fillRect(view.ox + g.x * t, view.oy + g.y * t, k.size * t, k.size * t);
+    // The building itself, see-through, then a green or red footprint.
+    proj.at(ctx, g.x + k.size / 2, g.y + k.size / 2, 0);
+    ctx.globalAlpha = 0.5;
+    Art.drawBuilding(ctx, roleOf(k), k.size, { team: team(1), built: true, progress: 1, hp: 1, t: animT, id: 1 });
+    ctx.globalAlpha = 1;
+    proj.ground(ctx);
+    ctx.fillStyle = ok ? 'rgba(120,220,120,.28)' : 'rgba(230,80,60,.4)';
+    ctx.fillRect(g.x, g.y, k.size, k.size);
     ctx.strokeStyle = ok ? '#8fe08f' : '#ff7a6a';
-    ctx.lineWidth = 1;
-    ctx.strokeRect(view.ox + g.x * t, view.oy + g.y * t, k.size * t, k.size * t);
+    ctx.lineWidth = Math.max(0.04, 1.5 * view.dpr / view.tile);
+    ctx.setLineDash([0.25, 0.12]);
+    ctx.lineDashOffset = -animT * 0.4;
+    ctx.strokeRect(g.x, g.y, k.size, k.size);
+    ctx.setLineDash([]);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
   }
 
   // ------------------------------------------------------------ picking
@@ -1297,7 +1455,13 @@
         hits.push({ e: d.e, key: dist - 1e9 });  // units win over what they stand on
       } else {
         var half = k.size * sub() / 2;
-        if (Math.abs(dx) > half || Math.abs(dy) > half) return;
+        if (Math.abs(dx) > half || Math.abs(dy) > half) {
+          // Tilted, a building's roof stands above its footprint: test
+          // the point under the cursor at roof height too.
+          if (proj.isTop() || k.cat !== 'b') return;
+          var g2 = proj.toGround(px_, py_ + bHeight(k, d.e) * proj.tile * proj.h);
+          if (Math.abs(g2.x * sub() - d.x) > half || Math.abs(g2.y * sub() - d.y) > half) return;
+        }
         hits.push({ e: d.e, key: dist });
       }
     });
@@ -1376,7 +1540,7 @@
     if (ev.button === 1) panDrag = null;
     if (ev.button === 0) miniDrag = false;
     if (!drag || ev.button !== 0) return;
-    var d = drag;
+    var d = drag, before = selected.join();
     drag = null;
     var small = Math.abs(d.x1 - d.x0) < 5 * view.dpr && Math.abs(d.y1 - d.y0) < 5 * view.dpr;
     if (small) {
@@ -1400,6 +1564,7 @@
       });
       selected = ev.shiftKey ? selected.concat(picked.filter(function (id) { return selected.indexOf(id) < 0; })) : picked;
     }
+    if (selected.length && selected.join() !== before) Sfx.play('select');
     updateBuildPanel();
   });
 
@@ -1415,6 +1580,11 @@
       .filter(function (e) { return e && e.owner === 1 && rep.kinds[e.kind].cat === 'b'; });
   }
 
+  // Where a right-click order goes: a shrinking marker and a click.
+  function cmdMark(col, x, y) {
+    fx.marker(x, y, col);
+    Sfx.play('command');
+  }
   function rightClick(p, queue) {
     var units = ownSelected();
     if (!units.length) {
@@ -1427,6 +1597,7 @@
       if (rx < 0 || ry < 0 || rx >= rep.w || ry >= rep.h) return;
       var nodeId = t0 && rep.kinds[t0.kind].cat === 'n' ? t0.id : 0;
       send({ type: 'rally', units: bs.map(function (e) { return e.id; }), x: rx, y: ry, target: nodeId });
+      cmdMark('255,225,77', rx + 0.5, ry + 0.5);
       var onSelf = bs.some(function (b) { return t0 && t0.id === b.id; });
       toast(onSelf ? 'Rally point cleared' : nodeId ? 'Rally point set: new workers will gather that ' + kindName(t0.kind)
         : 'Rally point set: new units will go there', 'info');
@@ -1442,12 +1613,21 @@
         if (gatherers.length) send({ type: 'gather', units: gatherers.map(function (e) { return e.id; }), target: t.id, queue: queue });
         var others = units.filter(function (e) { return rep.kinds[e.kind].carry <= 0; });
         if (others.length) send({ type: 'move', units: others.map(function (e) { return e.id; }), x: tx, y: ty, queue: queue });
+        cmdMark('190,230,255', t.x / sub(), t.y / sub());
         return;
       }
-      if (t.owner && t.owner !== 1) { send({ type: 'attack', units: ids, target: t.id, queue: queue }); return; }
+      if (t.owner && t.owner !== 1) {
+        send({ type: 'attack', units: ids, target: t.id, queue: queue });
+        cmdMark('255,90,74', t.x / sub(), t.y / sub());
+        return;
+      }
       if (t.owner === 1 && k.cat === 'b' && !t.built) {
         var bs = units.filter(function (e) { return rep.kinds[e.kind].canBuild; });
-        if (bs.length) { send({ type: 'build', units: bs.map(function (e) { return e.id; }), target: t.id, queue: queue }); return; }
+        if (bs.length) {
+          send({ type: 'build', units: bs.map(function (e) { return e.id; }), target: t.id, queue: queue });
+          cmdMark('255,200,90', t.x / sub(), t.y / sub());
+          return;
+        }
       }
     }
     if (tx < 0 || ty < 0 || tx >= rep.w || ty >= rep.h) return;
@@ -1455,6 +1635,7 @@
     if (rep.terrain[ty * rep.w + tx] !== 0 && fr.exp[1][ty * rep.w + tx])
       toast('Cannot stand there; moving as close as possible', 'info');
     send({ type: 'move', units: ids, x: tx, y: ty, queue: queue });
+    cmdMark('160,240,140', s.x / sub(), s.y / sub());
   }
 
   window.addEventListener('keydown', function (ev) {
@@ -1609,7 +1790,12 @@
   }
   // The match is over: Pause and Concede mean nothing now, so they go
   // (Peggy, web review). New match stays.
+  var endSounded = false;
   function liveOver() {
+    if (!endSounded && rep && rep.end) {
+      endSounded = true;
+      Sfx.play(rep.end.winner === 1 ? 'victory' : 'defeat');
+    }
     $('play').hidden = true;
     if ($('concede')) $('concede').hidden = true;
   }
@@ -1657,12 +1843,62 @@
       ageToasts();
       ageGoal();
       updatePan(dt);
+      updateTurn(dt);
       updateGroupsLabel();
       updateIdle();
       updateTip();
+      observeFrames();
     }
+    animT += dt;
+    drawDt = dt;
+    fx.update(dt);
+    var t0 = performance.now();
     draw();
+    perf.push(performance.now() - t0);
+    playFxSounds();
     requestAnimationFrame(tick);
+  }
+  // Draw times of the last 120 frames, ms (RtsViewer.perf()).
+  var perf = { ms: [], push: function (v) { this.ms.push(v); if (this.ms.length > 120) this.ms.shift(); } };
+
+  // Let fx.js see each step from one frame to the next, so it can show
+  // hits, deaths and deliveries. A jump (scrubbing, a reload) resets
+  // the effects instead of replaying a burst of old events.
+  function observeFrames() {
+    var fi = frameIndex();
+    if (observedIdx < 0 || fi < observedIdx || fi - observedIdx > 8) {
+      if (observedIdx >= 0 && fi !== observedIdx) fx.reset(true);
+      observedIdx = fi;
+      return;
+    }
+    var info = {
+      kinds: rep.kinds, sub: sub(), team: team, roleOf: roleOf,
+      see: null
+    };
+    for (var i = observedIdx; i < fi; i++) {
+      var b = rep.frames[i + 1];
+      info.see = function (e) { return canSee(b, fogView, e); };
+      fx.observe(rep.frames[i], b, info);
+    }
+    observedIdx = fi;
+  }
+
+  // Sounds for what fx saw, louder near the middle of the view and
+  // panned left or right; things off screen are not heard.
+  function playFxSounds() {
+    var ev = fx.events;
+    if (!ev.length) return;
+    if (Sfx.isOn() && (live || playing) && speed <= 8) {
+      ev.forEach(function (e) {
+        var p = proj.toScreen(e.x, e.y, 0);
+        var mx = canvas.width * 0.15, my = canvas.height * 0.15;
+        if (p.x < -mx || p.y < -my || p.x > canvas.width + mx || p.y > canvas.height + my) return;
+        var pan = (p.x / canvas.width) * 2 - 1;
+        var gain = 0.35 + 0.65 * Math.min(1, (cam.zoom - 1) / 2 + 0.35);
+        Sfx.play(e.type, gain, pan * 0.7);
+      });
+    }
+    ev.length = 0;
   }
 
   // Help is folded away (round 3, Peggy N7: it made the side panel
@@ -1677,7 +1913,54 @@
     ? '<b>Goal:</b> destroy every enemy unit and building.<br>Hover over anything on the map for its name.<br><b>Play:</b> left-click or drag to select your units; right-click ground to move, a resource to gather, an enemy to attack, your unfinished building to help build. Shift queues. S stops. "." or the Idle button picks the next idle worker. Click again on a crowd for the next unit in it. Wheel or +/- zooms; arrow keys, the middle mouse button, the screen edges or the minimap move around; H goes home. Q W E R T: the Train or Build buttons (the letter is on each button). Ctrl+1-9 (or Alt+1-9) stores the selection as a group, Shift+number adds to it, the number selects it, twice looks at it. With a building selected, right-click sets its rally point. With a worker selected, pick a building on the right and click to place it. Select a building to train units.'
     : 'Hover over anything on the map for its name.<br><b>Keys:</b> space plays or pauses. Click to select; shift-click adds. Fog shows what one player could see. Wheel or +/- zooms; arrow keys, the middle mouse button or the minimap move around.';
 
+  // ---------------------------------------------------------- view tools
+  // Top-bar toggles: sound (off by default), the day light, and the
+  // tilted camera with its turn buttons. Each is remembered.
+  var SPEAKER = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M2 6h3l4-3v10l-4-3H2z" fill="currentColor"/>' +
+    '<path class="waves" d="M11 5.5q1.6 2.5 0 5M12.8 3.8q3 4.2 0 8.4" stroke="currentColor" fill="none" stroke-width="1.3"/>' +
+    '<path class="cross" d="M11 6l4 4M15 6l-4 4" stroke="currentColor" stroke-width="1.4"/></svg>';
+  function toolButton(id, html, title, onclick) {
+    var b = document.createElement('button');
+    b.id = id;
+    b.className = 'tool';
+    b.innerHTML = html;
+    b.title = title;
+    b.onclick = function () { onclick(); b.blur(); };
+    $('view-tools').appendChild(b);
+    return b;
+  }
+  function soundLabel() {
+    var b = $('sound-btn');
+    b.classList.toggle('on', Sfx.isOn());
+    b.classList.toggle('muted', !Sfx.isOn());
+    b.querySelector('span').textContent = Sfx.isOn() ? 'Sound on' : 'Sound off';
+  }
+  function toggleSound() { Sfx.setOn(!Sfx.isOn()); soundLabel(); }
+  function toggleDay() {
+    opts.day = !opts.day;
+    try { localStorage.setItem('rts.day', opts.day ? '1' : '0'); } catch (e) { /* */ }
+    $('day-btn').classList.toggle('on', opts.day);
+  }
+  function initViewTools() {
+    toolButton('sound-btn', SPEAKER + '<span></span>', 'Sound effects on or off (M). Off by default.', toggleSound);
+    soundLabel();
+    toolButton('day-btn', 'Daylight', 'Day and night light over the map (N)', toggleDay).classList.toggle('on', opts.day);
+    toolButton('tilt-btn', 'Tilt view', 'Tilted 2.5D camera (V); [ and ] turn the board', function () { setTilt(!opts.tilt); })
+      .classList.toggle('on', opts.tilt);
+    toolButton('turn-l', '&#x27F2;', 'Turn the board left ([)', function () { turnBy(-1); });
+    toolButton('turn-r', '&#x27F3;', 'Turn the board right (])', function () { turnBy(1); });
+  }
+  window.addEventListener('keydown', function (ev) {
+    if (ev.target.tagName === 'INPUT' || ev.target.tagName === 'SELECT' || ev.ctrlKey || ev.altKey || ev.metaKey) return;
+    if (ev.key === 'm' || ev.key === 'M') toggleSound();
+    if (ev.key === 'n' || ev.key === 'N') toggleDay();
+    if (ev.key === 'v' || ev.key === 'V') setTilt(!opts.tilt);
+    if (ev.key === '[') turnBy(-1);
+    if (ev.key === ']') turnBy(1);
+  });
+
   // -------------------------------------------------------------- start
+  initViewTools();
   speed = +$('speed').value;
   resize();
   // The live server answers samples.js with "window.RTS_LIVE = true".
@@ -1709,7 +1992,8 @@
     },
     toPage: function (subX, subY) {
       var r = canvas.getBoundingClientRect();
-      return { x: r.left + sx(subX) / view.dpr, y: r.top + sy(subY) / view.dpr };
+      var p = scr(subX, subY);
+      return { x: r.left + p.x / view.dpr, y: r.top + p.y / view.dpr };
     },
     // Test hooks (round 4): the Pop hint for the latest frame; the
     // under-attack check on the latest frame against a copy of it with
@@ -1725,6 +2009,19 @@
       return underAttack(prev, now);
     },
     attackReset: function () { attackNextTick = -1; },
+    // Look-and-feel hooks (Boomhauer): move the camera ({ x, y, zoom,
+    // tilt, angle } in tiles / radians), the last draw times in ms, and
+    // the effect counts.
+    camera: function (o) {
+      if (o.tilt !== undefined) setTilt(o.tilt);
+      if (o.angle !== undefined) { cam.angle = cam.angleTo = o.angle; }
+      if (o.zoom !== undefined) cam.zoom = o.zoom;
+      if (o.day !== undefined) opts.day = !!o.day;
+      lookAt(o.x !== undefined ? o.x : cam.cx, o.y !== undefined ? o.y : cam.cy);
+      return { zoom: cam.zoom, cx: cam.cx, cy: cam.cy, angle: cam.angle, mode: proj.mode };
+    },
+    perf: function () { return perf.ms.slice(); },
+    fxCounts: function () { return { parts: fx.parts.length, shots: fx.shots.length, decals: fx.decals.length, anim: fx.anim.size }; },
     // The toast text for one @V note line (test hook).
     noteText: function (line) {
       var f = line.trim().split(/\s+/).map(Number);

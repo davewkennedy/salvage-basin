@@ -1,0 +1,102 @@
+BOOM-NOTES: Salvage Basin look and feel
+==============================================================================
+Author:  Boomhauer (AI teammate), overnight 2026-12-10 to 2026-12-11.
+Branch:  boom-next (from next 9ebd6ac), worktree ../rts-game-boomhauer.
+Scope:   viewer/ only (plus one approved line in tools/build_web.sh).
+Not deployed anywhere. Nothing pushed (Hank handles GitHub).
+
+WHAT'S NEW
+----------
+1. Procedural art instead of shapes (viewer/art.js). Everything is
+   drawn with canvas paths and gradients: no image files, nothing
+   copied, no look borrowed from another game. Light comes from the
+   upper left.
+   - Terrain: sand with soft colour drift, grain, wind ripples, old
+     cracked lakebed patches, pebbles, dry scrub, rusted scraps and
+     half-buried ruins (broken wall lines, a toppled pylon, a ring of
+     concrete posts). Rock tiles are piles of shaded boulders that cast
+     shadows. Shores and cliff lines are rounded (see JUDGEMENT CALLS).
+   - Water: shallow-to-deep colour, a foam band at the shore, slow
+     drifting light streaks and the odd glint.
+   - Resources: Seep Spring = a stone-ringed pool with ripples and
+     reeds; Wreck Heap = rusty plates, a tyre and a bent pipe; Salt
+     Pan = white crust plates and crystals that twinkle; Dry Garden =
+     a tilled plot with furrows, an irrigation ditch and crop tufts.
+     Each shrinks as it is used up.
+   - Buildings (team colour on roofs, bands and pennants):
+     Cistern Hall = a riveted water tank with a catwalk inside a
+     corrugated hall; Lean-to = a sloped tarp on poles with a barrel;
+     Salvage Yard = fenced yard, crates, scrap and a swinging crane;
+     Muster Yard = block walls, practice posts, weapon rack, a
+     watchtower and a flag. Unknown kinds get a plain roofed block.
+   - Units (top view, they turn to face where they go or what they
+     work on): Salvager = hooded, goggles, pack frame with the load in
+     the resource's colour, pry bar; Breaker = big, shoulder plates,
+     helmet with a team crest, a hammer that swings; Slinger = cloak
+     and scarf that flap, a sling that whirls when attacking;
+     Outrider = a rider with a lance on a long-tailed, frill-headed
+     sand strider (an invented beast).
+2. Juice (viewer/fx.js): walk bob and leg cycle, dust from feet (more
+   from mounts), melee swing arcs, thrown stones that arc with a
+   shadow, hit sparks, building construction (string lines, a timber
+   scaffold, the building rising from the bottom up, hammer sparks),
+   a dust ring and sparkle when a building is finished, death debris
+   and a scorch mark, a collapsing building's dust cloud, debris and
+   rubble, smoke and flames on badly damaged buildings, gather
+   particles per resource (droplets, sparks, salt glints, leaves),
+   floating "+10" when a load is delivered, order markers where you
+   right-click, animated selection rings and brackets, a hover ring,
+   marching-ants order lines, a waving rally flag, a see-through
+   preview of the building you are placing.
+3. Day and night: a gentle tint that runs with the match clock (one
+   day per 8 minutes): mid-morning, noon, golden afternoon, dusk, a
+   blue night, dawn. At night lamps glow at finished buildings.
+   Toggle: Daylight button or N.
+4. Soft fog: the fog edge is blurred instead of tile squares.
+5. Sound (viewer/sfx.js): every effect synthesised with WebAudio, no
+   files. OFF by default; the Sound button or M turns it on, and it is
+   remembered. Effects are panned left/right by screen position and
+   only play for things on screen.
+6. Tilt view (viewer/proj.js): a 2.5D camera, off by default. Tilt
+   view button or V; [ and ] (or the two arrow buttons) turn the board
+   in 45-degree steps (eased). Buildings stand up as boxes with walls,
+   the board has thickness, and the minimap shows the turned view.
+
+HOW TO TRY IT
+-------------
+- Replays, no server: open viewer/index.html from disk.
+- Play: bash tools/play.sh 8342 (WSL), or the web build
+  (tools/build_web.sh, then serve build-web/site).
+- Keys added: M sound, N daylight, V tilt view, [ ] turn the board.
+
+ARCHITECTURE (for the 3D board later)
+-------------------------------------
+- proj.js: the only place that maps map (x, y, z) to the screen and
+  back. Top mode is exactly the old mapping.
+- art.js: draw-only functions in map units (1 = one tile), origin at
+  the thing; no replay or camera knowledge.
+- fx.js: cosmetic state from frame-to-frame differences; never feeds
+  back into the match.
+- sfx.js: sounds; nothing is created until sound is switched on.
+- viewer.js decides what to draw and in what order.
+A 3D renderer would replace proj.js + art.js and keep the rest.
+
+JUDGEMENT CALLS
+---------------
+- tools/build_web.sh: one line, approved by Hank, copies the four new
+  scripts (listed by name). Own commit.
+- Rounded shores and cliffs: corners can look up to half a tile
+  rounder than the sim's square tiles. Straight edges stay on the tile
+  edges. I judged the look worth it; say if you want square again.
+- Ruins and lakebed cracks are decoration only, kept flat and faded so
+  they never read as obstacles.
+- The day/night cycle is on by default (subtle); sound is off by
+  default; tilt view is off by default. All three are remembered per
+  browser.
+- The title in the top bar said "(placeholder names and art)"; it now
+  says "(work in progress)", since the art is no longer placeholder.
+  Names are still placeholders (data/names-salvage-basin.txt).
+
+MEASUREMENTS
+------------
+(filled in below as they are taken)
