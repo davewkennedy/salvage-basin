@@ -188,13 +188,13 @@ do complete springs
 do unmark north
 do unmark heart
 do unmark south
-do message The springs are ours. The Rust Gate sues for peace, and the basin will drink. The end.
+do message The springs are ours. The Rust Gate sues for peace, and the basin will drink.
 do win 1
 
 trigger razed
 when buildings 2 hq == 0
 do complete gate
-do message The Rust Gate has fallen. The springs are ours. The end.
+do message The camp of the Rust Gate is in ashes. They sue for peace, and the springs are ours.
 do win 1
 
 trigger lostheart

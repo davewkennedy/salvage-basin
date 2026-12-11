@@ -489,3 +489,242 @@ button.short { opacity: .75; }
 html.big-ui #side, html.big-ui header, html.big-ui footer, html.big-ui #toasts, html.big-ui #goal,
 html.big-ui #endcard .ec-inner, html.big-ui #intro .in-inner, html.big-ui #watching, html.big-ui #tip { zoom: 1.18; }
 #view-menu .mi kbd:empty { display: none; }
+#view-menu .preset button { font-size: 12px; padding: 2px 8px; }
+#view-menu .preset { border-top: 1px solid rgba(255,235,205,.08); }
+
+/* Photo mode: only the map, and a small bar. */
+body.photo header, body.photo footer, body.photo #side, body.photo #toasts, body.photo #goal,
+body.photo #zoom-box, body.photo #tip, body.photo #story-objectives, body.photo #story-log,
+body.photo #story-banner, body.photo #storm-chip, body.photo #watching, body.photo #stage::after { display: none !important; }
+#photo-bar {
+  position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 70;
+  display: flex; align-items: center; gap: 10px; padding: 7px 12px; border-radius: 5px;
+  background: var(--grain), linear-gradient(rgba(58,46,36,.92), rgba(28,21,16,.92));
+  border: 1px solid #6b5a47; box-shadow: 0 6px 20px rgba(0,0,0,.55); opacity: .35; transition: opacity .25s;
+}
+#photo-bar:hover, #photo-bar:focus-within { opacity: 1; }
+#photo-bar b { color: var(--accent); letter-spacing: .12em; text-transform: uppercase; font-size: 12px; }
+#photo-bar label { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; }
+#photo-bar input[type=range] { width: 140px; accent-color: var(--accent); }
+#photo-bar button.primary { border-color: var(--accent); color: #fff3dc; }
+#view-menu .box.cam { border-radius: 50%; }
+
+/* End card highlights: a contact sheet strip (film edge, sprocket
+   holes, frame numbers) with a grease-pencil ring on the keeper. */
+#endcard .ec-inner { max-height: calc(100% - 16px); overflow-y: auto; box-sizing: border-box; }
+#endcard .ec-reel { margin: 0 auto 14px; max-width: 980px; }
+#endcard .ec-reel-head { display: flex; align-items: baseline; justify-content: center; gap: 10px; margin-bottom: 6px;
+  font-family: Bahnschrift, "Segoe UI", sans-serif; letter-spacing: .16em; text-transform: uppercase; font-size: 11px; color: var(--accent); }
+#endcard .ec-reel-head small { letter-spacing: 0; text-transform: none; color: var(--muted); font-size: 11px; }
+#endcard .ec-strip { display: flex; gap: 6px; justify-content: center; padding: 14px 10px; border-radius: 2px;
+  background:
+    radial-gradient(circle at 50% 50%, #3a2f24 0 2.6px, transparent 3.2px) 0 3px / 14px 9px repeat-x,
+    radial-gradient(circle at 50% 50%, #3a2f24 0 2.6px, transparent 3.2px) 0 calc(100% - 3px) / 14px 9px repeat-x,
+    linear-gradient(#0d0a07, #17110c 50%, #0d0a07);
+  box-shadow: inset 0 0 0 1px rgba(255,235,205,.06), 0 3px 10px rgba(0,0,0,.4); }
+#endcard .ec-frame { position: relative; display: flex; flex-direction: column; align-items: stretch; gap: 3px;
+  padding: 0; margin: 0; background: none; border: 0; box-shadow: none; cursor: zoom-in; color: inherit; text-align: left; }
+#endcard .ec-frame:hover .ec-shot, #endcard .ec-frame:focus-visible .ec-shot { outline: 2px solid var(--accent); outline-offset: 1px; }
+#endcard .ec-shot { display: block; background: #241b14; border-radius: 1px; overflow: hidden;
+  box-shadow: 0 0 0 1px rgba(0,0,0,.8); transition: transform .15s; }
+#endcard .ec-shot canvas { display: block; animation: ec-in .5s ease-out; }
+#endcard .ec-frame:hover .ec-shot { transform: translateY(-2px); }
+#endcard .ec-cap { display: flex; flex-direction: column; line-height: 1.2; max-width: 140px; }
+#endcard .ec-cap b { font-size: 11px; color: #f2dfbf; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#endcard .ec-cap i { font-style: normal; font-size: 10px; color: var(--muted); font-family: Consolas, monospace; }
+#endcard .ec-num { position: absolute; top: -12px; left: 2px; font: 9px Consolas, monospace; color: #c98a3a; letter-spacing: .1em; }
+#endcard .ec-frame.keeper::after { content: ""; position: absolute; inset: -8px -7px 26px -7px; pointer-events: none;
+  border: 2.5px solid rgba(226,64,44,.85); border-radius: 46% 54% 50% 50% / 55% 48% 52% 45%; transform: rotate(-2.5deg);
+  box-shadow: 0 0 0 .5px rgba(226,64,44,.4); }
+@media (max-height: 700px) {
+  #endcard .ec-reel { margin-bottom: 8px; }
+  #endcard .ec-strip { padding: 12px 8px; }
+  #endcard table { margin-bottom: 8px; }
+  #endcard .ec-cap { max-width: 112px; }
+}
+/* A frame printed big, with Save picture. */
+#ec-print { position: absolute; inset: 0; z-index: 20; display: flex; flex-direction: column; align-items: center;
+  justify-content: center; gap: 10px; padding: 18px; box-sizing: border-box; background: rgba(8,6,4,.86); animation: ec-in .3s ease-out; }
+#ec-print .pr-img { max-width: min(100%, calc((100vh - 140px) * 1.6)); width: 100%; box-shadow: 0 12px 40px rgba(0,0,0,.7);
+  animation: ec-drop .5s cubic-bezier(.2,1.4,.4,1); }
+#ec-print .pr-img canvas { display: block; }
+#ec-print .pr-btns { display: flex; gap: 8px; }
+@media (prefers-reduced-motion: reduce) { #ec-print, #ec-print .pr-img, #endcard .ec-shot canvas { animation: none; } }
+
+/* A random map's place name, opening the match like a film title. */
+#place-title { position: absolute; left: 0; right: 0; top: 34%; z-index: 12; pointer-events: none; text-align: center;
+  display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 26px 0;
+  background: radial-gradient(ellipse 34% 50% at center, rgba(20,13,8,.55), rgba(20,13,8,0));
+  animation: pt-life 5.2s ease-in-out forwards; text-shadow: 0 2px 12px rgba(0,0,0,.75), 0 0 2px rgba(0,0,0,.9); }
+#place-title h2 { margin: 0; font: 600 42px/1.1 Bahnschrift, "Segoe UI", sans-serif; letter-spacing: .22em;
+  text-transform: uppercase; color: #f6e2bd; animation: pt-track 5.2s ease-out forwards; }
+#place-title p { margin: 0; font: 600 13px Bahnschrift, "Segoe UI", sans-serif; letter-spacing: .18em; color: #f0d6a6; text-transform: uppercase; }
+#place-title .pt-rule { display: block; width: 260px; height: 1px; background: linear-gradient(90deg, transparent, #e0a458, transparent); }
+@keyframes pt-life { 0% { opacity: 0; } 14% { opacity: 1; } 72% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes pt-track { from { letter-spacing: .12em; } to { letter-spacing: .26em; } }
+@media (max-height: 700px) { #place-title h2 { font-size: 32px; } }
+@media (prefers-reduced-motion: reduce) { #place-title h2 { animation: none; } }
+/* The goal box steps to the bottom when it would cover your base. */
+#goal.low { top: auto; bottom: 18px; }
+#photo-bar button, #photo-bar label { white-space: nowrap; }
+#photo-bar select { font-size: 13px; }
+/* Director camera chip: a small "on air" light. */
+#director-chip { position: absolute; left: 12px; bottom: 12px; z-index: 6; pointer-events: none;
+  padding: 4px 10px 4px 8px; border-radius: 3px; font: 600 12px Bahnschrift, "Segoe UI", sans-serif;
+  letter-spacing: .12em; text-transform: uppercase; color: #f6e2bd; background: rgba(22,16,11,.78);
+  border: 1px solid rgba(224,164,88,.5); }
+#director-chip span { letter-spacing: .04em; text-transform: none; font-weight: 400; color: var(--muted); }
+#director-chip i { display: inline-block; width: 8px; height: 8px; margin-right: 7px; border-radius: 50%;
+  background: #e2402c; box-shadow: 0 0 6px #e2402c; animation: dir-rec 1.4s ease-in-out infinite; }
+@keyframes dir-rec { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { #director-chip i { animation: none; } }
+body.photo #director-chip { display: none; }
+/* Photo mode's roll: this session's pictures as a film strip, keepers
+   ringed in grease pencil, and the contact sheet print. */
+#photo-roll span { display: inline-block; min-width: 1.2em; margin-left: 4px; padding: 0 4px; border-radius: 8px;
+  background: rgba(224,164,88,.22); color: #f6e2bd; font-size: 12px; }
+#photo-roll.on { border-color: var(--accent); }
+#photo-roll.wind span { animation: ps-wind .5s ease-out; }
+@keyframes ps-wind { 0% { transform: scale(1.6); background: var(--accent); } 100% { transform: none; } }
+#photo-sheet { position: fixed; left: 50%; bottom: 66px; transform: translateX(-50%); z-index: 71;
+  max-width: calc(100vw - 32px); box-sizing: border-box; padding: 10px 12px; border-radius: 5px;
+  background: var(--grain), linear-gradient(rgba(58,46,36,.96), rgba(28,21,16,.96));
+  border: 1px solid #6b5a47; box-shadow: 0 8px 26px rgba(0,0,0,.6); animation: ec-in .25s ease-out; }
+#photo-sheet .ps-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 8px;
+  font-family: Bahnschrift, "Segoe UI", sans-serif; }
+#photo-sheet .ps-head b { color: var(--accent); letter-spacing: .14em; text-transform: uppercase; font-size: 12px; }
+#photo-sheet .ps-head small { color: var(--muted); font-size: 12px; }
+#photo-sheet .ps-strip { display: flex; gap: 8px; overflow-x: auto; padding: 16px 10px 14px; border-radius: 2px;
+  background:
+    radial-gradient(circle at 50% 50%, #3a2f24 0 2.6px, transparent 3.2px) 0 3px / 14px 9px repeat-x,
+    radial-gradient(circle at 50% 50%, #3a2f24 0 2.6px, transparent 3.2px) 0 calc(100% - 3px) / 14px 9px repeat-x,
+    linear-gradient(#0d0a07, #17110c 50%, #0d0a07); }
+#photo-sheet .ps-frame { position: relative; flex: 0 0 auto; display: flex; flex-direction: column; gap: 3px; padding: 0;
+  margin: 4px 6px; background: none; border: 0; box-shadow: none; cursor: pointer; color: inherit; text-align: left; }
+#photo-sheet .ps-frame img { display: block; width: 150px; height: 94px; object-fit: cover; border-radius: 1px;
+  box-shadow: 0 0 0 1px rgba(0,0,0,.8); }
+#photo-sheet .ps-frame:hover img, #photo-sheet .ps-frame:focus-visible img { outline: 2px solid var(--accent); outline-offset: 1px; }
+#photo-sheet .ps-num { position: absolute; top: -13px; left: 2px; font: 9px Consolas, monospace; color: #c98a3a; letter-spacing: .1em; }
+#photo-sheet .ps-cap { display: flex; flex-direction: column; line-height: 1.2; max-width: 150px; }
+#photo-sheet .ps-cap b { font-size: 11px; color: #f2dfbf; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#photo-sheet .ps-cap i { font-style: normal; font-size: 10px; color: var(--muted); font-family: Consolas, monospace; white-space: nowrap; }
+#photo-sheet .ps-frame.keeper::after { content: ""; position: absolute; inset: -8px -7px 22px -7px; pointer-events: none;
+  border: 2.5px solid rgba(226,64,44,.85); border-radius: 46% 54% 50% 50% / 55% 48% 52% 45%; transform: rotate(-2.5deg); }
+#photo-sheet .ps-btns { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+#photo-sheet .ps-btns .primary { border-color: var(--accent); color: #fff3dc; }
+#ps-print { position: fixed; inset: 0; z-index: 72; display: flex; flex-direction: column; align-items: center;
+  justify-content: center; gap: 10px; padding: 18px; box-sizing: border-box; background: rgba(8,6,4,.88); animation: ec-in .3s ease-out; }
+#ps-print .pr-img { width: 100%; box-shadow: 0 12px 40px rgba(0,0,0,.7); animation: ec-drop .5s cubic-bezier(.2,1.4,.4,1); }
+#ps-print .pr-img canvas { display: block; }
+#ps-print .pr-btns { display: flex; gap: 8px; }
+#ps-print .primary { border-color: var(--accent); color: #fff3dc; }
+@media (prefers-reduced-motion: reduce) { #photo-sheet, #ps-print, #ps-print .pr-img, #photo-roll.wind span { animation: none; } }
+/* Title: a first-run note beside the Tutorial, chalked on the dusk. */
+.title-menu .row.has-hint { position: relative; }
+#title-hint { position: absolute; right: calc(100% + 30px); top: 50%; transform: translateY(-50%) rotate(-3deg);
+  width: 190px; padding: 8px 22px 8px 12px; text-align: left; font: italic 14px/1.35 "Segoe Print", "Comic Sans MS", cursive;
+  color: #fbe9c8; text-shadow: 0 1px 4px rgba(0,0,0,.85); animation: th-in .8s .6s ease-out both; }
+#title-hint b { font-style: normal; color: #9fd6dc; }
+#title-hint .th-arrow { position: absolute; right: -50px; top: 50%; width: 60px; height: 26px; margin-top: -10px;
+  fill: none; stroke: #fbe9c8; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round;
+  filter: drop-shadow(0 1px 2px rgba(0,0,0,.8)); }
+#title-hint .th-x { position: absolute; right: 0; top: 0; padding: 0 5px; min-height: 0; line-height: 1.2; font: 15px sans-serif;
+  background: none; border: 0; box-shadow: none; color: rgba(251,233,200,.6); }
+#title-hint .th-x:hover { color: #fff; }
+#title-tutorial.hint-glow { animation: th-glow 2.4s 1.4s ease-in-out infinite; }
+@keyframes th-in { from { opacity: 0; transform: translateY(-50%) translateX(-12px) rotate(-3deg); } }
+@keyframes th-glow { 50% { box-shadow: 0 0 0 1px #5aa0a8, 0 0 16px rgba(90,160,168,.55); } }
+@media (max-width: 1060px) {
+  #title-hint { position: static; transform: none; width: auto; padding: 0 22px 0 0; font-size: 12.5px; order: -1;
+    flex-basis: 100%; animation: none; }
+  .title-menu .row.has-hint { flex-wrap: wrap; }
+  #title-hint .th-arrow { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { #title-hint, #title-tutorial.hint-glow { animation: none; } }
+/* Today's map: a postcard of the day's basin on the button. */
+#title-daily.has-card { position: relative; padding-right: 104px; }
+#title-postcard { position: absolute; right: 12px; top: 3px; bottom: 3px; height: calc(100% - 6px); width: auto;
+  transform: rotate(2.5deg); transform-origin: 70% 50%;
+  border: 3px solid #f1e4cc; border-radius: 1px; box-sizing: border-box; box-shadow: 0 3px 8px rgba(0,0,0,.55);
+  animation: ec-in .5s ease-out; transition: transform .2s; }
+#title-daily:hover #title-postcard { transform: rotate(0deg) scale(2.2); z-index: 2; }
+@media (prefers-reduced-motion: reduce) { #title-postcard { animation: none; transition: none; } }
+canvas.orbiting { cursor: move; }
+/* End card: Scores | Timeline tabs, and the timeline chart. */
+#endcard .ec-tabs { display: flex; justify-content: center; gap: 0; margin: 0 auto 10px; }
+#endcard .ec-tabs button { min-height: 0; padding: 3px 14px; font: 600 11px Bahnschrift, "Segoe UI", sans-serif;
+  letter-spacing: .14em; text-transform: uppercase; border-radius: 0; color: var(--muted); }
+#endcard .ec-tabs button:first-child { border-radius: 4px 0 0 4px; }
+#endcard .ec-tabs button:last-child { border-radius: 0 4px 4px 0; }
+#endcard .ec-tabs button[aria-selected="true"] { color: #fff3dc; border-color: var(--accent);
+  background: linear-gradient(#8a5a2c, #5e3b1c); }
+#ec-timeline { width: min(640px, 78vw); margin: 0 auto 14px; display: flex; flex-direction: column; gap: 6px; }
+#ec-timeline[hidden] { display: none; }
+#ec-timeline .tl-seg { display: flex; justify-content: center; }
+#ec-timeline .seg { min-height: 0; padding: 2px 10px; font-size: 12px; border-radius: 0; }
+#ec-timeline .seg:first-child { border-radius: 4px 0 0 4px; }
+#ec-timeline .seg:last-child { border-radius: 0 4px 4px 0; }
+#ec-timeline .seg[aria-checked="true"] { color: #fff3dc; border-color: var(--accent); background: linear-gradient(#8a5a2c, #5e3b1c); }
+#ec-timeline .tl-plot { position: relative; flex: 1; min-height: 120px; }
+#ec-timeline canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; cursor: crosshair; }
+#ec-timeline .tl-tip { position: absolute; top: 4px; pointer-events: none; padding: 5px 8px; border-radius: 3px;
+  background: rgba(20,14,10,.94); border: 1px solid #6b5a47; font-size: 11px; color: #f2dfbf; text-align: left;
+  white-space: nowrap; box-shadow: 0 4px 12px rgba(0,0,0,.5); }
+#ec-timeline .tl-tip div { display: flex; align-items: center; gap: 6px; margin-top: 2px; }
+#ec-timeline .tl-tip span { margin-left: auto; padding-left: 12px; font-family: Consolas, monospace; }
+#ec-timeline .tl-tip i, #ec-timeline .tl-legend i { display: inline-block; width: 10px; height: 3px; border-radius: 2px; }
+#ec-timeline .tl-legend { display: flex; justify-content: center; gap: 14px; font-size: 11px; color: var(--muted); }
+#ec-timeline .tl-legend span { display: inline-flex; align-items: center; gap: 5px; }
+/* Title: the field journal (matches, records, the latest entries). */
+#journal { position: fixed; inset: 0; z-index: 110; display: flex; align-items: center; justify-content: center;
+  background: rgba(10,7,5,.6); animation: ec-in .25s ease-out; }
+#journal .jr-inner { width: min(620px, 94vw); max-height: calc(100vh - 32px); overflow-y: auto; box-sizing: border-box;
+  padding: 18px 22px; border-radius: 4px; text-align: left; color: #3a2a1c;
+  background: repeating-linear-gradient(transparent 0 23px, rgba(90,120,160,.16) 23px 24px), linear-gradient(#efe4cc, #e3d4b4);
+  box-shadow: 0 16px 40px rgba(0,0,0,.6), inset 0 0 40px rgba(120,84,40,.18); border-left: 3px double rgba(190,70,50,.45); }
+#journal h3 { margin: 0 0 10px; font: italic 600 22px "Segoe Print", "Comic Sans MS", cursive; color: #2a1d12; }
+#journal .jr-tot { display: flex; gap: 10px; margin-bottom: 10px; }
+#journal .jr-tot div { flex: 1; text-align: center; padding: 6px 0; border: 1px solid rgba(90,64,40,.25); border-radius: 3px; background: rgba(255,250,238,.4); }
+#journal .jr-tot b { display: block; font: 600 22px Bahnschrift, "Segoe UI", sans-serif; color: #2a1d12; }
+#journal .jr-tot span { font-size: 11px; color: #6b5640; letter-spacing: .05em; }
+#journal table { width: 100%; border-collapse: collapse; font-size: 12.5px; margin-bottom: 10px; }
+#journal th { text-align: left; font: 600 10.5px Bahnschrift, "Segoe UI", sans-serif; letter-spacing: .1em; text-transform: uppercase; color: #6b5640; padding: 2px 6px; }
+#journal td { padding: 3px 6px; border-top: 1px solid rgba(90,64,40,.15); }
+#journal .jr-ai { width: auto; }
+#journal .jr-ai td, #journal .jr-ai th { text-align: center; min-width: 64px; }
+#journal .jr-recs { display: flex; gap: 10px; margin-bottom: 12px; }
+#journal .jr-rec { flex: 1; display: flex; flex-direction: column; padding: 6px 8px; border-radius: 3px; background: rgba(255,250,238,.45);
+  border: 1px solid rgba(90,64,40,.2); }
+#journal .jr-rec span { font-size: 11px; color: #6b5640; }
+#journal .jr-rec b { font: 600 18px Bahnschrift, "Segoe UI", sans-serif; color: #2a1d12; }
+#journal .jr-rec small { font-size: 10.5px; color: #7a6650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#journal .jr-won td:nth-child(4) { color: #2f6b2a; font-weight: 600; }
+#journal .jr-lost td:nth-child(4), #journal .jr-conceded td:nth-child(4) { color: #9b3324; }
+#journal .jr-daily { font-style: normal; font-size: 10px; padding: 0 4px; border-radius: 2px; background: rgba(143,191,106,.35); }
+#journal .jr-empty { font: italic 14px/1.5 "Segoe Print", "Comic Sans MS", cursive; color: #5a4632; }
+#journal .jr-btns { display: flex; justify-content: flex-end; align-items: center; gap: 14px; }
+#journal .jr-btns .link { color: #8a3a26; background: none; border: 0; box-shadow: none; padding: 0; text-decoration: underline; min-height: 0; }
+/* Cancel on the "Re-running ..." message (Replays page). */
+#msg-cancel { display: block; margin: 8px auto 2px; padding: 3px 14px; min-height: 0; font-size: 13px; }
+#msg.working { padding-bottom: 22px; }
+/* End card medals: discs on ribbons that drop in one after another. */
+#endcard .ec-medals { display: flex; justify-content: center; flex-wrap: wrap; gap: 4px 14px; margin: -2px auto 12px; max-width: 760px; }
+#endcard .ec-medal { display: grid; grid-template-columns: auto auto; grid-template-rows: auto auto; column-gap: 6px;
+  align-items: center; max-width: 210px; text-align: left;
+  animation: md-drop .6s cubic-bezier(.2,1.5,.4,1) both; }
+#endcard .ec-medal img { grid-row: 1 / 3; width: 30px; height: 42px; filter: drop-shadow(0 2px 3px rgba(0,0,0,.5)); }
+#endcard .ec-medal b { font: 600 11.5px Bahnschrift, "Segoe UI", sans-serif; letter-spacing: .08em; text-transform: uppercase; color: #f2dfbf; align-self: end; }
+#endcard .ec-medal small { font-size: 10px; line-height: 1.25; color: var(--muted); align-self: start; }
+@keyframes md-drop { from { opacity: 0; transform: translateY(-18px) rotate(-8deg); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { #endcard .ec-medal { animation: none; } }
+@media (max-height: 700px) { #endcard .ec-medal small { display: none; } #endcard .ec-medals { margin-bottom: 6px; } }
+#endcard .ec-medals-who { align-self: center; font: 600 10.5px Bahnschrift, "Segoe UI", sans-serif; letter-spacing: .14em; text-transform: uppercase; color: var(--accent); }
+/* Title: a rotating tip above the footer. */
+#title-tip { position: absolute; bottom: 34px; left: 0; right: 0; margin: 0; text-align: center; font-size: 13px;
+  color: rgba(255,236,208,.85); text-shadow: 0 1px 4px rgba(0,0,0,.8); pointer-events: none; }
+#title-tip b { font: 600 10.5px Bahnschrift, "Segoe UI", sans-serif; letter-spacing: .16em; text-transform: uppercase;
+  color: var(--accent); margin-right: 6px; }
+#title-tip.in { animation: tip-in 8s ease-in-out both; }
+@keyframes tip-in { 0% { opacity: 0; transform: translateY(4px); } 8%, 90% { opacity: 1; transform: none; } 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { #title-tip.in { animation: none; } }
+@media (max-height: 700px) { #title-tip { display: none; } }

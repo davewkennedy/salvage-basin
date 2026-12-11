@@ -751,7 +751,13 @@
     ctx.stroke();
   }
 
+  // Cistern Halls come in three builds, picked by id: the big riveted
+  // tank, twin tanks with a pump house, and a tank with a windpump whose
+  // rotor turns in the wind.
   function cisternHall(ctx, size, o) {
+    var v = variant(o.id, 1, 3);
+    if (v === 1) return twinTanks(ctx, size, o);
+    if (v === 2) return windpumpHall(ctx, size, o);
     var half = size / 2, s = size / 3, team = o.team;
     // Hall: corrugated roof sections on four sides of the tank.
     var m = 0.18 * s;
@@ -807,7 +813,14 @@
     pennant(ctx, half - m, half - m - 0.1, team, o.t, o.id + 2, 0.55 * s);
   }
 
+  // Lean-tos come in three builds, picked by the building's id (every
+  // viewer shows the same one): the sloped tarp, a ridge tent with guy
+  // ropes, and a container shack with a sun panel. Each also moves its
+  // patch and its barrel or crates a little.
   function leanTo(ctx, size, o) {
+    var v = ((o.id * 2654435761) >>> 0) % 3;
+    if (v === 1) return ridgeTent(ctx, size, o);
+    if (v === 2) return containerShack(ctx, size, o);
     var half = size / 2, team = o.team, s = size / 2;
     // Poles.
     ctx.fillStyle = PAL.woodLo;
@@ -840,6 +853,101 @@
     circle(ctx, half * 0.62, half * 0.75, 0.09 * s); ctx.stroke();
   }
 
+  function barrel(ctx, x, y, r) {
+    ctx.fillStyle = 'rgba(30,20,12,.35)'; circle(ctx, x + r * 0.2, y + r * 0.25, r); ctx.fill();
+    ctx.fillStyle = '#4f6f78'; circle(ctx, x, y, r); ctx.fill();
+    ctx.strokeStyle = '#2c3c40'; ctx.lineWidth = r * 0.18; ctx.stroke();
+    circle(ctx, x, y, r * 0.55); ctx.stroke();
+  }
+
+  function ridgeTent(ctx, size, o) {
+    var half = size / 2, team = o.team, s = size / 2, R = rng(o.id * 17 + 3);
+    var x0 = -half * 0.72, x1 = half * 0.72, y0 = -half * 0.82, y1 = half * 0.7;
+    // Guy ropes to stakes beyond the corners.
+    ctx.strokeStyle = 'rgba(235,220,190,.55)'; ctx.lineWidth = 0.02 * s;
+    ctx.beginPath();
+    [[x0, y0, -1, -1], [x1, y0, 1, -1], [x0, y1, -1, 1], [x1, y1, 1, 1]].forEach(function (c) {
+      ctx.moveTo(c[0], c[1]); ctx.lineTo(c[0] + c[2] * 0.22 * s, c[1] + c[3] * 0.16 * s);
+    });
+    ctx.stroke();
+    ctx.fillStyle = PAL.woodLo;
+    [[x0, y0, -1, -1], [x1, y0, 1, -1], [x0, y1, -1, 1], [x1, y1, 1, 1]].forEach(function (c) {
+      circle(ctx, c[0] + c[2] * 0.22 * s, c[1] + c[3] * 0.16 * s, 0.035 * s); ctx.fill();
+    });
+    // Two slopes from a ridge down the middle: lit on the left (the
+    // light comes from the upper left), in shade on the right.
+    ctx.fillStyle = shade(team, 1.22);
+    poly(ctx, [0, y0, x0, y0 + 0.05 * s, x0 - 0.03 * s, y1, 0, y1 - 0.04 * s]); ctx.fill();
+    ctx.fillStyle = shade(team, 0.66);
+    poly(ctx, [0, y0, x1, y0 + 0.05 * s, x1 + 0.03 * s, y1, 0, y1 - 0.04 * s]); ctx.fill();
+    ctx.strokeStyle = 'rgba(20,12,6,.5)'; ctx.lineWidth = 0.035 * s;
+    poly(ctx, [0, y0, x0, y0 + 0.05 * s, x0 - 0.03 * s, y1, 0, y1 - 0.04 * s, x1 + 0.03 * s, y1, x1, y0 + 0.05 * s]);
+    ctx.closePath(); ctx.stroke();
+    // Ridge pole and a few sag lines in the cloth.
+    ctx.strokeStyle = PAL.wood; ctx.lineWidth = 0.07 * s;
+    ctx.beginPath(); ctx.moveTo(0, y0 - 0.06 * s); ctx.lineTo(0, y1 + 0.02 * s); ctx.stroke();
+    ctx.strokeStyle = 'rgba(20,12,6,.18)'; ctx.lineWidth = 0.02 * s;
+    ctx.beginPath();
+    for (var i = 1; i < 4; i++) {
+      var yy = y0 + (y1 - y0) * i / 4;
+      ctx.moveTo(x0 * 0.9, yy); ctx.quadraticCurveTo(x0 * 0.45, yy + 0.05 * s, 0, yy);
+      ctx.moveTo(0, yy); ctx.quadraticCurveTo(x1 * 0.45, yy + 0.05 * s, x1 * 0.9, yy);
+    }
+    ctx.stroke();
+    // A sun-faded patch, somewhere on the lit side.
+    var px = x0 * (0.3 + R() * 0.4), py = y0 + (y1 - y0) * (0.2 + R() * 0.5);
+    ctx.fillStyle = PAL.cloth; ctx.fillRect(px - 0.12 * s, py - 0.1 * s, 0.24 * s, 0.2 * s);
+    ctx.strokeStyle = 'rgba(60,40,20,.6)'; ctx.setLineDash([0.04 * s, 0.03 * s]);
+    ctx.strokeRect(px - 0.12 * s, py - 0.1 * s, 0.24 * s, 0.2 * s); ctx.setLineDash([]);
+    // The door flap at the front, tied back.
+    ctx.fillStyle = 'rgba(25,15,8,.75)';
+    poly(ctx, [-0.18 * s, y1 - 0.02 * s, 0, y1 - 0.3 * s, 0.18 * s, y1 - 0.02 * s]); ctx.fill();
+    barrel(ctx, (R() < 0.5 ? -1 : 1) * half * 0.66, half * 0.8, 0.13 * s);
+  }
+
+  function containerShack(ctx, size, o) {
+    var half = size / 2, team = o.team, s = size / 2, R = rng(o.id * 23 + 9);
+    var bodyCols = ['#7d5a44', '#5f6b5c', '#6a6f78', '#8a6a3c'];
+    var x0 = -half * 0.84, y0 = -half * 0.62, w = half * 1.68, h = half * 1.15;
+    // Shadow, then the box: a corrugated container roof in an old
+    // paint colour, rusting at the seams.
+    ctx.fillStyle = 'rgba(30,20,12,.4)'; ctx.fillRect(x0 + 0.08 * s, y0 + 0.1 * s, w, h);
+    corrugated(ctx, x0, y0, w, h, bodyCols[Math.floor(R() * bodyCols.length)], true);
+    ctx.fillStyle = 'rgba(150,72,30,.35)';
+    for (var i = 0; i < 3; i++) { ctx.fillRect(x0 + R() * w * 0.8, y0, 0.05 * s, h * (0.3 + R() * 0.5)); }
+    // Team stripe along the front edge and a stencilled number.
+    ctx.fillStyle = team; ctx.fillRect(x0, y0 + h - 0.12 * s, w, 0.12 * s);
+    ctx.fillStyle = 'rgba(255,240,215,.45)';
+    ctx.save(); ctx.translate(x0 + 0.1 * s, y0 + 0.08 * s); ctx.scale(0.01 * s, 0.01 * s);
+    ctx.font = 'bold 22px sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+    ctx.fillText(String(10 + (o.id * 7) % 89), 0, 0);
+    ctx.restore();
+    // A sun panel tilted on the roof: dark cells in a thin frame, with
+    // a glint that runs across it now and then.
+    var sx = x0 + w * 0.5, sy = y0 + h * 0.16, sw = w * 0.42, sh = h * 0.5;
+    ctx.fillStyle = '#20304a'; ctx.fillRect(sx, sy, sw, sh);
+    ctx.strokeStyle = 'rgba(160,190,220,.35)'; ctx.lineWidth = 0.015 * s;
+    ctx.beginPath();
+    for (var c = 1; c < 4; c++) { ctx.moveTo(sx + sw * c / 4, sy); ctx.lineTo(sx + sw * c / 4, sy + sh); }
+    ctx.moveTo(sx, sy + sh / 2); ctx.lineTo(sx + sw, sy + sh / 2);
+    ctx.stroke();
+    ctx.strokeStyle = '#a9a39a'; ctx.lineWidth = 0.03 * s; ctx.strokeRect(sx, sy, sw, sh);
+    var gl = ((o.t * 0.25 + o.id * 0.37) % 3);
+    if (gl < 1) {
+      ctx.save(); ctx.beginPath(); ctx.rect(sx, sy, sw, sh); ctx.clip();
+      var gx = sx - sw * 0.3 + gl * sw * 1.6;
+      ctx.fillStyle = 'rgba(255,255,255,.28)';
+      poly(ctx, [gx, sy, gx + sw * 0.12, sy, gx - sw * 0.1, sy + sh, gx - sw * 0.22, sy + sh]); ctx.fill();
+      ctx.restore();
+    }
+    // An awning over the door and crates or a barrel beside it.
+    ctx.fillStyle = shade(team, 0.8);
+    poly(ctx, [-0.3 * s, y0 + h, 0.3 * s, y0 + h, 0.36 * s, y0 + h + 0.22 * s, -0.36 * s, y0 + h + 0.22 * s]); ctx.fill();
+    ctx.strokeStyle = 'rgba(20,12,6,.5)'; ctx.lineWidth = 0.025 * s; ctx.stroke();
+    if (R() < 0.5) barrel(ctx, half * 0.66, half * 0.78, 0.13 * s);
+    else { crate(ctx, -half * 0.62, half * 0.78, 0.22 * s, 0.25); crate(ctx, -half * 0.36, half * 0.84, 0.16 * s, -0.3, '#86643c'); }
+  }
+
   function crate(ctx, x, y, s, rot, c) {
     ctx.save();
     ctx.translate(x, y); ctx.rotate(rot);
@@ -851,15 +959,19 @@
     ctx.restore();
   }
 
+  // Salvage Yards: the crane yard, or a crusher yard with a belt
+  // feeding a press and sorted bins.
   function salvageYard(ctx, size, o) {
+    if (variant(o.id, 2, 2)) return crusherYard(ctx, size, o);
     var half = size / 2, team = o.team, s = size / 2, R = rng(o.id * 31 + 5);
     // Packed ground inside the fence.
     ctx.fillStyle = '#a18660';
     ctx.fillRect(-half * 0.9, -half * 0.9, size * 0.9, size * 0.9);
-    // Piles and crates.
-    crate(ctx, -half * 0.45, -half * 0.45, 0.32 * s, 0.1);
-    crate(ctx, -half * 0.1, -half * 0.5, 0.26 * s, -0.2, '#86643c');
-    crate(ctx, -half * 0.45, -half * 0.05, 0.26 * s, 0.3, '#7d6a50');
+    // Piles and crates, stacked a little differently in every yard.
+    var nc = 2 + Math.floor(R() * 3), cc = ['#9a7448', '#86643c', '#7d6a50', '#8e7a5a'];
+    for (var ci = 0; ci < nc; ci++)
+      crate(ctx, -half * (0.6 - R() * 0.5), -half * (0.6 - R() * 0.55), (0.22 + R() * 0.12) * s, (R() - 0.5) * 0.8,
+            cc[Math.floor(R() * cc.length)]);
     ctx.save(); ctx.translate(half * 0.35, half * 0.3); scrapHeap(ctx, 0.8, R); ctx.restore();
     // Team tarp over a stack.
     ctx.fillStyle = shade(team, 0.85);
@@ -887,7 +999,10 @@
     pennant(ctx, -half * 0.25, half * 0.92, team, o.t, o.id, 0.4 * s);
   }
 
+  // Muster Yards: the walled yard with a watchtower, or an open sand
+  // ring with rope posts, sandbag dummies and a shade awning.
   function musterYard(ctx, size, o) {
+    if (variant(o.id, 3, 2)) return sandRing(ctx, size, o);
     var half = size / 2, team = o.team, s = size / 3;
     // Inner yard: churned sand.
     ctx.fillStyle = '#c9ad7f';
@@ -930,10 +1045,10 @@
     // Weapon rack along the top wall.
     ctx.strokeStyle = '#6b665e'; ctx.lineWidth = 0.035 * s;
     ctx.beginPath();
-    for (var r = 0; r < 5; r++) { var rx = -half * 0.5 + r * 0.18 * s; ctx.moveTo(rx, -e + wallT + 0.05); ctx.lineTo(rx + 0.08 * s, -e + wallT + 0.4 * s); }
+    for (var r = 0; r < 5; r++) { var rx = (o.id % 2 ? -half * 0.2 : -half * 0.5) + r * 0.18 * s; ctx.moveTo(rx, -e + wallT + 0.05); ctx.lineTo(rx + 0.08 * s, -e + wallT + 0.4 * s); }
     ctx.stroke();
     // Watchtower in the top-right corner, team roof.
-    var tx = e - 0.45 * s, ty = -e + 0.45 * s, tw = 0.62 * s;
+    var tx = (o.id % 2 ? -1 : 1) * (e - 0.45 * s), ty = -e + 0.45 * s, tw = 0.62 * s;
     ctx.fillStyle = 'rgba(30,20,12,.4)'; ctx.fillRect(tx - tw / 2 + 0.1, ty - tw / 2 + 0.12, tw, tw);
     var g = ctx.createLinearGradient(tx - tw / 2, ty - tw / 2, tx + tw / 2, ty + tw / 2);
     g.addColorStop(0, shade(team, 1.2)); g.addColorStop(1, shade(team, 0.6));
@@ -944,6 +1059,220 @@
     ctx.strokeRect(tx - tw / 2, ty - tw / 2, tw, tw);
     // Flag in the yard.
     pennant(ctx, -half * 0.1, -half * 0.2, team, o.t, o.id + 5, 0.6 * s);
+  }
+
+  // Which build of a kind an entity gets: a well-mixed hash of its id
+  // (every viewer shows the same), salted per kind.
+  function variant(id, salt, n) {
+    var x = (Math.imul(id, 0x9e3779b1) + Math.imul(salt, 0x85ebca6b)) >>> 0;
+    x ^= x >>> 16; x = Math.imul(x, 0x85ebca6b); x ^= x >>> 13; x = Math.imul(x, 0xc2b2ae35); x ^= x >>> 16;
+    return (x >>> 0) % n;
+  }
+  // A riveted tank seen from above (open top, water inside), radius R.
+  function tank(ctx, x, y, R, o, k) {
+    ctx.fillStyle = 'rgba(30,20,12,.4)';
+    circle(ctx, x + R * 0.12, y + R * 0.15, R); ctx.fill();
+    var g = ctx.createLinearGradient(x - R, y - R, x + R, y + R);
+    g.addColorStop(0, '#c9c2b6'); g.addColorStop(0.5, '#9a9286'); g.addColorStop(1, '#5e5850');
+    ctx.fillStyle = g;
+    circle(ctx, x, y, R); ctx.fill();
+    ctx.strokeStyle = '#3e3a35'; ctx.lineWidth = R * 0.05; ctx.stroke();
+    ctx.fillStyle = '#4a4540';
+    for (var i = 0; i < 12; i++) {
+      var a = i / 12 * TAU;
+      circle(ctx, x + Math.cos(a) * R * 0.86, y + Math.sin(a) * R * 0.86, R * 0.035); ctx.fill();
+    }
+    ctx.strokeStyle = 'rgba(140,70,30,.45)'; ctx.lineWidth = R * 0.07;
+    ctx.beginPath(); ctx.arc(x, y, R * 0.8, 0.4 + k, 1.0 + k); ctx.stroke();
+    var wr = R * 0.66, wg = ctx.createRadialGradient(x - wr * 0.3, y - wr * 0.3, 0, x, y, wr);
+    wg.addColorStop(0, '#5fb3c0'); wg.addColorStop(1, '#174d63');
+    ctx.fillStyle = wg;
+    circle(ctx, x, y, wr); ctx.fill();
+    var ph = (o.t * 0.4 + o.id * 0.1 + k) % 1;
+    ctx.strokeStyle = 'rgba(220,250,245,.35)'; ctx.lineWidth = R * 0.03;
+    circle(ctx, x, y, wr * (0.2 + 0.75 * ph)); ctx.globalAlpha = 1 - ph; ctx.stroke(); ctx.globalAlpha = 1;
+    ctx.fillStyle = 'rgba(255,255,255,.4)';
+    ellipse(ctx, x - wr * 0.35, y - wr * 0.4, wr * 0.3, wr * 0.1, -0.7); ctx.fill();
+  }
+
+  function twinTanks(ctx, size, o) {
+    var half = size / 2, s = size / 3, team = o.team, m = 0.18 * s;
+    // Concrete apron with drain lines.
+    ctx.fillStyle = '#a99a84';
+    ctx.fillRect(-half + m, -half + m, size - 2 * m, size - 2 * m);
+    ctx.strokeStyle = 'rgba(60,44,30,.25)'; ctx.lineWidth = 0.02 * s;
+    ctx.beginPath();
+    for (var gx = -half + m + 0.5 * s; gx < half - m; gx += 0.5 * s) { ctx.moveTo(gx, -half + m); ctx.lineTo(gx, half - m); }
+    ctx.stroke();
+    ctx.strokeStyle = team; ctx.lineWidth = 0.1 * s;
+    ctx.strokeRect(-half + m + 0.05 * s, -half + m + 0.05 * s, size - 2 * m - 0.1 * s, size - 2 * m - 0.1 * s);
+    // Pipes joining the tanks through the pump house.
+    ctx.strokeStyle = '#5c5750'; ctx.lineWidth = 0.11 * s; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(-half * 0.5, -half * 0.5); ctx.lineTo(half * 0.5, half * 0.5);
+    ctx.moveTo(half * 0.15, -half * 0.05); ctx.lineTo(half * 0.75, -half * 0.6); ctx.stroke();
+    ctx.lineCap = 'butt';
+    tank(ctx, -half * 0.42, -half * 0.4, 0.62 * s, o, 0);
+    tank(ctx, half * 0.42, half * 0.4, 0.62 * s, o, 0.37);
+    // Pump house: a small corrugated hut with a team roof stripe.
+    var pw = 0.7 * s, px = half * 0.38, py = -half * 0.45;
+    ctx.fillStyle = 'rgba(30,20,12,.35)'; ctx.fillRect(px - pw / 2 + 0.06, py - pw / 2 + 0.08, pw, pw * 0.8);
+    corrugated(ctx, px - pw / 2, py - pw / 2, pw, pw * 0.8, '#8b8379', true);
+    ctx.fillStyle = team; ctx.fillRect(px - pw / 2, py - pw / 2 + pw * 0.34, pw, pw * 0.12);
+    // A wheel valve that turns now and then.
+    var va = Math.floor(o.t * 0.5 + o.id) * 0.6;
+    ctx.strokeStyle = '#c9a032'; ctx.lineWidth = 0.035 * s;
+    circle(ctx, 0, 0, 0.14 * s); ctx.stroke();
+    ctx.beginPath();
+    for (var sp = 0; sp < 3; sp++) { var a = va + sp * TAU / 3; ctx.moveTo(0, 0); ctx.lineTo(Math.cos(a) * 0.14 * s, Math.sin(a) * 0.14 * s); }
+    ctx.stroke();
+    pennant(ctx, -half + m, half - m - 0.1, team, o.t, o.id + 1, 0.55 * s);
+  }
+
+  function windpumpHall(ctx, size, o) {
+    var half = size / 2, s = size / 3, team = o.team, m = 0.18 * s;
+    // An L of corrugated hall around a yard.
+    corrugated(ctx, -half + m, -half + m, size - 2 * m, 0.9 * s, '#8b8379', false);
+    corrugated(ctx, -half + m, -half + m, 0.9 * s, size - 2 * m, '#857d72', true);
+    ctx.fillStyle = '#b9a27c';
+    ctx.fillRect(-half + m + 0.9 * s, -half + m + 0.9 * s, size - 2 * m - 0.9 * s, size - 2 * m - 0.9 * s);
+    ctx.strokeStyle = team; ctx.lineWidth = 0.1 * s;
+    ctx.beginPath();
+    ctx.moveTo(half - m, -half + m + 0.86 * s); ctx.lineTo(-half + m + 0.86 * s, -half + m + 0.86 * s); ctx.lineTo(-half + m + 0.86 * s, half - m);
+    ctx.stroke();
+    tank(ctx, half * 0.3, half * 0.32, 0.72 * s, o, 0.2);
+    // Windpump on a lattice tower in the top-left corner of the yard.
+    var wx = -half * 0.42, wy = -half * 0.4, tw = 0.42 * s;
+    ctx.fillStyle = 'rgba(30,20,12,.35)'; ctx.fillRect(wx - tw / 2 + 0.08, wy - tw / 2 + 0.1, tw, tw);
+    ctx.strokeStyle = '#4b4741'; ctx.lineWidth = 0.04 * s;
+    ctx.strokeRect(wx - tw / 2, wy - tw / 2, tw, tw);
+    ctx.beginPath();
+    ctx.moveTo(wx - tw / 2, wy - tw / 2); ctx.lineTo(wx + tw / 2, wy + tw / 2);
+    ctx.moveTo(wx + tw / 2, wy - tw / 2); ctx.lineTo(wx - tw / 2, wy + tw / 2); ctx.stroke();
+    // Rotor: a ring of blades seen from above-front, turning; a team vane.
+    var rr = 0.62 * s, rot = o.t * 2.2 + o.id;
+    ctx.save(); ctx.translate(wx, wy - 0.1 * s);
+    ctx.fillStyle = 'rgba(30,20,12,.25)'; circle(ctx, 0.12 * s, 0.18 * s, rr); ctx.fill();
+    for (var b = 0; b < 12; b++) {
+      var a0 = rot + b * TAU / 12;
+      ctx.fillStyle = b % 2 ? '#d7cfc0' : '#b8ae9c';
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a0) * rr * 0.25, Math.sin(a0) * rr * 0.25);
+      ctx.lineTo(Math.cos(a0) * rr, Math.sin(a0) * rr);
+      ctx.lineTo(Math.cos(a0 + 0.36) * rr, Math.sin(a0 + 0.36) * rr);
+      ctx.lineTo(Math.cos(a0 + 0.3) * rr * 0.28, Math.sin(a0 + 0.3) * rr * 0.28);
+      ctx.closePath(); ctx.fill();
+    }
+    ctx.strokeStyle = 'rgba(40,30,22,.7)'; ctx.lineWidth = 0.025 * s;
+    circle(ctx, 0, 0, rr); ctx.stroke();
+    ctx.fillStyle = '#4b4741'; circle(ctx, 0, 0, 0.09 * s); ctx.fill();
+    ctx.fillStyle = team;
+    poly(ctx, [0.05 * s, 0, 0.75 * s, -0.12 * s, 0.85 * s, 0.14 * s, 0.05 * s, 0.05 * s]); ctx.fill();
+    ctx.strokeStyle = 'rgba(20,12,6,.5)'; ctx.lineWidth = 0.02 * s; ctx.stroke();
+    ctx.restore();
+    pennant(ctx, half - m, -half + m + 0.1, team, o.t, o.id + 3, 0.5 * s);
+  }
+
+  function crusherYard(ctx, size, o) {
+    var half = size / 2, team = o.team, s = size / 2, R = rng(o.id * 37 + 11);
+    ctx.fillStyle = '#9b8160';
+    ctx.fillRect(-half * 0.9, -half * 0.9, size * 0.9, size * 0.9);
+    // Sorted bins along the bottom: rusty, grey and dark scrap.
+    var bins = ['#8f4a26', '#7d7a73', '#4f463c'];
+    for (var b = 0; b < 3; b++) {
+      var bx = -half * 0.82 + b * half * 0.42, by = half * 0.35, bw = half * 0.36, bh = half * 0.45;
+      ctx.fillStyle = 'rgba(30,20,12,.35)'; ctx.fillRect(bx + 0.05, by + 0.06, bw, bh);
+      ctx.fillStyle = '#5a5046'; ctx.fillRect(bx, by, bw, bh);
+      ctx.fillStyle = bins[b];
+      for (var j = 0; j < 7; j++) { ctx.fillRect(bx + 0.04 + R() * (bw - 0.18), by + 0.04 + R() * (bh - 0.16), 0.06 + R() * 0.08, 0.05 + R() * 0.06); }
+      ctx.strokeStyle = 'rgba(20,12,6,.6)'; ctx.lineWidth = 0.03; ctx.strokeRect(bx, by, bw, bh);
+    }
+    // Conveyor belt from the gate to the press, its slats moving.
+    var y0 = -half * 0.05, x0 = -half * 0.85, x1 = half * 0.2, bwid = 0.22 * s;
+    ctx.fillStyle = '#3d3934'; ctx.fillRect(x0, y0 - bwid / 2, x1 - x0, bwid);
+    ctx.strokeStyle = 'rgba(200,190,170,.35)'; ctx.lineWidth = 0.025;
+    var off = (o.t * 0.35) % 0.16;
+    ctx.beginPath();
+    for (var x = x0 + off; x < x1; x += 0.16) { ctx.moveTo(x, y0 - bwid / 2); ctx.lineTo(x, y0 + bwid / 2); }
+    ctx.stroke();
+    // Bits riding the belt.
+    ctx.fillStyle = '#86643c';
+    for (var q = 0; q < 3; q++) { var qx = x0 + ((o.t * 0.35 + q * 0.33 + o.id * 0.1) % 1) * (x1 - x0); ctx.fillRect(qx - 0.05, y0 - 0.04, 0.1, 0.08); }
+    // The press: a steel block with a team stripe and a ram that thumps.
+    var px = half * 0.48, py = -half * 0.1, pw = 0.6 * s;
+    ctx.fillStyle = 'rgba(30,20,12,.4)'; ctx.fillRect(px - pw / 2 + 0.08, py - pw / 2 + 0.1, pw, pw);
+    var g = ctx.createLinearGradient(px - pw / 2, py - pw / 2, px + pw / 2, py + pw / 2);
+    g.addColorStop(0, '#a8a296'); g.addColorStop(1, '#55534f');
+    ctx.fillStyle = g; ctx.fillRect(px - pw / 2, py - pw / 2, pw, pw);
+    ctx.fillStyle = team; ctx.fillRect(px - pw / 2, py - pw / 2, pw, pw * 0.14);
+    var ram = Math.max(0, Math.sin(o.t * 2.6 + o.id)) * 0.12 * s;
+    ctx.fillStyle = '#3e3a35'; ctx.fillRect(px - pw * 0.3, py - pw * 0.25 + ram, pw * 0.6, pw * 0.4);
+    ctx.strokeStyle = 'rgba(20,12,6,.7)'; ctx.lineWidth = 0.03; ctx.strokeRect(px - pw / 2, py - pw / 2, pw, pw);
+    // Baled cubes stacked by the press.
+    crate(ctx, half * 0.55, -half * 0.68, 0.2 * s, 0.1, '#7d5a3a');
+    crate(ctx, half * 0.3, -half * 0.7, 0.18 * s, -0.2, '#8f4a26');
+    // Fence with the gate on the left.
+    ctx.strokeStyle = '#6b5a47'; ctx.lineWidth = 0.035 * s;
+    ctx.setLineDash([0.12 * s, 0.05 * s]);
+    ctx.beginPath();
+    ctx.moveTo(-half * 0.92, -half * 0.3); ctx.lineTo(-half * 0.92, -half * 0.92); ctx.lineTo(half * 0.92, -half * 0.92);
+    ctx.lineTo(half * 0.92, half * 0.92); ctx.lineTo(-half * 0.92, half * 0.92); ctx.lineTo(-half * 0.92, half * 0.2);
+    ctx.stroke(); ctx.setLineDash([]);
+    pennant(ctx, -half * 0.92, -half * 0.3, team, o.t, o.id, 0.4 * s);
+  }
+
+  function sandRing(ctx, size, o) {
+    var half = size / 2, team = o.team, s = size / 3, R = rng(o.id * 41 + 7);
+    ctx.fillStyle = '#c4a678';
+    ctx.fillRect(-half * 0.9, -half * 0.9, size * 0.9, size * 0.9);
+    // The ring: raked sand in circles, rope on posts.
+    var rr = half * 0.62, cx = -half * 0.12, cy = half * 0.1;
+    ctx.fillStyle = '#d9c094'; circle(ctx, cx, cy, rr); ctx.fill();
+    ctx.strokeStyle = 'rgba(140,105,65,.3)'; ctx.lineWidth = 0.025;
+    for (var k = 1; k < 4; k++) { circle(ctx, cx, cy, rr * k / 4); ctx.stroke(); }
+    // Scuffed footprints in the middle.
+    ctx.fillStyle = 'rgba(120,90,55,.35)';
+    for (var f = 0; f < 9; f++) { ellipse(ctx, cx + (R() - 0.5) * rr, cy + (R() - 0.5) * rr, 0.05, 0.03, R() * 3); ctx.fill(); }
+    ctx.strokeStyle = '#c9b38a'; ctx.lineWidth = 0.035 * s;
+    var np = 8;
+    ctx.beginPath();
+    for (var p = 0; p <= np; p++) {
+      var a = p / np * TAU, sag = 0.06 * s;
+      var x = cx + Math.cos(a) * rr, y = cy + Math.sin(a) * rr;
+      if (!p) { ctx.moveTo(x, y); continue; }
+      var am = (p - 0.5) / np * TAU;
+      ctx.quadraticCurveTo(cx + Math.cos(am) * (rr - sag), cy + Math.sin(am) * (rr - sag), x, y);
+    }
+    ctx.stroke();
+    for (p = 0; p < np; p++) {
+      var pa = p / np * TAU;
+      ctx.fillStyle = PAL.woodLo; circle(ctx, cx + Math.cos(pa) * rr, cy + Math.sin(pa) * rr, 0.07 * s); ctx.fill();
+    }
+    // Sandbag dummies that sway a little.
+    for (var d = 0; d < 2; d++) {
+      var dx = half * 0.62, dy = -half * 0.05 + d * half * 0.55, sw = Math.sin(o.t * 1.3 + d + o.id) * 0.04;
+      ctx.fillStyle = 'rgba(30,20,12,.3)'; circle(ctx, dx + 0.05, dy + 0.06, 0.15 * s); ctx.fill();
+      ctx.fillStyle = PAL.clothLo; circle(ctx, dx + sw, dy, 0.15 * s); ctx.fill();
+      ctx.strokeStyle = 'rgba(60,44,30,.6)'; ctx.lineWidth = 0.02;
+      ctx.beginPath(); ctx.moveTo(dx + sw - 0.12 * s, dy); ctx.lineTo(dx + sw + 0.12 * s, dy); ctx.stroke();
+    }
+    // Shade awning along the top, in team colours, and a weapon rack.
+    var aw = size * 0.82, ah = 0.6 * s, ax = -aw / 2, ay = -half * 0.92;
+    ctx.fillStyle = 'rgba(30,20,12,.3)'; ctx.fillRect(ax + 0.08, ay + 0.12, aw, ah);
+    var g = ctx.createLinearGradient(0, ay, 0, ay + ah);
+    g.addColorStop(0, shade(team, 1.2)); g.addColorStop(1, shade(team, 0.7));
+    ctx.fillStyle = g; ctx.fillRect(ax, ay, aw, ah);
+    ctx.strokeStyle = 'rgba(255,240,215,.25)'; ctx.lineWidth = 0.04;
+    ctx.beginPath();
+    for (var st = 1; st < 6; st++) { ctx.moveTo(ax + aw * st / 6, ay); ctx.lineTo(ax + aw * st / 6, ay + ah); }
+    ctx.stroke();
+    // Scalloped front edge.
+    ctx.fillStyle = shade(team, 0.6);
+    for (var sc = 0; sc < 12; sc++) { ctx.beginPath(); ctx.arc(ax + aw * (sc + 0.5) / 12, ay + ah, aw / 24, 0, Math.PI); ctx.fill(); }
+    ctx.strokeStyle = '#6b665e'; ctx.lineWidth = 0.035 * s;
+    ctx.beginPath();
+    for (var r = 0; r < 4; r++) { var rx = -half * 0.85 + r * 0.15 * s; ctx.moveTo(rx, half * 0.55); ctx.lineTo(rx + 0.06 * s, half * 0.88); }
+    ctx.stroke();
+    pennant(ctx, half * 0.8, half * 0.82, team, o.t, o.id + 4, 0.5 * s);
   }
 
   function genericBlock(ctx, size, o) {

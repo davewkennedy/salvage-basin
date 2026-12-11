@@ -323,3 +323,287 @@ MEASUREMENTS (pass 8)
   below" the rest. A profile shows about two thirds of the time is
   software rasterising, not script. Cheap fix taken anyway: the storm
   brown-out is one full-screen fill instead of two.
+
+PASS 9 (intro cards, free-for-all, view options)
+------------------------------------------------
+- Mission intro cards: before a lesson or campaign mission, a briefing
+  card over a small dusk scene: "Tutorial, lesson 2 of 4" (or
+  Campaign, mission n of m, and "won before"), the name, the story
+  line, the opening messages (they would scroll by behind the card)
+  and the objectives. The match waits paused until Begin or Enter;
+  Back to title is there too. Headless browsers skip it; ?intro=1
+  forces it and ?nointro skips it.
+- Free-for-all (Dale's 3-4 players): --p3 / --p4 and their panels;
+  with more than two players the stock lines are icons and numbers so
+  four panels fit; the Fog menu lists every player. Wording: "Every
+  other side is gone". End card: columns in finishing order with a
+  Place row (1st to 4th and when each side was knocked out).
+  Defeated in a free-for-all: the AIs fight on; a banner says so, the
+  fog lifts (my call: nothing left to hide, and it is more fun to
+  watch), Concede hides, Leave (title) and New match are offered, and
+  the end card comes when one side remains.
+- Title: Random map has a Players picker (1 rival, 3-way, 4-way). On
+  windows under 820 px the heading is one line and the pickers wider,
+  so all six choices fit (checked at 1400 x 717 and 1366 x 625).
+- View menu:
+  - Reduce effects: no water shimmer, a plainer dust storm (no sand
+    bands or dark edges, a third of the grit), no night lamps, at most
+    250 particles. Default "auto": after 5 s under 24 fps it turns on
+    by itself, once, with a toast. The menu forces it on or off.
+  - Colour-blind team colours: orange, sky blue, bluish green and
+    reddish purple (a widely used colour-blind-safe set). Panels, map
+    key, art and minimap follow; the goal box names your colour.
+  - Large text: panels, bars, toasts and cards scale up 18%.
+- Water shimmer is batched (one stroke per strength step instead of
+  one per water tile).
+
+MEASUREMENTS (pass 9, four players)
+- A 14-minute 4-player AI replay (random:basin:42:ffa4, 88 x 72) plus
+  200 extra units, every effect on, tilt, 1400 x 860, no GPU, box at
+  load 5 to 10 from other browsers:
+    full effects:     13.7 fps (draw 20.7 ms), 6.8 fps at load 9
+    reduced effects:  18.1 fps (draw 18.0 ms), 8.9 fps at load 9
+  Reduced is about 30% faster either way. Most of the time is still
+  software rasterising; a GPU browser should not need it.
+
+JUDGEMENT CALLS (pass 9)
+- Auto-reduce never turns effects back up by itself (no flapping);
+  the View menu does.
+- Headless test browsers never auto-reduce, so screenshots and smoke
+  tests see the full look.
+- Large text uses CSS zoom on the panels and cards; the canvas labels
+  stay their size.
+
+PASS 10 (speed: draw() under 8 ms with four players)
+----------------------------------------------------
+- Per-section timings first (RtsViewer.camera({ prof: true }), then
+  RtsViewer.laps()). With 4 players, 200 extra units and every effect
+  in tilt: units and buildings 10-14 ms, resource nodes 7 ms,
+  standing rocks 3-4 ms, minimap 1 ms; everything else under 1 ms.
+- Sprite cache: units (top-down), standing figures (tilt), the foot
+  shadow and team ring, and resource nodes are painted once per look
+  into a small offscreen canvas at the current zoom and then stamped
+  with drawImage. Looks are quantised so the cache stays small: 16
+  facings, 8 walk steps, 4 swing steps, 8 idle-motion steps (tied to
+  the stride while walking, so a cloak flaps with the steps); nodes
+  have 12 size steps, and springs and salt pans 8 steps of their 2 s
+  ripple and glint cycle (scrap heaps and gardens hold still). The
+  cache empties on a zoom change and drops its oldest fifth past 3000
+  sprites. Close-ups with and without it look the same.
+- Standing rocks in tilt are one cached layer, redrawn only when the
+  camera moves.
+- The minimap redraws at most 15 times a second; its unit dots are one
+  path per team colour.
+- RtsViewer.camera({ sprites: false }) draws everything directly, for
+  A/B checks.
+
+MEASUREMENTS (pass 10)
+- The 4-player replay + 200 extra units + every effect, 1400 x 860, no
+  GPU, A/B in the same run (box at load 5 to 8, never quiet tonight):
+                      draw() median       fps
+    tilt, before:     24.9 ms             8.5
+    tilt, after:       5.8 ms            35.0
+    top, before:      15.4 ms            17.7
+    top, after:        3.9 ms            50.8
+  Sprite cache: about 7 misses a frame while warming up, then nearly
+  all hits.
+
+JUDGEMENT CALLS (pass 10)
+- Quantised animation: at game speed the 8-step stride and idle
+  motions read as smooth; the slinger's whirl is a blur either way.
+- Units drawn top-down while tilted and zoomed far out (the "lod"
+  discs) go through the same cache; the ground transform stretches
+  the stamp exactly as it did the paths.
+
+PASS 11 (own ideas: camera and photo mode)
+------------------------------------------
+- Camera presets: V and the View menu now ease the board from
+  top-down to tilted and back over about half a second (it turns back
+  to north on the way down). View > Camera: Overhead, Tilted, Low;
+  the pitch choice is remembered. Instant in tests and with
+  prefers-reduced-motion.
+- Photo mode (P, or View > Photo mode): panels, toasts and messages
+  step aside and the match holds still. A small bar, faint until
+  hovered, has Light (time of day), Grid (thirds, screen only),
+  Border (film frame with name and match time, saved) and Save
+  picture (a clean PNG: no selection, bars, orders or marks). P or
+  Esc leaves; a live match resumes if it was running.
+- Test hooks: camera({ photo, photoGrid, photoBorder }).
+
+PASS 12 (Bill's final playtest, then own ideas; 2026-12-11)
+-----------------------------------------------------------
+Bill's final report (PLAYTEST.txt) was on acb55e4, before batch 1.
+Re-checked in the current build at 1366 x 625: mission end card
+(own title and line, your column only), title with How to play open
+(no clipping), top bar on one row with a long map name, side panel
+unscrolled; the CHECK 7 attack on a remembered building is in place.
+- CHECK 8: live play offers only your own Fog view. The full menu
+  returns when the match ends, or once you are out of a free-for-all.
+- CHECK 10: a file opened on the Replays page joins the Replay menu
+  under its own name; the banner reads the meta ("You vs Easy AI",
+  FFA levels, "your Tutorial lesson 2").
+- CHECK 17: Esc closes the View menu (and only that).
+- CHECK 18: missions show no "Player 2 (hidden by fog)" panel while
+  that side has nothing.
+- CHECK 19: the build ghost marks what is in the way (red frame and
+  cross) and names it on a bigger, solid plate.
+- CHECK 20: phones keep the link: mobile.html shows it with Copy
+  link; replays.html redirects phones too (tools/build_web.sh, one
+  line approved by Hank, own commit).
+- Highlights: the end card has a contact sheet of up to six moments
+  found in the frames (first light, first blood, biggest battle,
+  dust storm, largest army, last building down), each drawn by
+  draw() at that moment, the keeper ringed in grease pencil. Click
+  one for a print with a film border and Save picture; in replays,
+  Watch from here.
+- Heat haze around noon (about 2 of every 8 minutes): strips of the
+  picture wobble; in tilt only the far board, under a faint glare.
+- Buildings vary: lean-tos are a sloped tarp, a ridge tent or a
+  container shack with a sun panel (picked by id); yards differ.
+- Place names: every random map spec has a name ("The Iron Breaks",
+  "Rustfall Wells"), the same on every computer. It opens the match
+  as a film title (headless skips it; ?placetitle=1 forces it) and
+  is on Today's map, the end card and photo borders.
+- Weather: the seed picks clear, scattered or broken sky; cloud
+  shadows drift over everything, tied to the match clock.
+- Tilt view: a sky behind the board follows the time of day, with
+  stars at night.
+- Photo mode: Film (Natural, Warm slide, Vivid, Faded print, Silver,
+  Cyanotype; remembered) and Miniature (tilt-shift blur).
+- Goal box steps to the bottom when it would cover your base (Bill
+  CHECK 22).
+- Director camera (View menu or C; replays, or live after the match
+  or while watching): finds the fighting by itself, drifts to the
+  biggest army between fights, turns the tilted board slowly. Any
+  manual camera move hands control back.
+- Sound ambience (with sound on): wind, storm roar and hiss, night
+  insects. Turning sound off now suspends the audio context.
+- Veterans: kills (credited by the viewer to the attacker targeting
+  the fallen) earn chevrons (2, 5, 9 kills); the panel and tooltip
+  give the count; the highlights add the top fighter.
+- Tracks: moving units leave fading prints in the sand (40 s, at
+  most 1400, four fills a frame; off with Reduce effects).
+- Replays: a Summary button (end card with highlights) and the card
+  opens once by itself when a replay plays to its end.
+- Dry lightning on broken-sky nights (tilt sky bolt, faint flash,
+  thunder with sound on).
+- Ruins: a fallen building leaves a burnt footprint (scorched pad,
+  corner stubs, beams) painted into the terrain picture, so it costs
+  nothing per frame; a jump back restores a clean copy and repaints.
+  Cloud shadows made larger and fewer (they read as blotches).
+- Test hooks: placeName(), weather(), kills(), camera({ film, mini,
+  goalCheck, director, bolt }).
+
+JUDGEMENT CALLS (pass 12)
+- Highlights redraw past frames with the live renderer, so the
+  sprite cache refills for each frame (zoom changes); a handful of
+  frames once per match is fine. Snapshots skip particles, birds and
+  building memory, and never touch fx animation state.
+- The storm frame exists only in live play (the replay file has no
+  storm record; the viewer logs storms as they come).
+- Kills are the viewer's guess (the sim keeps no kill count): the
+  attacker whose attack target fell. Splash or a unit that switched
+  targets in the same tick can be missed; good enough for chevrons.
+- The director camera is off in live play until the match ends or
+  you are out (it would fight the player for the camera).
+- Haze: the copy makes draw() include the raster flush, so draw()
+  medians at noon read 10-20 ms in software rendering while fps is
+  unchanged within noise (55-60 top, 30-45 tilt, same as morning).
+
+PASS 13 (fresh session, 2026-12-11 night; own ideas)
+----------------------------------------------------
+Merged next at f7faffb; native and wasm rebuilt.
+- Photo mode roll: every Save picture also keeps a 480 px JPEG of the
+  frame in sessionStorage (12 frames, survives New match, gone with
+  the tab). Roll (n) in the photo bar opens the strip; click a frame
+  to ring it in grease pencil as a keeper. Contact sheet lays them out
+  as film strips (sprocket holes, edge numbers, place, match time and
+  film) on a paper print with a heading and the keepers ringed; Save
+  sheet downloads it as a PNG. Esc closes the sheet, then the roll,
+  then photo mode.
+- Title, first run: a chalked note with an arrow beside the Tutorial
+  ("New here? Start with the Tutorial ..."), and the Tutorial button
+  glows softly. Shown on the first three title screens while no
+  lesson is won; gone for good once a lesson starts or with its x.
+  Under 1060 px wide it sits above the Tutorial row instead.
+- Title, Today's map: a postcard of the day's basin (terrain, the four
+  resources, the starting camps, a postmark with the date) tucked in
+  the button; it grows on hover. The map comes from a second engine
+  worker (Dale's local-worker.js, unchanged) that starts the daily
+  match, reads its header and first frame and is closed at once.
+- Place names: checked 200 seeds per style plus 200 daily seeds.
+  Fixed: names repeated among seeds up to 9 apart (4 in 600), and
+  clumsy draws ("Mulereach Reach", "The Ash Wash", "Ochreiron
+  Sinks"). Awkward draws are drawn again from the same stream; a seed
+  whose name an earlier neighbour already has rolls again. Names that
+  were fine before are unchanged (today's map is still Rustfall
+  Wells).
+- More building builds, picked by a well-mixed hash of the id:
+  Cistern Hall: big tank (as before), twin tanks with a pump house and
+  a wheel valve, or an L-shaped hall with a windpump whose rotor turns.
+  Salvage Yard: crane yard (as before) or a crusher yard (a belt
+  carrying scrap into a thumping press, sorted bins, baled cubes).
+  Muster Yard: walled yard (as before) or an open sand ring (rope on
+  posts, raked circles, swaying sandbag dummies, a scalloped team
+  awning).
+- Test hooks: RtsViewer.roll({ add, keep, open, sheet, clear });
+  ?hint=1 forces the first-run note.
+
+JUDGEMENT CALLS (pass 13)
+- The postcard costs one extra engine start on the title (wasm is
+  cached; the worker lives under a second). Worth it to show the real
+  map; it fails quietly if workers are missing.
+- The first-run note counts title screens in localStorage
+  (rts.newHint); a returning player who never won a lesson stops
+  seeing it after three.
+- Lean-to builds still use the old id hash (changing it would change
+  every existing lean-to's look).
+
+PASS 13, continued
+- Free orbit: Alt+drag, Shift+middle-drag (Alt+middle too) swings the
+  camera: across turns the board to any angle, up and down tips it
+  between nearly flat (0.3 rad) and low (1.2 rad). Alt+wheel turns.
+  From top view it switches to tilt. [ ] still step 45 degrees from
+  wherever the board is. Hands the director camera back, as a pan
+  does. Listed in How to play.
+- End card: Scores | Timeline tabs. Timeline draws one 2 px line per
+  side in its team colour (Army, Salvagers, Gathered so far,
+  Buildings), names at the line ends, a recessive grid, minutes along
+  the bottom, a legend, and a crosshair with a read-out of every side
+  at the time under the pointer. Up to 240 samples across the match
+  (gathered is summed over every frame, so it matches the table).
+- Title: Journal opens a field journal (lined paper): every live match
+  that ends is noted in localStorage (last 60): where, kind, AI level,
+  result, time, gathered, trained, lost, biggest army, today's map.
+  It shows matches, wins, the win run now and the best run, wins per
+  AI level, records (fastest win, most gathered, biggest army) and
+  the last 8 entries. "Tear out the pages" clears it (asks first).
+- Replays page: Cancel on the "Re-running ..." message (Dale's
+  RTS_REPLAY.cancel); opening another file stops a running re-run.
+- Merged next at c420ac3 (CSP). mobile.html had an inline script that
+  the CSP blocks (web smoke failed); its code now lives in
+  phone-check.js, which mobile.html loads. Checked under the CSP: the
+  postcard worker, the roll and contact sheet, PNG downloads.
+
+JUDGEMENT CALLS (pass 13, continued)
+- The team blue (#3f7cac) is under the dataviz chroma floor on the
+  dark card; it is the game's identity colour, so it stays. Lines
+  have names at their ends, so colour is never the only cue.
+- Missions and lessons are written to the journal but left out of the
+  totals, runs and records (they are not matches against an AI).
+- Alt+left drag orbits; on Linux desktops that move windows with
+  Alt+drag, Shift+middle-drag does the same.
+- End card medals for one side (you live; the winner or Player 1 in a
+  replay, labelled): Swift (won under 12 min), Untouched (won, no
+  building lost), Prospector (gathered the most, 3000+), Iron Wall
+  (10+ min, lost half as many units as anyone), Warlord (army of 20+),
+  Comeback (won after being under half the strongest rival's army
+  with that rival at 6+, after 5 min), Giant Killer (beat the Hard
+  AI), Veteran (a unit with 9+ kills over the match). Discs and
+  ribbons drawn in code, dropping in one by one; the journal keeps
+  each match's medals. Hook: RtsViewer.medals(p, { all }).
+- Title: a tip line above the footer, a new tip every 8 s (hidden
+  under 700 px tall).
+- Perf: the new building builds add a few paths per building (the
+  windpump rotor is 12 small fills); timeline, medals and the journal
+  run once at the end of a match, not per frame. Not re-measured.

@@ -179,6 +179,22 @@
       o.textContent = 'Player ' + p + ' view';
       fsel.appendChild(o);
     }
+    syncFogMenu();
+    if ($('summary-btn')) $('summary-btn').hidden = live || !rep.end;
+  }
+  // Live play shows only your own view (Bill CHECK 8: "All" or another
+  // player's view against the computer is a one-click map hack). The
+  // full menu comes back once the match is over, or once you are out of
+  // a free-for-all and watching.
+  function syncFogMenu() {
+    var fsel = $('fog'), lock = live && !(rep && rep.end) && !watching;
+    Array.prototype.forEach.call(fsel.options, function (o) {
+      var mine = o.value === '1';
+      o.hidden = lock && !mine;
+      o.disabled = lock && !mine;
+    });
+    fsel.title = lock ? 'In a match you see what your side sees; the other views open when it ends' : '';
+    if (lock && fogView !== 1) { fogView = 1; fsel.value = '1'; }
   }
 
   // Map key: the four resource symbols (drawn by art.js, so they match
@@ -211,6 +227,8 @@
     if (k.cat === 'u') {
       extra.push(R.ORDER_NAMES[e.order] || '');
       if (e.carry) extra.push('carrying ' + e.carry + ' ' + resName(e.carryKind));
+      var kn = kills.n.get(e.id) || 0;
+      if (kn) extra.push(kn + (kn === 1 ? ' kill' : ' kills'));
     } else {
       if (!e.built) extra.push('under construction');
       if (k.trains.length) extra.push('trains ' + k.trains.map(kindName).join(', '));
@@ -259,7 +277,7 @@
       sel.appendChild(o);
     });
     sel.onchange = function () {
-      var s = list[+sel.value];
+      var s = /^f/.test(sel.value) ? opened[+sel.value.slice(1)] : list[+sel.value];
       if (s) loadText(s.text, s.name);
     };
     // Optional link parameters: #sample=1&t=6000&fog=2&sel=12&speed=8
@@ -282,6 +300,29 @@
     if (h.sel) selected = h.sel.split(',').map(Number);
   }
 
+  // Files opened this visit join the Replay menu, named for themselves
+  // (Bill CHECK 10: it kept showing the sample's name).
+  var opened = [];
+  function loadOpened(text, name) {
+    var before = rep;
+    loadText(text, name);
+    if (rep === before || !rep) return;
+    var sel = $('sample'), last = rep.frames[rep.frames.length - 1].tick;
+    var e = rep.end, who = e ? (e.winner > 0 ? 'P' + e.winner + ' wins' : 'no winner') : 'unfinished';
+    opened.push({ name: name, text: text });
+    var o = document.createElement('option');
+    o.value = 'f' + (opened.length - 1);
+    o.textContent = name + ' (' + fmtTime(last) + ', ' + who + ')';
+    var first = sel.querySelector('option[value^="f"]');
+    if (!first) {
+      var sep = document.createElement('option');
+      sep.disabled = true;
+      sep.textContent = '-- opened files --';
+      sel.appendChild(sep);
+    }
+    sel.appendChild(o);
+    sel.value = o.value;
+  }
   var fileSeq = 0;
   $('file').onchange = function (ev) {
     var f = ev.target.files[0];
@@ -292,21 +333,34 @@
       // A commands-only replay (what Download replay saves): the engine
       // re-runs the match to rebuild the full replay (replay-tools.js,
       // on the web build's Replays page). A long match takes seconds.
-      if (window.RTS_REPLAY ? !RTS_REPLAY.isCompact(t) : !/^RTSC /.test(t)) { loadText(t, f.name); return; }
+      if (window.RTS_REPLAY ? !RTS_REPLAY.isCompact(t) : !/^RTSC /.test(t)) { loadOpened(t, f.name); return; }
       if (!window.RTS_REPLAY) {
         showMsg(f.name + ' is a commands-only replay: open it on the Replays page of the web build, which can re-run it.');
         return;
       }
+      // One re-run at a time: a newer file stops the older one.
+      if (RTS_REPLAY.busy && RTS_REPLAY.cancel && RTS_REPLAY.busy()) RTS_REPLAY.cancel();
       showMsg('Re-running ' + f.name + ' to rebuild the replay...', true);
+      if (RTS_REPLAY.cancel) {
+        var stop = el('button', { id: 'msg-cancel', title: 'Stop re-running this replay' }, 'Cancel');
+        stop.onclick = function () {
+          fileSeq++;  // its answer ("cancelled") is no longer wanted
+          RTS_REPLAY.cancel();
+          showMsg('Stopped re-running ' + f.name + '. Open it again any time.');
+          setTimeout(function () { if ($('msg').textContent.indexOf('Stopped re-running') === 0) showMsg(''); }, 4000);
+        };
+        $('msg').appendChild(stop);
+        stop.focus();
+      }
       RTS_REPLAY.expand(t, function (err, full) {
-        if (my !== fileSeq) return;  // another file was opened since
+        if (my !== fileSeq) return;  // another file was opened since, or Cancel
         if (err && /MISMATCH/.test(err)) {
           // The verifier's line is for us; say it plainly.
           if (window.console) console.warn(f.name + ': ' + err);
           showMsg('Cannot open ' + f.name + ': it does not re-run the same way. It was edited, ' +
                   'or another version of the game saved it.');
         } else if (err) showMsg('Cannot open ' + f.name + ': ' + err);
-        else loadText(full, f.name);
+        else loadOpened(full, f.name);
       });
     };
     rd.onerror = function () { showMsg('Could not read ' + f.name); };
@@ -318,6 +372,7 @@
     live = true;
     fogView = 1;
     $('fog').value = '1';
+    syncFogMenu();
     $('sample').parentNode.hidden = true;
     $('file').parentNode.hidden = true;
     // Live play has one speed (real time) and no scrubbing: hide both
@@ -370,6 +425,7 @@
         var fit = Math.min(canvas.width / rep.w, canvas.height / rep.h);
         cam.zoom = Math.max(2, Math.min(ZOOM_MAX, 44 * view.dpr / Math.max(1e-3, fit)));
         lookHome();
+        goalClearOfHome();
         if (wantIntro()) showIntro();
       }
       $('scrub').max = String(r.frames[r.frames.length - 1].tick);
@@ -563,6 +619,7 @@
     if ($('concede')) $('concede').hidden = true;
     fogView = 0;
     $('fog').value = '0';
+    syncFogMenu();
     var b = el('div', { id: 'watching', role: 'status' },
       '<b>You were defeated.</b> The others fight on: watching with the fog lifted.' +
       ' <button id="watch-leave">Leave</button> <button id="watch-new">New match</button>');
@@ -636,6 +693,95 @@
     return r.title + ' — ' + r.detail;
   }
 
+  // Who played, from the replay's meta line: "mode=ai" is computer
+  // against computer; "mode=live ai=1" (or "ai=3,1,2" in a
+  // free-for-all) is a person as Player 1 against those levels.
+  function missionFile() {
+    return String(rep && rep.meta.map || '').replace(/^.*[\\/]/, '').replace(/\.txt$/, '');
+  }
+  function replayWho() {
+    var m = rep.meta, np = m.players || 2;
+    if (m.mode !== 'live') return np + ' AI players';
+    var mf = missionFile(), mm = /^(tutorial|campaign)_(\d+)$/.exec(mf);
+    if (mm) return 'your ' + (mm[1] === 'tutorial' ? 'Tutorial lesson ' : 'Campaign mission ') + mm[2];
+    var names = { 1: 'Easy', 2: 'Normal', 3: 'Hard' };
+    var lv = String(m.ai == null ? 2 : m.ai).split(',').map(function (v) { return names[+v] || 'Normal'; });
+    while (lv.length < np - 1) lv.push(lv[lv.length - 1]);
+    if (np <= 2) return 'You vs ' + lv[0] + ' AI';
+    var same = lv.every(function (v) { return v === lv[0]; });
+    return 'You vs ' + (np - 1) + ' ' + (same ? lv[0] + ' ' : '') + 'AIs' + (same ? '' : ' (' + lv.join(', ') + ')') +
+      ', free-for-all';
+  }
+
+  // A random map gets a place name, made from its spec (the same map
+  // always has the same name, on every computer): "Rustwater Flats",
+  // "The Salt Narrows", "Far Shallows". It opens the match as a film
+  // title and is printed on photo borders and the end card.
+  var PLACE = {
+    first: ['Rust', 'Salt', 'Dust', 'Bone', 'Glass', 'Copper', 'Ash', 'Cinder', 'Brine', 'Tin', 'Ochre', 'Scrap',
+            'Wire', 'Iron', 'Gravel', 'Bitter', 'Red', 'Pale', 'Sun', 'Lantern', 'Hammer', 'Mule', 'Crow', 'Tanker'],
+    mid: ['water', 'wind', 'glass', 'iron', 'bone', 'fall', 'reach', 'well', 'gate', 'pipe'],
+    adj: ['Lower', 'Far', 'Broken', 'Old', 'Long', 'Dry', 'Quiet', 'Burnt', 'Sunken', 'High'],
+    basin: ['Flats', 'Basin', 'Pan', 'Bowl', 'Reach', 'Plain', 'Yards', 'Barrens'],
+    canyon: ['Gulch', 'Narrows', 'Cut', 'Gorge', 'Draw', 'Teeth', 'Breaks', 'Wash'],
+    lakes: ['Mere', 'Shallows', 'Sinks', 'Pools', 'Springs', 'Wells', 'Lakes', 'Marsh']
+  };
+  var STYLE_WORDS = { basin: 'Open basin', canyon: 'Canyon', lakes: 'Dry lakes' };
+  var SYM_WORDS = { rot: 'corner starts', mirror: 'side starts', ffa3: 'three-way', ffa4: 'four-way' };
+  // Materials that make a clumsy compound together ("Ochreiron").
+  var PLACE_STUFF = /^(rust|salt|glass|copper|tin|ochre|scrap|wire|iron|bone|ash|cinder|brine|gravel)$/;
+  function placeName(spec) {
+    var m = /^random:(basin|canyon|lakes):(\d+)(?::(\w+))?$/.exec(String(spec || ''));
+    if (!m) return null;
+    var seed = +m[2], name = placeRaw(m[1], seed, 0);
+    // Seeds next to each other (today and tomorrow, seed 86 and 95) do
+    // not share a name: a seed whose name an earlier seed up to 9 back
+    // already has rolls again, avoiding its neighbours both ways.
+    var near = function (nm, both) {
+      for (var k = 1; k <= 9; k++) {
+        if (seed - k >= 0 && placeRaw(m[1], seed - k, 0) === nm) return true;
+        if (both && placeRaw(m[1], seed + k, 0) === nm) return true;
+      }
+      return false;
+    };
+    if (near(name, false)) {
+      for (var salt = 1; salt <= 6; salt++) { name = placeRaw(m[1], seed, salt); if (!near(name, true)) break; }
+    }
+    return { name: name, sub: STYLE_WORDS[m[1]] + ' \u00b7 ' + (SYM_WORDS[m[3] || 'rot'] || m[3]) + ' \u00b7 seed ' + m[2] };
+  }
+  function placeRaw(style, seed, salt) {
+    var h = (seed ^ (style.length * 0x9e3779b9)) >>> 0;
+    var pick = function (list) {  // a 32-bit mix (murmur3's finaliser) per pick
+      h = (h + 0x6d2b79f5) >>> 0;
+      var x = Math.imul(h ^ (h >>> 16), 0x85ebca6b);
+      x = Math.imul(x ^ (x >>> 13), 0xc2b2ae35);
+      return list[((x ^ (x >>> 16)) >>> 0) % list.length];
+    };
+    // Awkward draws ("Mulereach Reach", "The Ash Wash", "Ochreiron
+    // Sinks") are drawn again from the same stream; a salt skips ahead
+    // to a different, still fixed, name.
+    for (var tries = 0; ; tries++) {
+      var form = pick([0, 0, 1, 1, 2, 2, 2, 3]), a = pick(PLACE.first), mid = pick(PLACE.mid), b = pick(PLACE[style]);
+      var name = form === 0 ? a + ' ' + b : form === 1 ? 'The ' + a + ' ' + b :
+        form === 2 ? a + mid + ' ' + b : pick(PLACE.adj) + ' ' + b;
+      var la = a.toLowerCase(), lb = b.toLowerCase();
+      var bad = form !== 3 && la.length > 2 && lb.slice(-3) === la.slice(-3) ||           // rhyme: Ash Wash
+        form === 2 && (lb.indexOf(mid) === 0 || mid.indexOf(lb.slice(0, 4)) === 0 ||        // Mulereach Reach
+                       la === mid || PLACE_STUFF.test(la) && PLACE_STUFF.test(mid));        // Ochreiron
+      if ((!bad && salt-- <= 0) || tries > 40) return name;
+    }
+  }
+  function showPlaceTitle() {
+    var pn = rep && placeName(rep.meta.map);
+    if (!pn || titleOpen || $('place-title')) return;
+    var auto = !navigator.webdriver && !/HeadlessChrome/.test(navigator.userAgent);
+    if (!auto && !/[?&#]placetitle=1/.test(location.search + location.hash)) return;
+    var t = el('div', { id: 'place-title', 'aria-hidden': 'true' },
+      '<span class="pt-rule"></span><h2>' + esc(pn.name) + '</h2><p>' + esc(pn.sub) + '</p><span class="pt-rule"></span>');
+    $('stage').appendChild(t);
+    setTimeout(function () { t.remove(); }, 5200);
+  }
+
   // The goal, shown when a match or replay starts; it fades after a
   // while or at the first click on the map.
   var goalUntil = 0;
@@ -646,10 +792,28 @@
       ? (np > 2 ? '<b>Free-for-all: be the last side standing.</b><br>You are Player 1 (' + teamWord(1) + ') against ' + (np - 1) +
          ' computer players, who fight each other too.<br>You lose if all of yours are destroyed.'
          : '<b>Goal: destroy every enemy unit and building.</b><br>You are Player 1 (' + teamWord(1) + '). Gather resources, build, train an army, and attack.<br>You lose if all of yours are destroyed.')
-      : '<b>Replay: ' + np + ' AI players.</b><br>Goal of the match: destroy every enemy unit and building.';
+      : '<b>Replay: ' + esc(replayWho()) + '.</b><br>' + (/^(tutorial|campaign)_/.test(missionFile())
+        ? 'A mission, played to its own objectives.' : 'Goal of the match: destroy every enemy unit and building.');
     g.hidden = false;
     g.classList.remove('fade');
     goalUntil = Date.now() + (live ? 12000 : 6000);
+    showPlaceTitle();
+  }
+  // A start in a top corner can put your Cistern Hall right under the
+  // goal box (Bill CHECK 22): then the box goes to the bottom.
+  function goalClearOfHome() {
+    var g = $('goal'), fr = rep.frames[rep.frames.length - 1], st = $('stage').getBoundingClientRect();
+    g.classList.remove('low');
+    if (g.hidden) return;
+    var gr = g.getBoundingClientRect(), hit = false;
+    fr.ents.forEach(function (e) {
+      var k = rep.kinds[e.kind];
+      if (hit || e.owner !== 1 || k.cat !== 'b') return;
+      var p = proj.toScreen(e.x / sub(), e.y / sub(), 0), r = k.size * view.tile / 2;
+      var x = st.left + p.x / view.dpr, y = st.top + p.y / view.dpr, rr = r / view.dpr;
+      hit = x + rr > gr.left && x - rr < gr.right && y + rr > gr.top - 10 && y - rr < gr.bottom + 10;
+    });
+    if (hit) g.classList.add('low');
   }
   function ageGoal() {
     var g = $('goal');
@@ -695,6 +859,12 @@
   // Tilt mode (2.5D): the board turned by cam.angle and tipped back by
   // cam.pitch. Rotation eases toward cam.angleTo.
   cam.angle = 0; cam.angleTo = 0; cam.pitch = 0.82;
+  // Presets (View menu): how far the board tips back when tilted.
+  var PITCH = { tilted: 0.82, low: 1.05 };
+  cam.pitchTo = PITCH.tilted;
+  try { if (localStorage.getItem('rts.pitch') === 'low') cam.pitchTo = PITCH.low; } catch (e) { /* */ }
+  cam.pitch = cam.pitchTo;
+  var leavingTilt = false;  // easing back to top-down
   function applyCam() {
     var fit = Math.max(1e-3, Math.min(canvas.width / rep.w, canvas.height / rep.h));
     cam.zoom = Math.max(1, Math.min(ZOOM_MAX, cam.zoom));
@@ -730,6 +900,7 @@
   }
   function lookAt(tx, ty) {
     glide = null;
+    directorOff();
     cam.cx = tx;
     cam.cy = ty;
     applyCam();
@@ -738,7 +909,100 @@
   // other camera move cancels it.
   var glide = null;
   function glideTo(tx, ty) {
+    directorOff();
     glide = { x0: cam.cx, y0: cam.cy, x1: tx, y1: ty, t: 0, dur: 0.55 };
+  }
+  // Director camera (View menu or C; replays, or live once the match
+  // is over or you are out and watching): the camera finds the action
+  // by itself like a match broadcast. Every 2 s it scores 8-tile
+  // patches of the map by fighting units and fresh falls (only what
+  // the fog view can see), cuts with a slow glide to a new hot spot,
+  // follows it smoothly, and between fights drifts to the biggest
+  // army. Tilted, the board turns slowly too. Any pan, minimap click
+  // or alert jump hands the camera back.
+  var director = null, ambWait = 0;
+  function directorAllowed() { return !live || watching || !!(rep && rep.end); }
+  function toggleDirector() {
+    if (!rep) return;
+    if (director) { directorOff(true); return; }
+    if (!directorAllowed()) { toast('The director camera is for replays and for watching after a match', 'info'); return; }
+    director = { next: 0, tx: cam.cx, ty: cam.cy, label: '' };
+    if (!$('director-chip')) $('stage').appendChild(el('div', { id: 'director-chip', role: 'status' }, '<i></i>Director<span></span>'));
+    viewMenuState();
+  }
+  function directorOff(said) {
+    if (!director) return;
+    director = null;
+    if ($('director-chip')) $('director-chip').remove();
+    viewMenuState();
+    if (said) toast('Director camera off', 'info');
+  }
+  function directorPick() {
+    var fr = rep.frames[frameIndex()], prev = rep.frames[Math.max(0, frameIndex() - 6)], B = 8, cells = {}, S = sub();
+    var add = function (x, y, w) {
+      var key = Math.floor(x / B) + ',' + Math.floor(y / B), c = cells[key];
+      if (!c) c = cells[key] = { w: 0, x: 0, y: 0 };
+      c.w += w; c.x += x * w; c.y += y * w;
+    };
+    fr.ents.forEach(function (e) {
+      var k = rep.kinds[e.kind];
+      if (k.cat !== 'u' || !canSee(fr, fogView, e)) return;
+      if (e.order === 4) add(e.x / S, e.y / S, k.carry > 0 ? 0.5 : 1);
+    });
+    prev.ents.forEach(function (e) {
+      var k = rep.kinds[e.kind];
+      if (fr.ents.has(e.id) || k.cat === 'n' || !canSee(prev, fogView, e)) return;
+      add(e.x / S, e.y / S, k.cat === 'b' ? 6 : 3);
+    });
+    var best = null;
+    Object.keys(cells).forEach(function (key) {
+      var c = cells[key];
+      // Neighbouring patches count half, so a fight on a patch edge is
+      // not split in two.
+      var p = key.split(',').map(Number), w = c.w;
+      [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(function (d) { var n = cells[(p[0] + d[0]) + ',' + (p[1] + d[1])]; if (n) w += n.w / 2; });
+      if (!best || w > best.w) best = { w: w, x: c.x / c.w, y: c.y / c.w };
+    });
+    if (best && best.w >= 3) return { x: best.x, y: best.y, label: 'the fighting' };
+    // No fight: the biggest army of any side (or of yours, live).
+    var armies = {};
+    fr.ents.forEach(function (e) {
+      var k = rep.kinds[e.kind];
+      if (k.cat !== 'u' || k.carry > 0 || !canSee(fr, fogView, e)) return;
+      var a = armies[e.owner] || (armies[e.owner] = { n: 0, x: 0, y: 0 });
+      a.n++; a.x += e.x / S; a.y += e.y / S;
+    });
+    var big = null;
+    Object.keys(armies).forEach(function (o) { var a = armies[o]; if (a.n >= 3 && (!big || a.n > big.n)) big = { n: a.n, x: a.x / a.n, y: a.y / a.n, o: +o }; });
+    if (big) return { x: big.x, y: big.y, label: (live && big.o === 1 ? 'your' : 'Player ' + big.o + "'s") + ' army' };
+    return null;
+  }
+  function updateDirector(dt) {
+    if (!director || !rep) return;
+    if (!directorAllowed()) { directorOff(); return; }
+    director.next -= dt;
+    if (director.next <= 0) {
+      director.next = 2;
+      var t = directorPick();
+      if (t) {
+        var far = Math.hypot(t.x - director.tx, t.y - director.ty) > 10;
+        director.tx = t.x; director.ty = t.y;
+        if (far) glide = { x0: cam.cx, y0: cam.cy, x1: t.x, y1: t.y, t: 0, dur: 1.8 };
+        if (t.label !== director.label && $('director-chip')) {
+          director.label = t.label;
+          $('director-chip').querySelector('span').textContent = ' · ' + t.label;
+        }
+      }
+    }
+    if (!glide) {
+      var f = Math.min(1, dt * 0.8);
+      cam.cx += (director.tx - cam.cx) * f;
+      cam.cy += (director.ty - cam.cy) * f;
+      if (!proj.isTop() && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        cam.angle += dt * 0.025; cam.angleTo = cam.angle;
+      }
+      applyCam();
+    }
   }
   function updateGlide(dt) {
     if (!glide) return;
@@ -759,18 +1023,42 @@
   }
   function panBy(dxPx, dyPx) {
     glide = null;
+    directorOff();
     var d = proj.screenDelta(dxPx, dyPx);
     cam.cx += d.x;
     cam.cy += d.y;
     applyCam();
   }
   // Camera mode: top-down (default) or tilted. Turning eases.
-  function setTilt(on) {
-    opts.tilt = !!on;
-    try { localStorage.setItem('rts.tilt', opts.tilt ? '1' : '0'); } catch (e) { /* */ }
-    if (!opts.tilt) { cam.angle = cam.angleTo = 0; }
-    if ($('tilt-btn')) $('tilt-btn').classList.toggle('on', opts.tilt);
+  // The board tips back (and flattens again) over about half a second;
+  // instant for tests and with prefers-reduced-motion.
+  function setTilt(on, instant) {
+    on = !!on;
+    try { localStorage.setItem('rts.tilt', on ? '1' : '0'); } catch (e) { /* */ }
+    var calm = instant || !rep || (typeof reduceMotion !== 'undefined' && reduceMotion);
+    if (on) {
+      if (!opts.tilt && !calm) cam.pitch = 0.02;
+      opts.tilt = true;
+      leavingTilt = false;
+      if (calm) cam.pitch = cam.pitchTo;
+    } else if (opts.tilt) {
+      if (calm) {
+        opts.tilt = false; leavingTilt = false;
+        cam.angle = cam.angleTo = 0; cam.pitch = cam.pitchTo;
+      } else {
+        leavingTilt = true;
+        cam.angleTo = Math.round(cam.angle / (2 * Math.PI)) * 2 * Math.PI;
+      }
+    }
+    if ($('tilt-btn')) $('tilt-btn').classList.toggle('on', opts.tilt && !leavingTilt);
     if (rep) applyCam();
+  }
+  // A camera preset: 'top', 'tilted' or 'low'.
+  function cameraPreset(p) {
+    if (p === 'top') { setTilt(false); return; }
+    cam.pitchTo = PITCH[p] || PITCH.tilted;
+    try { localStorage.setItem('rts.pitch', p); } catch (e) { /* */ }
+    setTilt(true);
   }
   function turnBy(steps) {
     if (!opts.tilt) setTilt(true);
@@ -778,6 +1066,18 @@
   }
   function updateTurn(dt) {
     if (!rep) return;
+    if (opts.tilt) {
+      var goal = leavingTilt ? 0 : cam.pitchTo, dp = goal - cam.pitch;
+      if (Math.abs(dp) > 1e-3) { cam.pitch += dp * Math.min(1, dt * 7); applyCam(); }
+      else if (dp) { cam.pitch = goal; applyCam(); }
+      if (leavingTilt && Math.abs(cam.pitch) < 0.01 && Math.abs(cam.angleTo - cam.angle) < 1e-3) {
+        opts.tilt = false; leavingTilt = false;
+        cam.angle = cam.angleTo = 0; cam.pitch = cam.pitchTo;
+        applyCam();
+        viewMenuState();
+        return;
+      }
+    }
     var d = cam.angleTo - cam.angle;
     if (Math.abs(d) < 1e-4) { if (d) { cam.angle = cam.angleTo; applyCam(); } return; }
     cam.angle += d * Math.min(1, dt * 7);
@@ -786,9 +1086,24 @@
   canvas.addEventListener('wheel', function (ev) {
     if (!rep) return;
     ev.preventDefault();
+    if (ev.altKey) { orbitBy((ev.deltaY || ev.deltaX) > 0 ? 0.12 : -0.12, 0); return; }  // Alt + wheel turns
     var p = canvasPos(ev);
     zoomAt(ev.deltaY < 0 ? 1.25 : 0.8, p.x, p.y);
   }, { passive: false });
+  // Free orbit ("turn the board in all directions"): Alt or Shift with
+  // the middle button, or Alt with the left, drags the camera around:
+  // across turns the board to any angle, up and down tips it from
+  // nearly flat to low over the ground. Top view switches to tilt.
+  var ORBIT_PITCH = [0.3, 1.2];
+  function orbitBy(dAngle, dPitch) {
+    glide = null;
+    directorOff();
+    if (!opts.tilt || leavingTilt) { setTilt(true, true); viewMenuState(); }
+    cam.angle = cam.angleTo = cam.angle + dAngle;
+    cam.pitch = cam.pitchTo = Math.max(ORBIT_PITCH[0], Math.min(ORBIT_PITCH[1], cam.pitch + dPitch));
+    applyCam();
+  }
+  var orbitDrag = null;
   $('zoom-in').onclick = function () { zoomAt(1.25, canvas.width / 2, canvas.height / 2); };
   $('zoom-out').onclick = function () { zoomAt(0.8, canvas.width / 2, canvas.height / 2); };
   var keysHeld = {};
@@ -866,10 +1181,13 @@
       }
     });
     var ur = Math.max(1.6 * md, s * 0.5);
-    units.forEach(function (u) {
-      mctx.fillStyle = u[2];
+    // One path per team colour (hundreds of dots in a big match).
+    var byCol = {};
+    units.forEach(function (u) { (byCol[u[2]] || (byCol[u[2]] = [])).push(u); });
+    Object.keys(byCol).forEach(function (col) {
+      mctx.fillStyle = col;
       mctx.beginPath();
-      mctx.arc(u[0], u[1], ur, 0, Math.PI * 2);
+      byCol[col].forEach(function (u) { mctx.moveTo(u[0] + ur, u[1]); mctx.arc(u[0], u[1], ur, 0, Math.PI * 2); });
       mctx.fill();
       mctx.stroke();
     });
@@ -1108,11 +1426,21 @@
     return e.built ? h : h * Math.max(0.06, e.progress / Math.max(1, k.buildTicks));
   }
 
+  // Section timings for draw() (test hook; off unless asked for).
+  var prof = null, lapT = 0;
+  function lap(name) {
+    if (!prof) return;
+    var t = performance.now();
+    if (name) prof.ms[name] = (prof.ms[name] || 0) + (t - lapT);
+    lapT = t;
+  }
   function draw() {
+    if (prof) { prof.frames++; lap(''); }
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = '#1c1611';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     if (!rep) return;
+    if (!proj.isTop()) drawSky();
     var cur = currentEntities(), frame = cur.frame;
     var byId = new Map();
     cur.list.forEach(function (d) { byId.set(d.e.id, d); });
@@ -1124,10 +1452,14 @@
     proj.ground(ctx);
     ctx.imageSmoothingEnabled = true;
     ctx.drawImage(terrain.canvas, 0, 0, rep.w, rep.h);
+    lap('prep+terrain');
     if (!lowFx()) Art.drawWater(ctx, terrain.waterTiles, animT, rect);
+    lap('water');
+
     fx.low = lowFx();
-    fx.drawGround(ctx, proj);
+    if (!snap) fx.drawGround(ctx, proj);
     if (!proj.isTop()) drawStandingRocks(rect);
+    lap('decals+rocks');
     // Resource nodes lie on the ground, under the fog; buildings and
     // units stand above it.
     var things = [];
@@ -1138,14 +1470,17 @@
       if (k.cat === 'n') drawNode(d, k);
       else things.push(d);
     });
-    updateMemory(frame);
-    memList(frame).forEach(function (d) {
+    lap('nodes');
+    if (!snap) updateMemory(frame);
+    (snap ? [] : memList(frame)).forEach(function (d) {
       var k = rep.kinds[d.e.kind], x = d.x / sub(), y = d.y / sub(), m = k.size / 2 + 2;
       if (x < rect.x0 - m || x > rect.x1 + m || y < rect.y0 - m || y > rect.y1 + m) return;
       things.push(d);
     });
     if (fogView) drawFog(frame);
-    drawRings(byId, frame);
+    lap('memory+fog');
+    if (!photo) drawRings(byId, frame);
+    lap('rings');
     // Back to front: top-down, buildings first, then units by row;
     // tilted, by depth into the screen.
     if (proj.isTop()) {
@@ -1168,16 +1503,35 @@
       else if (k.cat === 'b') drawBuilding(d, k);
       else drawUnit(d, k, byId);
     });
-    fx.drawAir(ctx, proj, view.dpr);
-    if (opts.life) fx.drawAmbient(ctx, proj, view.dpr);
+    lap('sort+things');
+    if (!snap) fx.drawAir(ctx, proj, view.dpr);
+    lap('particles');
+    if (opts.life && !snap) fx.drawAmbient(ctx, proj, view.dpr);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
+    lap('ambient');
+    drawClouds();
+    lap('clouds');
     drawDayTint(things);
+    var bl = boltLevel();
+    if (bl > 0 && !snap) {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.fillStyle = 'rgba(200,210,255,' + (0.1 * bl).toFixed(3) + ')';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+    }
+    lap('daytint');
+    drawHaze();
+    lap('haze');
     drawStorm();
-    things.forEach(function (d) { if (!d.mem) drawBar(d, rep.kinds[d.e.kind]); });
-    drawOrders(byId);
-    if (live) drawIdleMarks(byId);
-    drawRallies(byId, frame);
-    drawMarks();
+    lap('storm');
+    if (!photo) {  // photo mode: just the world
+      things.forEach(function (d) { if (!d.mem) drawBar(d, rep.kinds[d.e.kind]); });
+      drawRanks(things);
+      drawOrders(byId);
+      if (live) drawIdleMarks(byId);
+      drawRallies(byId, frame);
+      drawMarks();
+    }
+    lap('bars+orders+marks');
     if (placing >= 0 && mouse.in) drawGhost();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     if (drag) {
@@ -1189,7 +1543,10 @@
       ctx.strokeRect(Math.min(drag.x0, drag.x1), Math.min(drag.y0, drag.y1),
                      Math.abs(drag.x1 - drag.x0), Math.abs(drag.y1 - drag.y0));
     }
-    drawMinimap(frame, cur.list);
+    miniWait -= drawDt;
+    if (miniWait <= 0 || !spritesOn) { miniWait = 1 / 15; drawMinimap(frame, cur.list); }
+    lap('minimap');
+    if (photo) return;
     if (rep.end && Math.floor(headTick) >= rep.end.tick) drawBanner(result(rep.end.winner));
     else if (live && livePaused) drawPaused();
   }
@@ -1233,8 +1590,31 @@
 
   // Tilt view: rock tiles stand up as low rubble mesas, their tops
   // the same terrain picture lifted. Drawn back to front, before fog.
+  var rockLayer = null, rockKey = '', miniWait = 0;
   function drawStandingRocks(rect) {
     if (view.tile < 10 * view.dpr) return;
+    if (spritesOn) {
+      var key = [proj.a, proj.b, proj.c, proj.d, proj.e, proj.f, proj.h, canvas.width, canvas.height].map(function (n) { return n.toFixed(3); }).join(',');
+      if (!rockLayer || rockLayer.width !== canvas.width || rockLayer.height !== canvas.height) {
+        rockLayer = document.createElement('canvas');
+        rockLayer.width = canvas.width; rockLayer.height = canvas.height;
+        rockKey = '';
+      }
+      if (key !== rockKey) {
+        rockKey = key;
+        var g = rockLayer.getContext('2d'), keep = ctx;
+        g.setTransform(1, 0, 0, 1, 0, 0);
+        g.clearRect(0, 0, rockLayer.width, rockLayer.height);
+        ctx = g;
+        try { drawRocksNow(rect); } finally { ctx = keep; }
+      }
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.drawImage(rockLayer, 0, 0);
+      return;
+    }
+    drawRocksNow(rect);
+  }
+  function drawRocksNow(rect) {
     var T = terrain.T, cells = [];
     for (var y = Math.max(0, Math.floor(rect.y0)); y < Math.min(rep.h, Math.ceil(rect.y1)); y++) {
       for (var x = Math.max(0, Math.floor(rect.x0)); x < Math.min(rep.w, Math.ceil(rect.x1)); x++) {
@@ -1251,11 +1631,51 @@
     }
   }
 
+  // ------------------------------------------------------ sprite cache
+  // Units, standing figures and resource nodes are drawn once into a
+  // small offscreen canvas per look (kind, team, pose, animation step)
+  // at the current zoom, then stamped with drawImage: one call instead
+  // of dozens of paths each frame. Animation is quantised into steps
+  // (walk 12, swing 6, idle motion 16 per 2 s), fine at game speed.
+  // The cache empties when the zoom changes, and when it grows large.
+  var sprites = new Map(), spriteTile = 0, SPRITE_MAX = 3000, spritesOn = true;
+  // key: string; E: half size in units; ppu: pixels per unit;
+  // paint(g): draws centred on (0, 0) in units.
+  function sprite(key, E, ppu, paint) {
+    if (spriteTile !== view.tile) { sprites.clear(); spriteTile = view.tile; }
+    var s = sprites.get(key);
+    if (prof) prof.ms[s ? 'hits' : 'misses'] = (prof.ms[s ? 'hits' : 'misses'] || 0) + 1;
+    if (s) return s;
+    if (sprites.size >= SPRITE_MAX) {  // drop the oldest fifth
+      var drop = SPRITE_MAX / 5, it = sprites.keys();
+      while (drop-- > 0) sprites.delete(it.next().value);
+    }
+    var px = Math.max(2, Math.ceil(2 * E * ppu));
+    s = document.createElement('canvas');
+    s.width = s.height = px;
+    var g = s.getContext('2d');
+    g.setTransform(px / (2 * E), 0, 0, px / (2 * E), px / 2, px / 2);
+    paint(g);
+    sprites.set(key, s);
+    return s;
+  }
+  var TAU = Math.PI * 2;
+  function qWrap(v, n) { var u = ((v % TAU) + TAU) % TAU; return Math.round(u / TAU * n) % n; }
   function drawNode(d, k) {
     var e = d.e, m = nodeMax.get(e.id) || 0;
     if (e.amount > m) { m = e.amount; nodeMax.set(e.id, m); }
     proj.at(ctx, d.x / sub(), d.y / sub(), 0);
-    Art.drawNode(ctx, k.resource, k.size, m ? e.amount / m : 1, animT, e.id);
+    var frac = m ? e.amount / m : 1;
+    if (!spritesOn) { Art.drawNode(ctx, k.resource, k.size, frac, animT, e.id); return; }
+    // Scrap heaps and gardens hold still; springs and salt pans keep
+    // 8 steps of their 2 s ripple / glint cycle.
+    var res = k.resource, fq = Math.round(frac * 12) / 12;
+    var tq = (res === 0 || res === 2) ? Math.floor((animT % 2) * 4) / 4 : 0;
+    var E = k.size * 0.75;
+    var img = sprite('n' + e.id + '|' + fq + '|' + tq, E, view.tile, function (g) {
+      Art.drawNode(g, res, k.size, fq, tq, e.id);
+    });
+    ctx.drawImage(img, -E, -E, 2 * E, 2 * E);
   }
 
   function drawBuilding(d, k) {
@@ -1315,7 +1735,7 @@
       working = (e.order === 2 || e.order === 5) && dist < reach;
       aiming = e.order === 4 && k.range > 0 && dist < k.range / sub() + 1.5;
     }
-    var a = fx.stepUnit(e.id, x, y, face, drawDt, role === 'rider', true);
+    var a = snap ? snapPose(e, x, y, face) : fx.stepUnit(e.id, x, y, face, drawDt, role === 'rider', true);
     var rT = unitDrawR(k) / view.tile;
     var o = {
       team: team(e.owner), facing: a.facing, walk: a.walk, moving: a.moving,
@@ -1328,23 +1748,180 @@
       var H = figureH(k);
       if (H * view.tile >= 14 * view.dpr) {
         proj.at(ctx, x, y, 0);
-        Art.shadowEllipse(ctx, 0, 0, rT * 0.95, rT * 0.95, 0.3);
-        ctx.strokeStyle = o.team; ctx.lineWidth = 0.05;
-        ctx.beginPath(); ctx.arc(0, 0, rT * (role === 'rider' ? 1.1 : 0.85), 0, Math.PI * 2); ctx.stroke();
+        var paintFoot = function (g) {
+          Art.shadowEllipse(g, 0, 0, rT * 0.95, rT * 0.95, 0.3);
+          g.strokeStyle = o.team; g.lineWidth = 0.05;
+          g.beginPath(); g.arc(0, 0, rT * (role === 'rider' ? 1.1 : 0.85), 0, Math.PI * 2); g.stroke();
+        };
+        if (spritesOn) {
+          var GE = rT * 1.3;
+          ctx.drawImage(sprite('g' + role + '|' + o.team + '|' + rT.toFixed(4), GE, view.tile, paintFoot), -GE, -GE, 2 * GE, 2 * GE);
+        } else paintFoot(ctx);
         proj.billboard(ctx, x, y, 0);
         var sx = proj.a * Math.cos(a.facing) + proj.c * Math.sin(a.facing);
-        if (sx < 0) ctx.scale(-1, 1);
-        Art.drawFigure(ctx, role, H, o);
+        if (!spritesOn) {
+          if (sx < 0) ctx.scale(-1, 1);
+          Art.drawFigure(ctx, role, H, o);
+          return;
+        }
+        var q = poseKey(o, role), flip = sx < 0;
+        // The figure stands on its feet at (0, 0), about H tall; the
+        // box is H * 1.3 each way (riders' lances reach far).
+        var FE = H * 1.3;
+        var fimg = sprite('f' + role + '|' + o.team + '|' + H.toFixed(3) + '|' + flip + '|' + q.key, FE, view.tile, function (g) {
+          if (flip) g.scale(-1, 1);
+          Art.drawFigure(g, role, H, q.o);
+        });
+        ctx.drawImage(fimg, -FE, -FE, 2 * FE, 2 * FE);
         return;
       }
     }
     var bob = a.moving ? Math.abs(Math.sin(a.walk)) : 0;
     proj.at(ctx, x, y, unitLift() + bob * 0.05);
     if (bob) ctx.scale(1 + bob * 0.05, 1 + bob * 0.05);
-    Art.drawUnit(ctx, role, rT, o);
+    if (!spritesOn) { Art.drawUnit(ctx, role, rT, o); return; }
+    var uq = poseKey(o, role), fb = Math.round(((o.facing || 0) % TAU + TAU) % TAU / TAU * 16) % 16;
+    uq.o.facing = fb / 16 * TAU;
+    var UE = rT * 2.4;
+    var uimg = sprite('u' + role + '|' + o.team + '|' + rT.toFixed(4) + '|' + fb + '|' + o.lod + '|' + uq.key, UE, view.tile, function (g) {
+      Art.drawUnit(g, role, rT, uq.o);
+    });
+    ctx.drawImage(uimg, -UE, -UE, 2 * UE, 2 * UE);
+  }
+  // A unit's look, quantised for the sprite cache: the steps that show
+  // and a copy of o with exactly those values (so the sprite matches
+  // its key). Idle motion (cloak, tools, sling) runs on o.t + o.id;
+  // those are folded into one 2 s cycle of 16 steps.
+  function poseKey(o, role) {
+    var walk = o.moving ? qWrap(o.walk, 8) : -1;
+    var swing = o.swing > 0 ? Math.min(4, Math.ceil(o.swing * 4)) : 0;
+    // Idle motion: 8 steps; while walking it follows the steps (a
+    // cloak flaps with the stride), which keeps the number of looks down.
+    var anim = role === 'slinger' || o.working || o.aiming;
+    var tq = !anim ? 0 : walk >= 0 ? walk : qWrap(o.t * Math.PI + o.id * 0.7, 8);
+    var carry = o.carry > 0 ? Math.max(1, Math.round(o.carry * 4)) : 0;
+    var q = {
+      team: o.team, facing: o.facing, walk: walk < 0 ? 0 : walk / 8 * TAU, moving: walk >= 0,
+      carry: carry / 4, carryRes: o.carryRes, swing: swing / 4, aiming: o.aiming, working: o.working,
+      t: tq / 8 * 2, id: 0, lod: o.lod
+    };
+    return { o: q, key: walk + '|' + swing + '|' + tq + '|' + carry + '|' + o.carryRes + '|' + (o.aiming ? 1 : 0) + (o.working ? 1 : 0) };
   }
 
   // Health bars, upright over the thing, in screen space.
+  // Veterans: the viewer credits a fall to the attacker that had it as
+  // its attack target in the frame before, nearest first (cosmetic: the
+  // sim keeps no such count). Kept up to the play head, recounted after
+  // a jump back. 2 kills earn a chevron over the health bar, 5 two,
+  // 9 three; the selection panel and the tooltip give the count.
+  var kills = { rep: null, upto: 0, n: new Map(), log: [] };
+  function creditKills(fr, from, to, K) {
+    var S = sub();
+    for (var i = from + 1; i <= to; i++) {
+      var a = fr[i - 1], b = fr[i];
+      a.ents.forEach(function (v) {
+        if (b.ents.has(v.id) || !v.owner || rep.kinds[v.kind].cat === 'n') return;
+        var best = null, bd = 1e18;
+        a.ents.forEach(function (u) {
+          if (u.target !== v.id || u.order !== 4 || !b.ents.has(u.id)) return;
+          var dd = (u.x - v.x) * (u.x - v.x) + (u.y - v.y) * (u.y - v.y);
+          if (dd < bd) { bd = dd; best = u; }
+        });
+        if (!best) return;
+        var c = (K.n.get(best.id) || 0) + 1;
+        K.n.set(best.id, c);
+        K.log.push({ id: best.id, kind: best.kind, owner: best.owner, t: a.tick, x: v.x / S, y: v.y / S, n: c });
+      });
+    }
+  }
+  function updateKills() {
+    var fi = frameIndex();
+    if (kills.rep !== rep || fi < kills.upto) {
+      kills = { rep: rep, upto: 0, n: new Map(), log: [] };
+      cleanTerrain();
+    }
+    if (fi > kills.upto) {
+      creditKills(rep.frames, kills.upto, fi, kills);
+      scarTerrain(kills.upto, fi);
+      kills.upto = fi;
+    }
+  }
+  // Scars: a building that falls leaves its burnt footprint painted
+  // into the terrain picture for good (no cost per frame): a scorched
+  // pad, the charred stubs of its corner posts and a few fallen beams.
+  // A jump back restores the clean terrain (kept once) and repaints.
+  var terrainClean = null;
+  function cleanTerrain() {
+    if (!terrain) return;
+    var g = terrain.canvas.getContext('2d');
+    if (!terrainClean || terrainClean.rep !== rep) {
+      var c = document.createElement('canvas');
+      c.width = terrain.canvas.width; c.height = terrain.canvas.height;
+      c.getContext('2d').drawImage(terrain.canvas, 0, 0);
+      terrainClean = { rep: rep, canvas: c };
+      return;
+    }
+    // Art.buildTerrain may leave alpha or blending set on this context.
+    g.save();
+    g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = 'copy'; g.filter = 'none';
+    g.drawImage(terrainClean.canvas, 0, 0);
+    g.restore();
+  }
+  function scarTerrain(from, to) {
+    if (!terrain) return;
+    if (!terrainClean || terrainClean.rep !== rep) cleanTerrain();
+    var fr = rep.frames, S = sub(), T = terrain.canvas.width / rep.w, g = terrain.canvas.getContext('2d');
+    for (var i = from + 1; i <= to; i++) {
+      var a = fr[i - 1], b = fr[i];
+      a.ents.forEach(function (e) {
+        var k = rep.kinds[e.kind];
+        if (k.cat !== 'b' || b.ents.has(e.id) || !e.built) return;
+        var x = e.x / S, y = e.y / S, h = k.size / 2, R = (e.id * 2654435761) >>> 0;
+        var rnd = function () { R ^= R << 13; R >>>= 0; R ^= R >>> 17; R ^= R << 5; R >>>= 0; return R / 4294967296; };
+        g.save();
+        g.setTransform(T, 0, 0, T, x * T, y * T);
+        g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; g.filter = 'none';
+        var gr = g.createRadialGradient(0, 0, h * 0.2, 0, 0, h * 1.15);
+        gr.addColorStop(0, 'rgba(38,26,18,.55)'); gr.addColorStop(0.7, 'rgba(48,34,22,.3)'); gr.addColorStop(1, 'rgba(48,34,22,0)');
+        g.fillStyle = gr;
+        g.fillRect(-h * 1.2, -h * 1.2, h * 2.4, h * 2.4);
+        g.strokeStyle = 'rgba(30,20,12,.22)'; g.lineWidth = 0.06; g.setLineDash([0.3, 0.2]);
+        g.strokeRect(-h * 0.85, -h * 0.85, h * 1.7, h * 1.7); g.setLineDash([]);
+        g.fillStyle = 'rgba(22,15,10,.8)';
+        [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(function (c) { g.fillRect(c[0] * h * 0.85 - 0.07, c[1] * h * 0.85 - 0.07, 0.14, 0.14); });
+        g.lineWidth = 0.08; g.strokeStyle = 'rgba(26,18,12,.5)'; g.lineCap = 'round';
+        for (var j = 0; j < 3 + Math.floor(rnd() * 3); j++) {
+          var bx = (rnd() - 0.5) * h * 1.4, by = (rnd() - 0.5) * h * 1.4, ba = rnd() * Math.PI, bl = 0.3 + rnd() * h * 0.6;
+          g.beginPath(); g.moveTo(bx - Math.cos(ba) * bl / 2, by - Math.sin(ba) * bl / 2); g.lineTo(bx + Math.cos(ba) * bl / 2, by + Math.sin(ba) * bl / 2); g.stroke();
+        }
+        g.restore();
+      });
+    }
+  }
+  function rankOf(n) { return n >= 9 ? 3 : n >= 5 ? 2 : n >= 2 ? 1 : 0; }
+  var RANK_NAMES = ['', 'Blooded', 'Veteran', 'Hero of the basin'];
+  function drawRanks(things) {
+    if (!kills.n.size) return;
+    var d = view.dpr;
+    things.forEach(function (t) {
+      var k = rep.kinds[t.e.kind];
+      if (k.cat !== 'u' || t.mem) return;
+      var rk = rankOf(kills.n.get(t.e.id) || 0);
+      if (!rk) return;
+      var r = unitDrawR(k), p = proj.toScreen(t.x / sub(), t.y / sub(), unitLift());
+      var cw = Math.max(7 * d, r * 0.5), x = p.x - r - cw - 3 * d, y = p.y - r - Math.max(4, r * 0.5) - cw * 0.2;
+      ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      for (var i = 0; i < rk; i++) {
+        var yy = y + i * cw * 0.42;
+        ctx.beginPath();
+        ctx.moveTo(x, yy + cw * 0.45); ctx.lineTo(x + cw / 2, yy); ctx.lineTo(x + cw, yy + cw * 0.45);
+        ctx.strokeStyle = 'rgba(15,10,6,.85)'; ctx.lineWidth = Math.max(3, cw * 0.36); ctx.stroke();
+        ctx.strokeStyle = rk === 3 ? '#ffd86a' : '#e0a458'; ctx.lineWidth = Math.max(1.5, cw * 0.18); ctx.stroke();
+      }
+      ctx.lineCap = 'butt'; ctx.lineJoin = 'miter';
+    });
+  }
+
   function drawBar(d, k) {
     var e = d.e;
     if (e.hp >= k.hp && !(k.cat === 'b' && !e.built)) return;
@@ -1460,6 +2037,197 @@
   // the clock of the match (Fx.dayTint); at night, lamps glow at the
   // finished buildings. Toggle: the Day button (opts.day).
   var lastTint = null;
+  // Tilt view: behind the board, a sky that follows the time of day
+  // (dusty by day, copper late, plum at dusk, deep blue with stars at
+  // night) fading to the dark below. One gradient fill and, at night,
+  // a few hundred tiny star rects.
+  var SKY = [[0, 127, 100, 72], [0.25, 140, 116, 84], [0.45, 154, 90, 52], [0.55, 92, 47, 69],
+             [0.68, 13, 19, 40], [0.82, 13, 19, 40], [0.92, 106, 60, 60], [1, 127, 100, 72]];
+  var stars = null;
+  // Dry lightning: on a night under a broken sky, every 8-25 s a far
+  // bolt forks down the tilt view's sky (behind the board) and the
+  // whole view flickers faintly; with sound on, thunder rolls in 1-3 s
+  // later. Cosmetic; not with Reduce effects or prefers-reduced-motion.
+  var bolt = { wait: 6, t: -1, pts: null, x: 0 };
+  function boltLevel() {
+    if (bolt.t < 0) return 0;
+    var a = bolt.t;
+    return a < 0.08 ? 1 : a < 0.16 ? 0.3 : a < 0.24 ? 0.85 : Math.max(0, 1 - (a - 0.24) / 0.5) * 0.4;
+  }
+  function updateBolt(dt) {
+    if (!rep || !opts.day || lowFx() || !lastTint || lastTint.night < 0.6 || skyFor().kind !== 'broken' ||
+        storm.lvl > 0.2 || (live ? livePaused : !playing) || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      bolt.t = -1;
+      return;
+    }
+    if (bolt.t >= 0) { bolt.t += dt; if (bolt.t > 0.8) bolt.t = -1; return; }
+    bolt.wait -= dt;
+    if (bolt.wait > 0) return;
+    bolt.wait = 8 + Math.random() * 17;
+    bolt.t = 0;
+    bolt.x = 0.1 + Math.random() * 0.8;
+    // A jagged path down from the top with one fork, in screen fractions.
+    var pts = [[bolt.x, 0]], x = bolt.x, y = 0;
+    while (y < 0.3) { y += 0.02 + Math.random() * 0.03; x += (Math.random() - 0.5) * 0.03; pts.push([x, y]); }
+    var fk = pts[Math.floor(pts.length / 2)], fork = [[fk[0], fk[1]]], fx2 = fk[0], fy = fk[1];
+    for (var i = 0; i < 4; i++) { fy += 0.02 + Math.random() * 0.02; fx2 += 0.01 + Math.random() * 0.025; fork.push([fx2, fy]); }
+    bolt.pts = [pts, fork];
+    if (Sfx.isOn()) setTimeout(function () { Sfx.play('thunder', 0.8, (bolt.x - 0.5) * 1.2); }, 1000 + Math.random() * 2000);
+  }
+  function drawBolt() {
+    var lv = boltLevel();
+    if (lv <= 0 || !bolt.pts) return;
+    var W = canvas.width, H = canvas.height, d = view.dpr;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    var g = ctx.createRadialGradient(bolt.x * W, H * 0.12, 0, bolt.x * W, H * 0.12, W * 0.45);
+    g.addColorStop(0, 'rgba(190,200,255,' + (0.35 * lv).toFixed(3) + ')');
+    g.addColorStop(1, 'rgba(190,200,255,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H * 0.6);
+    ctx.lineJoin = 'round';
+    bolt.pts.forEach(function (path, n) {
+      ctx.beginPath();
+      path.forEach(function (p, i) { if (i) ctx.lineTo(p[0] * W, p[1] * H); else ctx.moveTo(p[0] * W, p[1] * H); });
+      ctx.strokeStyle = 'rgba(170,180,255,' + (0.35 * lv).toFixed(3) + ')';
+      ctx.lineWidth = (n ? 3 : 5) * d; ctx.stroke();
+      ctx.strokeStyle = 'rgba(245,245,255,' + lv.toFixed(3) + ')';
+      ctx.lineWidth = (n ? 0.8 : 1.5) * d; ctx.stroke();
+    });
+  }
+  function drawSky() {
+    if (!opts.day) return;
+    var tick = phaseTest !== null ? Math.round(phaseTest * 9600) : Math.floor(headTick);
+    var ph = Fx.dayTint(tick).phase, c = SKY[0];
+    for (var i = 0; i < SKY.length - 1; i++) {
+      var a = SKY[i], b = SKY[i + 1];
+      if (ph >= a[0] && ph <= b[0]) {
+        var f = (ph - a[0]) / (b[0] - a[0]);
+        c = [0, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f, a[3] + (b[3] - a[3]) * f];
+        break;
+      }
+    }
+    var W = canvas.width, H = canvas.height;
+    var g = ctx.createLinearGradient(0, 0, 0, H * 0.75);
+    g.addColorStop(0, 'rgb(' + Math.round(c[1]) + ',' + Math.round(c[2]) + ',' + Math.round(c[3]) + ')');
+    g.addColorStop(1, '#1c1611');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+    drawBolt();
+    var night = Math.max(0, 1 - Math.abs(ph - 0.75) / 0.12);
+    if (night <= 0.02 || lowFx()) return;
+    if (!stars) {
+      stars = [];
+      var R = 12345;
+      for (var k = 0; k < 220; k++) {
+        R = (R * 1103515245 + 12345) & 0x7fffffff; var x = R / 0x7fffffff;
+        R = (R * 1103515245 + 12345) & 0x7fffffff; var y = R / 0x7fffffff;
+        R = (R * 1103515245 + 12345) & 0x7fffffff; var m = R / 0x7fffffff;
+        stars.push([x, y * y * 0.6, 0.4 + m * 1.2, m * 6.28]);
+      }
+    }
+    var d = view.dpr;
+    ctx.fillStyle = '#f4f0ff';
+    stars.forEach(function (st) {
+      ctx.globalAlpha = night * (1 - st[1] / 0.6) * (0.55 + 0.45 * Math.sin(animT * 1.7 + st[3]));
+      var r = st[2] * d;
+      ctx.fillRect(st[0] * W, st[1] * H, r, r);
+    });
+    ctx.globalAlpha = 1;
+  }
+  // Weather: each match's seed picks clear sky, scattered clouds or a
+  // broken sky, and cloud shadows drift across the ground with the
+  // wind, over buildings and units alike. Their place is a function of
+  // the match clock, so replays, scrubbing and highlight frames agree.
+  // Each cloud is a soft sprite painted once. Gone at night (no sun to
+  // cast them) and under a dust storm; Reduce effects keeps half.
+  var sky = null;
+  function skyFor() {
+    if (sky && sky.rep === rep) return sky;
+    var seed = (+rep.meta.seed || 1) >>> 0, h = (seed * 2246822519 + 3266489917) >>> 0;
+    var rnd = function () { h ^= h << 13; h >>>= 0; h ^= h >>> 17; h ^= h << 5; h >>>= 0; return h / 4294967296; };
+    var r = rnd(), kind = r < 0.4 ? 'clear' : r < 0.8 ? 'scattered' : 'broken';
+    var per = kind === 'clear' ? 0 : kind === 'scattered' ? 2.5 : 4.5;
+    var n = Math.round(per * rep.w * rep.h / 1600), M = 10, clouds = [];
+    for (var i = 0; i < n; i++) {
+      var c = { x: rnd() * (rep.w + 2 * M), y: rnd() * (rep.h + 2 * M), r: 6 + rnd() * 7, a: 0.12 + rnd() * 0.1 };
+      var cv = document.createElement('canvas'), S = 96;
+      cv.width = cv.height = S;
+      var g = cv.getContext('2d');
+      for (var b = 0; b < 6; b++) {
+        var bx = S / 2 + (rnd() - 0.5) * S * 0.45, by = S / 2 + (rnd() - 0.5) * S * 0.3, br = S * (0.18 + rnd() * 0.16);
+        var gr = g.createRadialGradient(bx, by, 0, bx, by, br);
+        gr.addColorStop(0, 'rgba(28,18,10,.55)'); gr.addColorStop(0.6, 'rgba(28,18,10,.3)'); gr.addColorStop(1, 'rgba(28,18,10,0)');
+        g.fillStyle = gr;
+        g.fillRect(0, 0, S, S);
+      }
+      c.img = cv;
+      clouds.push(c);
+    }
+    sky = { rep: rep, kind: kind, clouds: clouds, M: M, vx: 0.22 + rnd() * 0.12, vy: 0.05 + rnd() * 0.06 };
+    return sky;
+  }
+  function drawClouds() {
+    if (!rep) return;
+    var k = skyFor();
+    if (!k.clouds.length) return;
+    var night = lastTint ? lastTint.night : 0;
+    var lv = (1 - Math.min(1, night * 1.3)) * Math.max(0, 1 - storm.lvl * 1.5) * (lowFx() ? 0.5 : 1);
+    if (lv < 0.05) return;
+    var T = Math.floor(headTick) / (rep.meta.tps || 20), W = rep.w + 2 * k.M, H = rep.h + 2 * k.M;
+    var rect = proj.visibleRect(rep.w, rep.h, 0);
+    proj.ground(ctx);
+    k.clouds.forEach(function (c) {
+      var x = ((c.x + k.vx * T) % W + W) % W - k.M, y = ((c.y + k.vy * T) % H + H) % H - k.M;
+      if (x + c.r < rect.x0 || x - c.r > rect.x1 || y + c.r < rect.y0 || y - c.r > rect.y1) return;
+      ctx.globalAlpha = Math.min(1, c.a * 2.3 * lv);
+      ctx.drawImage(c.img, x - c.r, y - c.r * 0.75, 2 * c.r, 1.5 * c.r);
+    });
+    ctx.globalAlpha = 1;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+  }
+  // Heat haze around noon: the air wobbles. Horizontal strips of the
+  // picture slide a pixel or two on slow, rising waves; in tilt view
+  // only the far part of the board (the top of the screen) shimmers,
+  // the way distance does; overhead, the whole view, more faintly.
+  // Cost: one copy of the band into hazeCanvas, then the strips back.
+  // Off with Reduce effects, in a dust storm and away from noon.
+  var hazeCanvas = null;
+  function hazeLevel() {
+    if (!opts.day || !lastTint || lowFx()) return 0;
+    var d = Math.abs(lastTint.phase - 0.25);
+    if (d > 0.11) return 0;
+    var f = 1 - d / 0.11;
+    return f * f * (3 - 2 * f) * Math.max(0, 1 - storm.lvl * 2);
+  }
+  function drawHaze() {
+    var lv = hazeLevel();
+    if (lv < 0.05) return;
+    var W = canvas.width, H = canvas.height, d = view.dpr, top = proj.isTop();
+    var bandH = Math.round(top ? H : H * 0.42), amp = (top ? 0.9 : 2.2) * d * lv;
+    if (amp < 0.35) return;
+    if (!hazeCanvas) hazeCanvas = document.createElement('canvas');
+    if (hazeCanvas.width !== W || hazeCanvas.height !== bandH) { hazeCanvas.width = W; hazeCanvas.height = bandH; }
+    var g = hazeCanvas.getContext('2d');
+    g.clearRect(0, 0, W, bandH);
+    g.drawImage(canvas, 0, 0, W, bandH, 0, 0, W, bandH);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    var sh = Math.max(3, Math.round((top ? 7 : 5) * d)), t = animT;
+    for (var y = 0; y < bandH; y += sh) {
+      // Stronger far away (top), fading toward the near edge of the band.
+      var fade = top ? 1 : Math.pow(1 - y / bandH, 1.4);
+      var dx = amp * fade * (Math.sin(y * 0.045 / d + t * 2.3) * 0.7 + Math.sin(y * 0.13 / d - t * 3.7) * 0.3);
+      if (Math.abs(dx) < 0.2) continue;
+      ctx.drawImage(hazeCanvas, 0, y, W, sh, dx, y, W, sh);
+    }
+    // A pale glare where the air is hottest (far off, in tilt).
+    if (!top) {
+      var gr = ctx.createLinearGradient(0, 0, 0, bandH);
+      gr.addColorStop(0, 'rgba(255,248,225,' + (0.10 * lv).toFixed(3) + ')');
+      gr.addColorStop(1, 'rgba(255,248,225,0)');
+      ctx.fillStyle = gr;
+      ctx.fillRect(0, 0, W, bandH);
+    }
+  }
   var phaseTest = null;  // test hook: a fixed time of day (0..1)
   // ------------------------------------------------------- dust storm
   // Dale's engine sets RTS_LOCAL.storm to 'off', 'warn' or 'on'. The
@@ -1920,11 +2688,17 @@
   }
 
   var hudKey = '';
+  // A mission with nobody on the other side yet (tutorial 1) gets no
+  // "Player 2 (hidden by fog)" panel; it appears once that side has
+  // anything at all (Bill CHECK 18).
+  var sideSeen = { rep: null };
   function updateHud() {
     if (!rep) return;
     var fr = rep.frames[frameIndex()];
     var html = '';
     var np = rep.meta.players || 0;
+    if (sideSeen.rep !== rep) sideSeen = { rep: rep };
+    var quietSides = live && !!(window.RTS_LOCAL && RTS_LOCAL.mission);
     for (var p = 1; p <= np; p++) {
       var P = fr.players[p];
       if (!P) continue;
@@ -1936,6 +2710,8 @@
         else if (k.carry > 0) wk++;
         else army++;
       });
+      if (wk + army + bld > 0) sideSeen[p] = true;
+      if (quietSides && p !== 1 && !sideSeen[p]) continue;
       html += '<div class="pl p' + p + '"><div class="name">Player ' + p +
         (live && p === 1 ? ' (you)' : '') + (P.defeated ? ' <span class="defeated">defeated</span>' : '') + '</div>';
       if (fogView && p !== fogView) {
@@ -2010,6 +2786,8 @@
           if (e.queued) o += ' (+' + e.queued + ' queued)';
           rows.push(['Order', o]);
           if (k.carry > 0) rows.push(['Carrying', e.carry + ' / ' + k.carry + (e.carry ? ' ' + esc(resName(e.carryKind)) : '')]);
+          var kn = kills.n.get(e.id) || 0;
+          if (kn) rows.push(['Kills', kn + (rankOf(kn) ? ' <span class="kv">(' + RANK_NAMES[rankOf(kn)] + ')</span>' : '')]);
           if (k.attack > 0) rows.push(['Attack', k.attack + (k.range ? ', range ' + (k.range / sub()).toFixed(1) + ' tiles' : ', melee')]);
         } else if (k.cat === 'b') {
           if (!e.built) rows.push(['Building', Math.floor(100 * e.progress / Math.max(1, k.buildTicks)) + '%']);
@@ -2115,21 +2893,29 @@
   // judged only from what player 1 can see: a hidden enemy building
   // must not turn the ghost red (Peggy F5). If one is there, the sim
   // refuses the order and the player is told.
+  // placeBlocks lists what is in the way ([x, y, w, h] in tiles) so
+  // the ghost can mark it (Bill CHECK 19: the one-tile resource rings
+  // next to the HQ were easy to miss).
+  var placeBlocks = [];
   function placeProblem(g) {
-    var k = rep.kinds[placing], fr = rep.frames[frameIndex()], why = null;
+    var k = rep.kinds[placing], fr = rep.frames[frameIndex()], why = null, wet = null;
+    placeBlocks = [];
     for (var y = g.y; y < g.y + k.size; y++)
       for (var x = g.x; x < g.x + k.size; x++) {
         if (x < 0 || y < 0 || x >= rep.w || y >= rep.h) return 'outside the map';
         if (!fr.exp[1][y * rep.w + x]) why = 'not explored yet';
-        else if (rep.terrain[y * rep.w + x] !== 0 && !why) why = 'rock or water in the way';
+        else if (rep.terrain[y * rep.w + x] !== 0) { wet = 'rock or water in the way'; placeBlocks.push([x, y, 1, 1]); }
       }
-    if (why) return why;
+    if (why) { placeBlocks = []; return why; }
+    if (wet) return wet;
     fr.ents.forEach(function (e) {
       var ek = rep.kinds[e.kind];
-      if (ek.cat === 'u' || why || !canSee(fr, 1, e)) return;
+      if (ek.cat === 'u' || !canSee(fr, 1, e)) return;
       var ex = Math.round(e.x / sub() - ek.size / 2), ey = Math.round(e.y / sub() - ek.size / 2);
-      if (ex < g.x + k.size && g.x < ex + ek.size && ey < g.y + k.size && g.y < ey + ek.size)
-        why = (ek.cat === 'n' ? 'a resource' : 'a building') + ' is in the way';
+      if (ex < g.x + k.size && g.x < ex + ek.size && ey < g.y + k.size && g.y < ey + ek.size) {
+        placeBlocks.push([ex, ey, ek.size, ek.size]);
+        if (!why) why = (ek.cat === 'n' ? 'a ' + kindName(e.kind) : 'a building') + ' is in the way';
+      }
     });
     return why;
   }
@@ -2151,23 +2937,41 @@
     ctx.lineDashOffset = -animT * 0.4;
     ctx.strokeRect(g.x, g.y, k.size, k.size);
     ctx.setLineDash([]);
+    // What is in the way: a bright pulsing frame and a cross on it.
+    if (placeBlocks.length) {
+      var pulse = 0.65 + 0.35 * Math.sin(animT * 6);
+      ctx.strokeStyle = 'rgba(255,70,50,' + pulse.toFixed(2) + ')';
+      ctx.lineWidth = Math.max(0.06, 2.5 * view.dpr / view.tile);
+      ctx.beginPath();
+      placeBlocks.forEach(function (b) {
+        var i = 0.08;
+        ctx.rect(b[0] + i, b[1] + i, b[2] - 2 * i, b[3] - 2 * i);
+        ctx.moveTo(b[0] + 0.25, b[1] + 0.25); ctx.lineTo(b[0] + b[2] - 0.25, b[1] + b[3] - 0.25);
+        ctx.moveTo(b[0] + b[2] - 0.25, b[1] + 0.25); ctx.lineTo(b[0] + 0.25, b[1] + b[3] - 0.25);
+      });
+      ctx.stroke();
+    }
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    // Why not, said right under the footprint.
+    // Why not, said right under the footprint, on a solid plate in big
+    // enough type to read over busy ground (Bill: hard to read).
     if (why && typeof why === 'string') {
       var d = view.dpr, p = proj.toScreen(g.x + k.size / 2, g.y + k.size, 0);
-      ctx.font = Math.round(12 * d) + 'px Bahnschrift, "Segoe UI", sans-serif';
+      ctx.font = '600 ' + Math.round(14 * d) + 'px Bahnschrift, "Segoe UI", sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       why = why.charAt(0).toUpperCase() + why.slice(1);
-      var tw = ctx.measureText(why).width + 14 * d, ty = p.y + 14 * d;
-      ctx.fillStyle = 'rgba(40,16,10,.85)';
-      Art.roundRect(ctx, p.x - tw / 2, ty - 9 * d, tw, 18 * d, 3 * d);
+      var tw = ctx.measureText(why).width + 20 * d, ty = p.y + 18 * d;
+      ctx.fillStyle = 'rgba(0,0,0,.35)';
+      Art.roundRect(ctx, p.x - tw / 2 + 2 * d, ty - 11 * d + 2 * d, tw, 22 * d, 4 * d);
+      ctx.fill();
+      ctx.fillStyle = '#3a120c';
+      Art.roundRect(ctx, p.x - tw / 2, ty - 11 * d, tw, 22 * d, 4 * d);
       ctx.fill();
       ctx.strokeStyle = '#ff7a6a';
-      ctx.lineWidth = Math.max(1, d);
+      ctx.lineWidth = Math.max(1, 1.5 * d);
       ctx.stroke();
-      ctx.fillStyle = '#ffd2c8';
-      ctx.fillText(why, p.x, ty);
+      ctx.fillStyle = '#fff1ec';
+      ctx.fillText(why, p.x, ty + 0.5 * d);
     }
   }
 
@@ -2231,6 +3035,13 @@
   canvas.addEventListener('mousedown', function (ev) {
     if (!rep) return;
     hideGoal();
+    if ((ev.button === 1 && (ev.altKey || ev.shiftKey)) || (ev.button === 0 && ev.altKey && placing < 0)) {
+      ev.preventDefault();
+      var o = canvasPos(ev);
+      orbitDrag = { x: o.x, y: o.y, b: ev.button };
+      canvas.classList.add('orbiting');
+      return;
+    }
     if (ev.button === 1) {  // middle button: drag the map
       ev.preventDefault();
       var q = canvasPos(ev);
@@ -2273,10 +3084,16 @@
     mouse.in = ev.clientX >= r.left && ev.clientX < r.right && ev.clientY >= r.top && ev.clientY < r.bottom;
     if (drag) { drag.x1 = p.x; drag.y1 = p.y; }
     if (panDrag) { panBy(panDrag.x - p.x, panDrag.y - p.y); panDrag.x = p.x; panDrag.y = p.y; }
+    if (orbitDrag) {
+      var k = 1 / (240 * view.dpr);
+      orbitBy((p.x - orbitDrag.x) * k * 1.6, (orbitDrag.y - p.y) * k);
+      orbitDrag.x = p.x; orbitDrag.y = p.y;
+    }
     if (miniDrag) miniLook(ev);
   });
 
   window.addEventListener('mouseup', function (ev) {
+    if (orbitDrag && ev.button === orbitDrag.b) { orbitDrag = null; canvas.classList.remove('orbiting'); return; }
     if (ev.button === 1) panDrag = null;
     if (ev.button === 0) miniDrag = false;
     if (!drag || ev.button !== 0) return;
@@ -2453,7 +3270,7 @@
   // because the last position seen was on the edge).
   function mouseGone() { mouse.in = false; }
   window.addEventListener('blur', function () {
-    keysHeld = {}; panDrag = null; miniDrag = false; mouseGone();
+    keysHeld = {}; panDrag = null; orbitDrag = null; miniDrag = false; mouseGone();
   });
   document.addEventListener('mouseout', function (ev) { if (!ev.relatedTarget) mouseGone(); });
   document.documentElement.addEventListener('mouseleave', mouseGone);
@@ -2573,7 +3390,554 @@
     if (!s) return false;
     return typeof s.has === 'function' ? s.has(id) : (Array.isArray(s) && s.indexOf(id) >= 0);
   }
-  var endCardShown = false;
+  // -------------------------------------------------------------- medals
+  // Small honours on the end card for one side (you in live play; the
+  // winner, or Player 1, in a replay), each earned from what the frames
+  // show. Drawn in code: a brass or steel disc on a ribbon with a mark.
+  var MEDALS = {
+    swift: { name: 'Swift', mark: 'clock', metal: 'gold', rib: ['#c8553d', '#f0d6a6'] },
+    untouched: { name: 'Untouched', mark: 'shield', metal: 'gold', rib: ['#3f7cac', '#f0d6a6'] },
+    prospector: { name: 'Prospector', mark: 'drop', metal: 'brass', rib: ['#4aa3d8', '#1f5f86'] },
+    ironwall: { name: 'Iron Wall', mark: 'wall', metal: 'steel', rib: ['#7d7a73', '#3e3a35'] },
+    warlord: { name: 'Warlord', mark: 'blades', metal: 'brass', rib: ['#8f4a26', '#e0a458'] },
+    comeback: { name: 'Comeback', mark: 'arrow', metal: 'gold', rib: ['#7d9a3b', '#f0d6a6'] },
+    giantkiller: { name: 'Giant Killer', mark: 'star', metal: 'gold', rib: ['#9b3324', '#1b140e'] },
+    veteran: { name: 'Veteran', mark: 'chevrons', metal: 'steel', rib: ['#c9a032', '#5a4630'] }
+  };
+  function earnMedals(p) {
+    if (!rep || !rep.end || !rep.frames.length) return [];
+    var S = matchStats(), np = rep.meta.players || 2, out = [], won = rep.end.winner === p;
+    var tps = rep.meta.tps || 20, mins = rep.end.tick / tps / 60;
+    var others = [];
+    for (var q = 1; q <= np; q++) if (q !== p && S[q]) others.push(q);
+    var cols = [p].concat(others), T = timelineData(cols);
+    if (won && mins < 12) out.push(['swift', 'Won in ' + fmtTime(rep.end.tick)]);
+    if (won && S[p].bLost === 0) out.push(['untouched', 'Won without losing a building']);
+    if (S[p].gathered >= 3000 && others.every(function (q) { return S[p].gathered > S[q].gathered; }))
+      out.push(['prospector', 'Gathered the most: ' + S[p].gathered]);
+    if (mins >= 10 && S[p].lost > 0 && others.every(function (q) { return S[p].lost * 2 <= S[q].lost; }))
+      out.push(['ironwall', 'Lost ' + S[p].lost + ' units, half as many as anyone']);
+    var peak = 0;
+    T.army[p].forEach(function (v) { if (v > peak) peak = v; });
+    if (peak >= 20) out.push(['warlord', 'An army of ' + peak + ' at its height']);
+    // Comeback: after five minutes, your army was under half the
+    // strongest rival's at some point, with that rival at 6 or more.
+    if (won) {
+      for (var i = 0; i < T.t.length; i++) {
+        if (T.t[i] < 5 * 60 * tps) continue;
+        var rival = 0;
+        others.forEach(function (q) { rival = Math.max(rival, T.army[q][i]); });
+        if (rival >= 6 && T.army[p][i] * 2 < rival) { out.push(['comeback', 'Won from ' + T.army[p][i] + ' against ' + rival]); break; }
+      }
+    }
+    var L = window.RTS_LOCAL;
+    if (live && p === 1 && won && L && +L.ai === 3 && !missionInfo()) out.push(['giantkiller', 'Beat the Hard AI']);
+    // A unit of yours with 9 or more kills, counted over the whole
+    // match (as the highlights' top fighter).
+    var K = { n: new Map(), log: [] }, best = 0;
+    creditKills(rep.frames, 0, rep.frames.length - 1, K);
+    K.log.forEach(function (l) { if (l.owner === p && l.n >= 9 && l.n > best) best = l.n; });
+    if (best) out.push(['veteran', 'A fighter with ' + best + ' kills']);
+    return out;
+  }
+  var medalArt = {};
+  function medalIcon(key) {
+    if (medalArt[key]) return medalArt[key];
+    var M = MEDALS[key], d = 2, c = document.createElement('canvas');
+    c.width = 40 * d; c.height = 56 * d;
+    var g = c.getContext('2d');
+    g.scale(d, d);
+    // Ribbon: two tails in the medal's colours.
+    g.fillStyle = M.rib[0];
+    g.beginPath(); g.moveTo(9, 0); g.lineTo(20, 0); g.lineTo(24, 26); g.lineTo(15, 24); g.closePath(); g.fill();
+    g.fillStyle = M.rib[1];
+    g.beginPath(); g.moveTo(20, 0); g.lineTo(31, 0); g.lineTo(25, 24); g.lineTo(16, 26); g.closePath(); g.fill();
+    g.fillStyle = 'rgba(0,0,0,.25)'; g.fillRect(9, 0, 22, 2);
+    // Disc.
+    var metal = { gold: ['#fff0c0', '#e0b04a', '#8a5a1c'], brass: ['#f4d9a0', '#c48a3c', '#6b4520'], steel: ['#f2f2ee', '#a8a296', '#4e4b46'] }[M.metal];
+    var cx = 20, cy = 38, R = 15;
+    g.fillStyle = 'rgba(0,0,0,.35)'; g.beginPath(); g.arc(cx + 1, cy + 2, R, 0, Math.PI * 2); g.fill();
+    var gr = g.createRadialGradient(cx - 5, cy - 6, 1, cx, cy, R);
+    gr.addColorStop(0, metal[0]); gr.addColorStop(0.6, metal[1]); gr.addColorStop(1, metal[2]);
+    g.fillStyle = gr; g.beginPath(); g.arc(cx, cy, R, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = metal[2]; g.lineWidth = 1.2; g.beginPath(); g.arc(cx, cy, R - 2.5, 0, Math.PI * 2); g.stroke();
+    // Mark, struck into the metal (dark with a light edge below).
+    g.save(); g.translate(cx, cy);
+    [[0.8, 'rgba(255,250,235,.55)'], [0, metal[2]]].forEach(function (pass) {
+      g.save(); g.translate(0, pass[0]);
+      g.fillStyle = g.strokeStyle = pass[1]; g.lineWidth = 1.8; g.lineCap = 'round'; g.lineJoin = 'round';
+      var mk = M.mark;
+      g.beginPath();
+      if (mk === 'clock') { g.arc(0, 0, 7, 0, Math.PI * 2); g.moveTo(0, 0); g.lineTo(0, -5); g.moveTo(0, 0); g.lineTo(4, 2); g.stroke(); }
+      else if (mk === 'shield') { g.moveTo(0, -7); g.lineTo(6, -4.5); g.quadraticCurveTo(6, 4, 0, 7.5); g.quadraticCurveTo(-6, 4, -6, -4.5); g.closePath(); g.fill(); }
+      else if (mk === 'drop') { g.moveTo(0, -8); g.quadraticCurveTo(7, 1, 4.5, 5); g.arc(0, 3, 5, 0.5, Math.PI - 0.5); g.quadraticCurveTo(-7, 1, 0, -8); g.fill(); }
+      else if (mk === 'wall') { for (var r = 0; r < 3; r++) for (var k = 0; k < 3 - (r % 2); k++) g.rect(-7 + k * 5 + (r % 2) * 2.5, -6 + r * 4.4, 4, 3.4); g.fill(); }
+      else if (mk === 'blades') { g.moveTo(-6, 6); g.lineTo(6, -6); g.moveTo(6, 6); g.lineTo(-6, -6); g.moveTo(-7, 2); g.lineTo(-2, 7); g.moveTo(7, 2); g.lineTo(2, 7); g.stroke(); }
+      else if (mk === 'arrow') { g.moveTo(-6, 5); g.lineTo(-1, 0); g.lineTo(2, 3); g.lineTo(7, -4); g.moveTo(3, -4); g.lineTo(7, -4); g.lineTo(7, 0); g.stroke(); }
+      else if (mk === 'star') { for (var s = 0; s < 10; s++) { var a = -Math.PI / 2 + s * Math.PI / 5, rr = s % 2 ? 3.2 : 7.5; if (s) g.lineTo(Math.cos(a) * rr, Math.sin(a) * rr); else g.moveTo(Math.cos(a) * rr, Math.sin(a) * rr); } g.closePath(); g.fill(); }
+      else if (mk === 'chevrons') { for (var v = 0; v < 3; v++) { g.moveTo(-6, -3 + v * 4); g.lineTo(0, -7 + v * 4); g.lineTo(6, -3 + v * 4); } g.stroke(); }
+      g.restore();
+    });
+    g.restore();
+    medalArt[key] = c.toDataURL();
+    return medalArt[key];
+  }
+  function medalsHtml(p) {
+    var list;
+    try { list = earnMedals(p); } catch (e) { list = []; }
+    if (!list.length) return '';
+    return '<div class="ec-medals" role="list" aria-label="Medals">' + (live ? '' : '<span class="ec-medals-who">Player ' + p + '</span>') + list.map(function (m, i) {
+      var M = MEDALS[m[0]];
+      return '<div class="ec-medal" role="listitem" style="animation-delay:' + (0.4 + i * 0.18).toFixed(2) + 's" title="' + esc(m[1]) + '">' +
+        '<img alt="" src="' + medalIcon(m[0]) + '"><b>' + M.name + '</b><small>' + esc(m[1]) + '</small></div>';
+    }).join('') + '</div>';
+  }
+  // ------------------------------------------------------------- journal
+  // A field journal of your matches in this browser (localStorage, the
+  // last 60): each live match that ends writes a line (where, against
+  // whom, how it went, how long, what you gathered, your biggest army).
+  // The title's Journal shows totals, records and the latest entries.
+  var JOURNAL_KEY = 'rts.journal', JOURNAL_MAX = 60;
+  function journalLoad() {
+    try { var j = JSON.parse(localStorage.getItem(JOURNAL_KEY) || '[]'); return Array.isArray(j) ? j : []; } catch (e) { return []; }
+  }
+  function journalWrite() {
+    if (!live || !rep || !rep.end) return;
+    var L = window.RTS_LOCAL || {}, S = matchStats(), mi = missionInfo(), np = rep.meta.players || 2;
+    var tl = timelineData([1]), army = 0;
+    tl.army[1].forEach(function (v) { if (v > army) army = v; });
+    var pn = placeName(rep.meta.map), w = rep.end.winner;
+    var entry = {
+      at: Date.now(),
+      where: mi ? String(mi.title || L.mission) : pn ? pn.name : mapTitle(),
+      kind: mi ? (mi.tut ? 'lesson' : 'mission') : /^random:/.test(rep.meta.map || '') ? (np > 2 ? np + '-way' : 'random') : 'skirmish',
+      daily: !!(L.dailyMap && (function () { try { return L.dailyMap().spec === rep.meta.map; } catch (e) { return false; } })()),
+      ai: +L.ai || 0,
+      res: w === 1 ? 'won' : w > 1 ? (conceded(1) ? 'conceded' : 'lost') : 'none',
+      ticks: rep.end.tick, tps: rep.meta.tps || 20,
+      gathered: S[1] ? S[1].gathered : 0, trained: S[1] ? S[1].trained : 0, lost: S[1] ? S[1].lost : 0, army: army,
+      medals: earnMedals(1).map(function (m) { return m[0]; })
+    };
+    var j = journalLoad();
+    j.push(entry);
+    while (j.length > JOURNAL_MAX) j.shift();
+    try { localStorage.setItem(JOURNAL_KEY, JSON.stringify(j)); } catch (e) { /* no storage */ }
+  }
+  function jTime(e) {
+    var s = Math.floor(e.ticks / (e.tps || 20));
+    return Math.floor(s / 60) + ':' + ('0' + (s % 60)).slice(-2);
+  }
+  function showJournal() {
+    if ($('journal')) { $('journal').remove(); return; }
+    var j = journalLoad(), AI = ['', 'Easy', 'Normal', 'Hard'];
+    var matches = j.filter(function (e) { return e.kind !== 'lesson' && e.kind !== 'mission'; });
+    var wins = matches.filter(function (e) { return e.res === 'won'; });
+    // The current and best run of wins (missions and lessons skipped).
+    var run = 0, best = 0;
+    matches.forEach(function (e) { run = e.res === 'won' ? run + 1 : 0; if (run > best) best = run; });
+    var top = function (list, f, low) {
+      var b = null;
+      list.forEach(function (e) { if (b === null || (low ? f(e) < f(b) : f(e) > f(b))) b = e; });
+      return b;
+    };
+    var fast = top(wins, function (e) { return e.ticks / (e.tps || 20); }, true);
+    var rich = top(matches, function (e) { return e.gathered; });
+    var big = top(matches, function (e) { return e.army; });
+    var rec = function (label, e, val) {
+      return '<div class="jr-rec"><span>' + label + '</span><b>' + (e ? val(e) : '&mdash;') + '</b>' +
+        (e ? '<small>' + esc(e.where) + ' &middot; ' + new Date(e.at).toLocaleDateString() + '</small>' : '<small>not yet</small>') + '</div>';
+    };
+    var byAi = [1, 2, 3].map(function (a) {
+      var m = matches.filter(function (e) { return e.ai === a; }), w = m.filter(function (e) { return e.res === 'won'; }).length;
+      return '<td>' + (m.length ? w + ' of ' + m.length : '&mdash;') + '</td>';
+    }).join('');
+    var RES = { won: 'Won', lost: 'Lost', conceded: 'Conceded', none: 'No winner' };
+    var rows = j.slice(-8).reverse().map(function (e) {
+      return '<tr class="jr-' + e.res + '"><td>' + new Date(e.at).toLocaleDateString() + '</td><td>' + esc(e.where) +
+        (e.daily ? ' <i class="jr-daily">today\'s map</i>' : '') + '</td><td>' +
+        (e.kind === 'lesson' || e.kind === 'mission' ? e.kind : (AI[e.ai] ? AI[e.ai] + ' AI' : 'AI') + (e.kind === 'skirmish' ? '' : ', ' + e.kind)) +
+        '</td><td>' + RES[e.res] + '</td><td>' + jTime(e) + '</td></tr>';
+    }).join('');
+    var p = el('div', { id: 'journal', role: 'dialog', 'aria-label': 'Field journal' },
+      '<div class="jr-inner"><h3>Field journal</h3>' +
+      (j.length ? '<div class="jr-tot"><div><b>' + matches.length + '</b><span>matches</span></div><div><b>' + wins.length +
+        '</b><span>won</span></div><div><b>' + run + '</b><span>win run now</span></div><div><b>' + best + '</b><span>best run</span></div></div>' +
+        '<table class="jr-ai"><tr><th></th><th>Easy</th><th>Normal</th><th>Hard</th></tr><tr><td>Won</td>' + byAi + '</tr></table>' +
+        '<div class="jr-recs">' +
+        rec('Fastest win', fast, jTime) +
+        rec('Most gathered', rich, function (e) { return e.gathered; }) +
+        rec('Biggest army', big, function (e) { return e.army; }) + '</div>' +
+        '<table class="jr-log"><tr><th>Date</th><th>Where</th><th>Against</th><th>Result</th><th>Time</th></tr>' + rows + '</table>'
+        : '<p class="jr-empty">Nothing written yet. Every match you finish is noted here: where it was, against whom, how it went, and your records.</p>') +
+      '<div class="jr-btns">' + (j.length ? '<button id="jr-clear" class="link">Tear out the pages</button>' : '') +
+      '<button id="jr-close">Close</button></div></div>');
+    ($('title') || document.body).appendChild(p);
+    $('jr-close').onclick = function () { p.remove(); };
+    if ($('jr-clear')) $('jr-clear').onclick = function () {
+      if (!confirm('Clear the journal? This cannot be undone.')) return;
+      try { localStorage.removeItem(JOURNAL_KEY); } catch (e) { /* */ }
+      p.remove(); showJournal();
+    };
+    p.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') { ev.stopPropagation(); p.remove(); } });
+    $('jr-close').focus();
+  }
+  // ------------------------------------------------------------ timeline
+  // The end card's Timeline: how each side grew over the match, one
+  // measure at a time (army, salvagers, resources gathered so far,
+  // standing buildings), one line per side in its team colour with its
+  // name at the line's end, and a crosshair that reads out every side
+  // at the time under the pointer.
+  var TL_MEASURES = [
+    { key: 'army', label: 'Army', tip: 'Fighting units alive' },
+    { key: 'workers', label: 'Salvagers', tip: 'Workers alive' },
+    { key: 'gathered', label: 'Gathered', tip: 'Resources gathered so far' },
+    { key: 'bldg', label: 'Buildings', tip: 'Buildings standing' }
+  ];
+  function timelineData(cols) {
+    var n = rep.frames.length, step = Math.max(1, Math.ceil(n / 240)), out = { t: [] }, run = {};
+    TL_MEASURES.forEach(function (m) { out[m.key] = {}; cols.forEach(function (p) { out[m.key][p] = []; }); });
+    cols.forEach(function (p) { run[p] = 0; });
+    for (var i = 0; i < n; i++) {
+      var b = rep.frames[i];
+      if (i > 0) {
+        var a = rep.frames[i - 1];
+        cols.forEach(function (p) {
+          if (!a.players[p] || !b.players[p]) return;
+          for (var r = 0; r < 4; r++) { var d = b.players[p].stock[r] - a.players[p].stock[r]; if (d > 0) run[p] += d; }
+        });
+      }
+      if (i % step && i !== n - 1) continue;
+      var c = {};
+      cols.forEach(function (p) { c[p] = { army: 0, workers: 0, bldg: 0 }; });
+      b.ents.forEach(function (e) {
+        var C = c[e.owner], k = rep.kinds[e.kind];
+        if (!C || !k) return;
+        if (k.cat === 'u') { if (k.canBuild) C.workers++; else C.army++; }
+        else if (k.cat === 'b' && e.built) C.bldg++;
+      });
+      out.t.push(b.tick);
+      cols.forEach(function (p) {
+        out.army[p].push(c[p].army); out.workers[p].push(c[p].workers);
+        out.bldg[p].push(c[p].bldg); out.gathered[p].push(run[p]);
+      });
+    }
+    return out;
+  }
+  function buildTimeline(box, cols) {
+    var D = timelineData(cols), cur = 'army', hover = -1;
+    var who = function (p) { return live && p === 1 ? 'You' : 'Player ' + p; };
+    box.innerHTML = '<div class="tl-seg" role="radiogroup" aria-label="Measure">' + TL_MEASURES.map(function (m) {
+      return '<button class="seg" role="radio" data-k="' + m.key + '" title="' + m.tip + '">' + m.label + '</button>';
+    }).join('') + '</div><div class="tl-plot"><canvas></canvas><div class="tl-tip" hidden></div></div>' +
+      '<div class="tl-legend">' + cols.map(function (p) {
+        return '<span><i style="background:' + COLORS.p[p] + '"></i>' + who(p) + '</span>';
+      }).join('') + '</div>';
+    var cv = box.querySelector('canvas'), tip = box.querySelector('.tl-tip');
+    var segs = Array.prototype.slice.call(box.querySelectorAll('.seg'));
+    var geo = null;
+    function nice(v) {
+      if (v <= 5) return 5;
+      var e = Math.pow(10, Math.floor(Math.log10(v))), f = v / e;
+      return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * e;
+    }
+    function draw() {
+      segs.forEach(function (b) { b.setAttribute('aria-checked', b.dataset.k === cur ? 'true' : 'false'); });
+      var r = cv.getBoundingClientRect(), d = window.devicePixelRatio || 1;
+      var W = Math.max(1, Math.round(r.width * d)), H = Math.max(1, Math.round(r.height * d));
+      if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+      var g = cv.getContext('2d');
+      g.setTransform(d, 0, 0, d, 0, 0);
+      var w = W / d, h = H / d, L = 36, R = 64, T = 8, B = 20;
+      g.clearRect(0, 0, w, h);
+      var series = D[cur], max = 0;
+      cols.forEach(function (p) { series[p].forEach(function (v) { if (v > max) max = v; }); });
+      var top = nice(max), t0 = D.t[0], t1 = D.t[D.t.length - 1] || 1;
+      var X = function (i) { return L + (D.t[i] - t0) / Math.max(1, t1 - t0) * (w - L - R); };
+      var Y = function (v) { return T + (1 - v / top) * (h - T - B); };
+      geo = { X: X, L: L, R: R, w: w };
+      // Recessive grid and axis labels.
+      g.font = '10px Consolas, monospace'; g.fillStyle = 'rgba(232,214,186,.55)';
+      g.strokeStyle = 'rgba(232,214,186,.1)'; g.lineWidth = 1;
+      g.textAlign = 'right'; g.textBaseline = 'middle';
+      for (var k = 0; k <= 4; k++) {
+        var v = top * k / 4, y = Math.round(Y(v)) + 0.5;
+        g.beginPath(); g.moveTo(L, y); g.lineTo(w - R, y); g.stroke();
+        g.fillText(v >= 1000 ? (v / 1000).toFixed(v % 1000 ? 1 : 0) + 'k' : String(Math.round(v)), L - 6, y);
+      }
+      g.textAlign = 'center'; g.textBaseline = 'top';
+      var mins = (t1 - t0) / ((rep.meta.tps || 20) * 60), every = mins > 40 ? 10 : mins > 16 ? 5 : mins > 6 ? 2 : 1;
+      for (var mm = 0; mm * (rep.meta.tps || 20) * 60 <= t1 - t0; mm += every) {
+        var tx = L + mm * (rep.meta.tps || 20) * 60 / Math.max(1, t1 - t0) * (w - L - R);
+        g.fillText(mm + 'm', tx, h - B + 5);
+      }
+      // Lines: 2 px, team colour; the name at the end of each line.
+      var ends = [];
+      cols.forEach(function (p) {
+        var s = series[p];
+        g.strokeStyle = COLORS.p[p]; g.lineWidth = 2; g.lineJoin = 'round'; g.lineCap = 'round';
+        g.beginPath();
+        for (var i = 0; i < s.length; i++) { if (i) g.lineTo(X(i), Y(s[i])); else g.moveTo(X(i), Y(s[i])); }
+        g.stroke();
+        ends.push({ p: p, y: Y(s[s.length - 1]), v: s[s.length - 1] });
+      });
+      // End labels, nudged apart so they never sit on each other.
+      ends.sort(function (a, b) { return a.y - b.y; });
+      for (var e = 1; e < ends.length; e++) if (ends[e].y - ends[e - 1].y < 12) ends[e].y = ends[e - 1].y + 12;
+      g.textAlign = 'left'; g.textBaseline = 'middle'; g.font = '11px Bahnschrift, "Segoe UI", sans-serif';
+      ends.forEach(function (o) {
+        g.fillStyle = COLORS.p[o.p]; g.beginPath(); g.arc(w - R + 6, o.y, 3, 0, Math.PI * 2); g.fill();
+        g.fillStyle = 'rgba(242,223,191,.9)'; g.fillText(who(o.p), w - R + 13, o.y);
+      });
+      // Crosshair.
+      if (hover >= 0) {
+        var hx = Math.round(X(hover)) + 0.5;
+        g.strokeStyle = 'rgba(242,223,191,.45)'; g.lineWidth = 1;
+        g.beginPath(); g.moveTo(hx, T); g.lineTo(hx, h - B); g.stroke();
+        cols.forEach(function (p) {
+          var y2 = Y(series[p][hover]);
+          g.fillStyle = '#1e1712'; g.beginPath(); g.arc(hx, y2, 5, 0, Math.PI * 2); g.fill();
+          g.fillStyle = COLORS.p[p]; g.beginPath(); g.arc(hx, y2, 3.5, 0, Math.PI * 2); g.fill();
+        });
+      }
+    }
+    function showTip(i, px) {
+      if (i < 0) { tip.hidden = true; return; }
+      var m = TL_MEASURES.filter(function (x) { return x.key === cur; })[0];
+      tip.innerHTML = '<b>' + fmtTime(D.t[i]) + '</b> &middot; ' + m.tip + cols.map(function (p) {
+        return '<div><i style="background:' + COLORS.p[p] + '"></i>' + who(p) + '<span>' + D[cur][p][i] + '</span></div>';
+      }).join('');
+      tip.hidden = false;
+      var plotW = cv.getBoundingClientRect().width;
+      tip.style.left = Math.min(plotW - tip.offsetWidth - 4, Math.max(4, px + 12)) + 'px';
+    }
+    cv.addEventListener('mousemove', function (ev) {
+      if (!geo) return;
+      var x = ev.clientX - cv.getBoundingClientRect().left, best = -1, bd = 1e9;
+      for (var i = 0; i < D.t.length; i++) { var dd = Math.abs(geo.X(i) - x); if (dd < bd) { bd = dd; best = i; } }
+      if (x < geo.L - 12 || x > geo.w - geo.R + 12) best = -1;
+      hover = best; draw(); showTip(best, x);
+    });
+    cv.addEventListener('mouseleave', function () { hover = -1; draw(); showTip(-1); });
+    segs.forEach(function (b) { b.onclick = function () { cur = b.dataset.k; draw(); if (hover >= 0) showTip(hover, geo.X(hover)); Sfx.play('ui'); }; });
+    box.draw = draw;
+    box.pick = function (k, i) { cur = k; hover = i === undefined ? -1 : i; draw(); if (hover >= 0) showTip(hover, geo.X(hover)); };
+    draw();
+  }
+  // ---------------------------------------------------------- highlights
+  // The end card's contact sheet: a strip of frames from the match
+  // (the first light, first blood, the biggest battle, a dust storm,
+  // the army at its largest, the last stand), found in the frames,
+  // drawn by the same renderer at that moment, and marked with a grease
+  // pencil on the best one. Click a frame for a big print you can save
+  // (replays: or watch from there).
+  var stormLog = [], stormWas = false;
+  function logStorm() {
+    var on = stormTarget() === 1;
+    if (live && rep && on && !stormWas) stormLog.push(Math.floor(headTick));
+    stormWas = on;
+  }
+  function highlights() {
+    var fr = rep.frames, tps = rep.meta.tps || 20, S = sub();
+    var me = live ? 1 : (rep.end && rep.end.winner > 0 ? rep.end.winner : 1);
+    var deaths = [], out = [];
+    for (var i = 1; i < fr.length; i++) {
+      var a = fr[i - 1], b = fr[i];
+      a.ents.forEach(function (e) {
+        if (b.ents.has(e.id) || !e.owner) return;
+        var c = rep.kinds[e.kind].cat;
+        if (c === 'u' || c === 'b') deaths.push({ t: a.tick, x: e.x / S, y: e.y / S, owner: e.owner, b: c === 'b', kind: e.kind });
+      });
+    }
+    var endT = rep.end ? rep.end.tick : fr[fr.length - 1].tick;
+    var clampT = function (t) { return Math.max(fr[0].tick, Math.min(endT, Math.round(t))); };
+    // The army (or the base) of one side in one frame: count and middle.
+    var sideAt = function (f, p, wantB) {
+      var n = 0, sx = 0, sy = 0;
+      f.ents.forEach(function (e) {
+        var k = rep.kinds[e.kind];
+        if (e.owner !== p || (wantB ? k.cat !== 'b' : (k.cat !== 'u' || k.carry > 0))) return;
+        n++; sx += e.x / S; sy += e.y / S;
+      });
+      return { n: n, x: n ? sx / n : rep.w / 2, y: n ? sy / n : rep.h / 2 };
+    };
+    // First light: the home base, a few seconds in.
+    var f0 = fr[R.frameAt(rep, fr[0].tick + 5 * tps)], home = sideAt(f0, me, true);
+    if (home.n) out.push({ t: f0.tick, x: home.x, y: home.y, label: 'First light', note: live ? 'your camp' : 'Player ' + me + "'s camp" });
+    // The biggest battle: most falls within 30 s and 12 tiles.
+    var W = 30 * tps, best = null;
+    deaths.forEach(function (d, k) {
+      var c = [];
+      for (var j = k; j < deaths.length && deaths[j].t <= d.t + W; j++)
+        if (Math.hypot(deaths[j].x - d.x, deaths[j].y - d.y) <= 12) c.push(deaths[j]);
+      if (!best || c.length > best.length) best = c;
+    });
+    var battle = null;
+    if (best && best.length >= 4) {
+      var mid = best[Math.floor(best.length / 2)], cx = 0, cy = 0;
+      best.forEach(function (d) { cx += d.x; cy += d.y; });
+      battle = { t: clampT(mid.t - tps), x: cx / best.length, y: cy / best.length, label: 'Biggest battle',
+                 note: best.length + ' fell', keeper: true, t0: best[0].t, t1: best[best.length - 1].t };
+      out.push(battle);
+    }
+    // First blood (unless it opened the biggest battle).
+    var fb = deaths.filter(function (d) { return !d.b; })[0];
+    if (fb && !(battle && fb.t >= battle.t0 - 10 * tps && fb.t <= battle.t1))
+      out.push({ t: clampT(fb.t - 2 * tps), x: fb.x, y: fb.y, label: 'First blood', note: (live && fb.owner === 1 ? 'your ' : 'P' + fb.owner + ' ') + kindName(fb.kind) });
+    // A dust storm (live play logs them as they come).
+    if (stormLog.length) {
+      var st = clampT(stormLog[0] + 8 * tps), base = sideAt(fr[R.frameAt(rep, st)], me, true);
+      out.push({ t: st, x: base.x, y: base.y, label: 'Dust storm', note: 'over ' + (live ? 'your camp' : 'the camp'), storm: true });
+    }
+    // The army at its largest (sampled about every 5 s).
+    var gap = fr[1] ? Math.max(1, fr[1].tick - fr[0].tick) : 1;
+    var step = Math.max(1, Math.round(5 * tps / gap)), peak = null;
+    for (var q = 0; q < fr.length; q += step) {
+      var s = sideAt(fr[q], me, false);
+      if (!peak || s.n > peak.n) peak = { n: s.n, t: fr[q].tick, x: s.x, y: s.y };
+    }
+    if (peak && peak.n >= 5 && !(battle && Math.abs(peak.t - battle.t) < 20 * tps))
+      out.push({ t: peak.t, x: peak.x, y: peak.y, label: live ? 'Your army at its largest' : 'Largest army', note: peak.n + ' strong' });
+    // The last stand: the last building to fall near the end.
+    var lb = null;
+    deaths.forEach(function (d) { if (d.b && d.t > endT - 40 * tps) lb = d; });
+    if (lb && !(battle && Math.abs(lb.t - battle.t) < 10 * tps))
+      out.push({ t: clampT(lb.t - 2 * tps), x: lb.x, y: lb.y, label: live && lb.owner === 1 ? 'The last stand' : rep.end && lb.owner !== rep.end.winner ? 'The final blow' : 'Last building down', note: kindName(lb.kind) + ' falls' });
+    // The top fighter: the unit with the most kills (4 or more), at
+    // its last one.
+    var K = { n: new Map(), log: [] };
+    creditKills(fr, 0, fr.length - 1, K);
+    var top = null;
+    K.log.forEach(function (l) { if (!top || l.n > top.n) top = l; });
+    if (top && top.n >= 4)
+      out.push({ t: clampT(top.t - tps), x: top.x, y: top.y, label: 'Top fighter',
+                 note: (live && top.owner === 1 ? 'your ' : 'P' + top.owner + ' ') + kindName(top.kind) + ', ' + top.n + ' kills' });
+    out.sort(function (a, b) { return a.t - b.t; });
+    if (!battle && out.length) out[out.length - 1].keeper = true;
+    // At most six frames: drop the plainest ones first.
+    var order = ['First light', 'Largest army', 'Your army at its largest', 'First blood', 'Last building down'];
+    while (out.length > 6) {
+      var drop = -1;
+      order.forEach(function (lab) { if (drop < 0) out.forEach(function (m, i) { if (drop < 0 && m.label === lab) drop = i; }); });
+      out.splice(drop < 0 ? 0 : drop, 1);
+    }
+    return out;
+  }
+  // Draw the match as it was at moment m, centred there, into a new
+  // canvas of w x h device pixels (a crop of the main canvas, drawn by
+  // draw() itself). The live view is put back as it was. tiles: how
+  // many tiles across the picture shows. Each call changes the zoom
+  // twice, so the sprite cache refills: fine for a handful of frames.
+  var snap = null;
+  function renderMoment(m, w, h, tiles) {
+    var keep = { head: headTick, cx: cam.cx, cy: cam.cy, zoom: cam.zoom, photo: photo, mini: miniWait, dt: drawDt,
+                 st: window.RTS_STORM_TEST, lvl: storm.lvl, wind: storm.wind, sel: selected, inn: mouse.in, pl: placing };
+    var out = document.createElement('canvas');
+    out.width = w; out.height = h;
+    snap = m;
+    try {
+      headTick = m.t; cam.cx = m.x; cam.cy = m.y;
+      // The crop: about 2.2 thumbnails wide (or all of the canvas).
+      var sw = Math.min(canvas.width, w * Math.max(1, canvas.width / w / 2.2)), sh = sw * h / w;
+      if (sh > canvas.height) { sh = canvas.height; sw = sh * w / h; }
+      var fit = Math.max(1e-3, Math.min(canvas.width / rep.w, canvas.height / rep.h));
+      cam.zoom = sw / tiles / fit;
+      applyCam();
+      photo = photo || { snap: true };
+      miniWait = 1e9; drawDt = 0; selected = []; mouse.in = false; placing = -1;
+      window.RTS_STORM_TEST = m.storm ? 'on' : 'off';
+      storm.lvl = storm.wind = m.storm ? 1 : 0;
+      draw();
+      out.getContext('2d').drawImage(canvas, (canvas.width - sw) / 2, (canvas.height - sh) / 2, sw, sh, 0, 0, w, h);
+    } finally {
+      snap = null;
+      headTick = keep.head; cam.cx = keep.cx; cam.cy = keep.cy; cam.zoom = keep.zoom; photo = keep.photo;
+      miniWait = keep.mini; drawDt = keep.dt; selected = keep.sel; mouse.in = keep.inn; placing = keep.pl;
+      storm.lvl = keep.lvl; storm.wind = keep.wind;
+      if (keep.st === undefined) delete window.RTS_STORM_TEST; else window.RTS_STORM_TEST = keep.st;
+      applyCam();
+    }
+    return out;
+  }
+  // A unit's pose in a snapshot, without touching fx's animation state:
+  // it faces where it goes next and strides if it moves.
+  function snapPose(e, x, y, face) {
+    var nx = rep.frames[R.frameAt(rep, snap.t) + 1], n = nx && nx.ents.get(e.id);
+    var dx = n ? n.x / sub() - x : 0, dy = n ? n.y / sub() - y : 0, mv = Math.hypot(dx, dy) > 0.02;
+    return { facing: mv ? Math.atan2(dy, dx) : (face !== null ? face : Math.PI / 2 + (e.id % 4) * 0.7),
+             walk: (e.id * 1.7) % 6.3, moving: mv, swing: face !== null ? 0.6 : 0 };
+  }
+  function buildReel(card) {
+    if (!rep || !canvas.width) return;
+    var ms = highlights();
+    if (ms.length < 2) return;
+    var box = el('div', { 'class': 'ec-reel', role: 'group', 'aria-label': 'Highlights' },
+      '<div class="ec-reel-head"><span>Highlights</span><small>click a frame for a print</small></div><div class="ec-strip"></div>');
+    card.querySelector('table').insertAdjacentElement('afterend', box);
+    var strip = box.querySelector('.ec-strip'), d = view.dpr, small = innerHeight < 700;
+    var tw = Math.round((small ? 112 : 140) * d), th = Math.round(tw * 0.62);
+    ms.forEach(function (m, i) {
+      var f = el('button', { 'class': 'ec-frame' + (m.keeper ? ' keeper' : ''), title: m.label + ' (' + fmtTime(m.t) + ')' },
+        '<span class="ec-shot" style="width:' + tw / d + 'px;height:' + th / d + 'px"></span><span class="ec-cap"><b>' +
+        esc(m.label) + '</b><i>' + fmtTime(m.t) + ' &middot; ' + esc(m.note) + '</i></span><span class="ec-num">' + (i + 1) + 'A</span>');
+      f.onclick = function () { openPrint(m); };
+      strip.appendChild(f);
+      // One frame per task, so the card stays smooth while they come.
+      setTimeout(function () {
+        if (!$('endcard')) return;
+        var c = renderMoment(m, tw, th, 11);
+        c.style.width = tw / d + 'px'; c.style.height = th / d + 'px';
+        f.querySelector('.ec-shot').appendChild(c);
+      }, 250 + i * 90);
+    });
+  }
+  function openPrint(m) {
+    var W = canvas.width, H = canvas.height, d = view.dpr;
+    var c = renderMoment(m, W, H, 20);
+    var g = c.getContext('2d'), bw = Math.round(Math.min(W, H) * 0.035);
+    g.fillStyle = '#16100b';
+    g.fillRect(0, 0, W, bw); g.fillRect(0, H - bw, W, bw); g.fillRect(0, 0, bw, H); g.fillRect(W - bw, 0, bw, H);
+    g.strokeStyle = 'rgba(240,200,120,.55)'; g.lineWidth = Math.max(1, d);
+    g.strokeRect(bw + 0.5, bw + 0.5, W - 2 * bw - 1, H - 2 * bw - 1);
+    g.font = Math.round(bw * 0.42) + 'px Bahnschrift, "Segoe UI", sans-serif';
+    g.fillStyle = 'rgba(240,200,120,.8)'; g.textBaseline = 'middle';
+    var pn = placeName(rep.meta.map);
+    g.textAlign = 'left';
+    g.fillText('SALVAGE BASIN  \u00b7  ' + (pn ? pn.name.toUpperCase() + '  \u00b7  ' : '') + m.label.toUpperCase(), bw * 1.2, H - bw / 2);
+    g.textAlign = 'right'; g.fillText(fmtTime(m.t) + '  ·  ' + m.note, W - bw * 1.2, H - bw / 2);
+    var lb = el('div', { id: 'ec-print', role: 'dialog', 'aria-label': m.label },
+      '<div class="pr-img"></div><div class="pr-btns"><button id="pr-save" class="primary">Save picture</button>' +
+      (live ? '' : '<button id="pr-watch">Watch from here</button>') + '<button id="pr-back">Back</button></div>');
+    c.style.width = '100%'; c.style.height = 'auto';
+    lb.querySelector('.pr-img').appendChild(c);
+    $('stage').appendChild(lb);
+    var close = function () { lb.remove(); window.removeEventListener('keydown', esc1, true); };
+    var esc1 = function (ev) { if (ev.key === 'Escape') { ev.stopPropagation(); close(); } };
+    window.addEventListener('keydown', esc1, true);
+    $('pr-back').onclick = close;
+    lb.onclick = function (ev) { if (ev.target === lb) close(); };
+    $('pr-save').onclick = function () {
+      c.toBlob(function (b) {
+        if (!b) return;
+        var a = document.createElement('a');
+        a.href = URL.createObjectURL(b);
+        a.download = 'salvage-basin-' + m.label.toLowerCase().replace(/[^a-z]+/g, '-') + '-' + fmtTime(m.t).replace(':', 'm') + 's.png';
+        document.body.appendChild(a); a.click();
+        setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+        Sfx.play('ui');
+      }, 'image/png');
+    };
+    if ($('pr-watch')) $('pr-watch').onclick = function () {
+      close();
+      if ($('endcard')) $('endcard').remove();
+      headTick = Math.max(rep.frames[0].tick, m.t - 5 * (rep.meta.tps || 20));
+      playing = true; $('play').textContent = 'Pause';
+      lookAt(m.x, m.y);
+    };
+    $('pr-save').focus();
+    Sfx.play('ui');
+  }
+
+  var endCardShown = false, replayCardFor = null;
   function showEndCard() {
     if (!rep || !rep.end || $('endcard')) return;
     var r = result(rep.end.winner), S = matchStats(), np = rep.meta.players || 2;
@@ -2635,12 +3999,21 @@
       btns = (live ? '<button id="ec-again" class="primary">Play again</button>' : '') +
         (live && canStart ? '<button id="ec-random">New random map</button>' : '');
     }
-    card.innerHTML = '<div class="ec-inner">' + (mi ? '<p class="ec-kicker">' + esc(mi.title) + '</p>' : '') +
+    var place = !mi && placeName(rep.meta.map);
+    card.innerHTML = '<div class="ec-inner">' + (mi ? '<p class="ec-kicker">' + esc(mi.title) + '</p>' :
+      place ? '<p class="ec-kicker">' + esc(place.name) + '</p>' : '') +
       '<h2>' + esc(r.title) + '</h2><p class="ec-detail">' + esc(r.detail) + '</p>' +
       '<p class="ec-time">Match time ' + fmtTime(rep.end.tick) + '</p>' +
-      '<table>' + head + '</tr>' + body + '</table><div class="ec-btns">' + btns +
+      medalsHtml(live ? 1 : rep.end.winner > 0 ? rep.end.winner : 1) +
+      (rep.frames.length >= 10 ? '<div class="ec-tabs" role="tablist"><button role="tab" data-v="scores" aria-selected="true">Scores</button>' +
+        '<button role="tab" data-v="timeline" aria-selected="false">Timeline</button></div>' : '') +
+      '<div id="ec-scores"><table>' + head + '</tr>' + body + '</table></div><div id="ec-timeline" hidden></div><div class="ec-btns">' + btns +
       '<button id="ec-close">Look at the map</button></div></div>';
     $('stage').appendChild(card);
+    buildReel(card);
+    Array.prototype.forEach.call(card.querySelectorAll('.ec-tabs button'), function (tb) {
+      tb.onclick = function () { ecView(card, cols, tb.dataset.v); };
+    });
     $('ec-close').onclick = function () { card.remove(); };
     if ($('ec-again')) $('ec-again').onclick = mi && canStart ?
       function () { L.startMatch({ kind: 'tutorial', mission: mi.id }); } :
@@ -2651,11 +4024,30 @@
     var fb = $('ec-next') || $('ec-again') || $('ec-close');
     if (fb) fb.focus();
   }
+  // Scores or Timeline on the end card (the timeline is built the
+  // first time it is asked for).
+  function ecView(card, cols, v) {
+    Array.prototype.forEach.call(card.querySelectorAll('.ec-tabs button'), function (tb) {
+      tb.setAttribute('aria-selected', tb.dataset.v === v ? 'true' : 'false');
+    });
+    var tl = $('ec-timeline'), sc = $('ec-scores');
+    if (!sc.hidden) sc.dataset.h = sc.offsetHeight;
+    sc.hidden = v !== 'scores';
+    tl.hidden = v !== 'timeline';
+    // Same height as the table, so the card does not jump.
+    if (v === 'timeline') {
+      tl.style.height = Math.max(170, Math.min(300, +sc.dataset.h || 0)) + 'px';
+      if (!tl.draw) buildTimeline(tl, cols); else tl.draw();
+    }
+    Sfx.play('ui');
+  }
   function liveOver() {
     if ($('watching')) $('watching').remove();
+    syncFogMenu();
     if (!endSounded && rep && rep.end) {
       endSounded = true;
       Sfx.play(rep.end.winner === 1 ? 'victory' : 'defeat');
+      try { journalWrite(); } catch (e) { if (window.console) console.warn('journal: ' + e.message); }
     }
     // The end card, after the last building has had time to fall.
     // Headless test browsers skip it (it would cover the map they
@@ -2681,9 +4073,16 @@
     $('play').textContent = playing ? 'Pause' : 'Play';
   }
   $('play').onclick = togglePlay;
+  // Replays: the end card (stats and highlights) on demand.
+  (function () {
+    var b = el('button', { id: 'summary-btn', title: 'Match summary: results and highlights' }, 'Summary');
+    b.hidden = true;
+    b.onclick = function () { if (rep && rep.end && !$('endcard')) showEndCard(); };
+    $('clock').insertAdjacentElement('afterend', b);
+  })();
   $('speed').onchange = function () { speed = +$('speed').value; };
   $('scrub').oninput = function () { headTick = +$('scrub').value; };
-  $('fog').onchange = function () { fogView = +$('fog').value; };
+  $('fog').onchange = function () { fogView = +$('fog').value; syncFogMenu(); };
 
   function tick(now) {
     var dt = lastTime ? Math.min(0.25, (now - lastTime) / 1000) : 0;
@@ -2704,6 +4103,12 @@
           headTick = last;
           playing = false;
           $('play').textContent = 'Play';
+          // A replay played through to its end: the summary card, once
+          // per replay (not in test browsers; the Summary button anyway).
+          if (rep.end && replayCardFor !== rep && !navigator.webdriver && !/HeadlessChrome/.test(navigator.userAgent)) {
+            replayCardFor = rep;
+            setTimeout(showEndCard, 1200);
+          }
         }
       }
       updateHud();
@@ -2713,10 +4118,21 @@
       updatePan(dt);
       updateTurn(dt);
       updateGlide(dt);
+      updateDirector(dt);
+      updateBolt(dt);
+      ambWait -= dt;
+      if (ambWait <= 0 && Sfx.isOn() && Sfx.ambience) {
+        ambWait = 0.25;
+        var stormNow = stormTarget(), paused = live ? livePaused : !playing;
+        Sfx.ambience({ wind: stormNow === 0.25 ? 1 : 0.3, storm: stormNow === 1 ? 1 : 0,
+                       night: opts.day && lastTint && !paused ? lastTint.night : 0 });
+      }
       updateGroupsLabel();
       updateIdle();
       updateTip();
       observeFrames();
+      logStorm();
+      updateKills();
     }
     animT += dt;
     drawDt = dt;
@@ -2734,6 +4150,7 @@
     var t0 = performance.now();
     draw();
     perf.push(performance.now() - t0);
+    drawPhotoFrame(false);
     playFxSounds();
     updateShake();
     requestAnimationFrame(tick);
@@ -2811,8 +4228,8 @@
     try { localStorage.setItem('rts.helpOpen', helpBox.open ? '1' : '0'); } catch (e) { /* no storage */ }
   });
   $('help').innerHTML = window.RTS_LIVE
-    ? '<b>Goal:</b> destroy every enemy unit and building.<br>Hover over anything on the map for its name.<br><b>Play:</b> left-click or drag to select your units; right-click ground to move, a resource to gather, an enemy to attack, your unfinished building to help build. Shift queues. S stops. "." or the Idle button picks the next idle worker. Click again on a crowd for the next unit in it. Wheel or +/- zooms; arrow keys, the middle mouse button, the screen edges or the minimap move around; H goes home. Q W E R T: the Train or Build buttons (the letter is on each button). Ctrl+1-9 (or Alt+1-9) stores the selection as a group, Shift+number adds to it, the number selects it, twice looks at it. With a building selected, right-click sets its rally point. With a worker selected, pick a building on the right and click to place it. Select a building to train units.'
-    : 'Hover over anything on the map for its name.<br><b>Keys:</b> space plays or pauses. Click to select; shift-click adds. Fog shows what one player could see. Wheel or +/- zooms; arrow keys, the middle mouse button or the minimap move around.';
+    ? '<b>Goal:</b> destroy every enemy unit and building.<br>Hover over anything on the map for its name.<br><b>Play:</b> left-click or drag to select your units; right-click ground to move, a resource to gather, an enemy to attack, your unfinished building to help build. Shift queues. S stops. "." or the Idle button picks the next idle worker. Click again on a crowd for the next unit in it. Wheel or +/- zooms; arrow keys, the middle mouse button, the screen edges or the minimap move around; H goes home. Q W E R T: the Train or Build buttons (the letter is on each button). Ctrl+1-9 (or Alt+1-9) stores the selection as a group, Shift+number adds to it, the number selects it, twice looks at it. With a building selected, right-click sets its rally point. With a worker selected, pick a building on the right and click to place it. Select a building to train units. <b>View:</b> V tilts the board, [ and ] turn it; Alt+drag (or Shift+middle-drag) swings the camera around freely, Alt+wheel turns. P is photo mode.'
+    : 'Hover over anything on the map for its name.<br><b>Keys:</b> space plays or pauses. Click to select; shift-click adds. Fog shows what one player could see. Wheel or +/- zooms; arrow keys, the middle mouse button or the minimap move around. <b>View:</b> V tilts the board, [ and ] turn it; Alt+drag (or Shift+middle-drag) swings the camera around freely, Alt+wheel turns. P is photo mode.';
 
   // ---------------------------------------------------------- view tools
   // Top bar, right side: a speaker button (sound, off by default) and a
@@ -2849,8 +4266,13 @@
   }
   function viewMenuState() {
     if ($('life-btn')) $('life-btn').setAttribute('aria-checked', opts.life ? 'true' : 'false');
+    if ($('dir-btn')) $('dir-btn').setAttribute('aria-checked', director ? 'true' : 'false');
     if ($('day-btn')) $('day-btn').setAttribute('aria-checked', opts.day ? 'true' : 'false');
-    if ($('tilt-btn')) $('tilt-btn').setAttribute('aria-checked', opts.tilt ? 'true' : 'false');
+    if ($('tilt-btn')) $('tilt-btn').setAttribute('aria-checked', opts.tilt && !leavingTilt ? 'true' : 'false');
+    var preset = !opts.tilt || leavingTilt ? 'top' : cam.pitchTo === PITCH.low ? 'low' : 'tilted';
+    Array.prototype.forEach.call(document.querySelectorAll('#view-menu .preset button'), function (b) {
+      b.classList.toggle('on', b.dataset.p === preset);
+    });
     if ($('fx-btn')) $('fx-btn').setAttribute('aria-checked', lowFx() ? 'true' : 'false');
     if ($('cb-btn')) $('cb-btn').setAttribute('aria-checked', opts.cb ? 'true' : 'false');
     if ($('big-btn')) $('big-btn').setAttribute('aria-checked', opts.big ? 'true' : 'false');
@@ -2875,6 +4297,7 @@
     item('day-btn', 'Day and night', 'N', toggleDay);
     item('tilt-btn', 'Tilt view (2.5D)', 'V', function () { setTilt(!opts.tilt); });
     item('life-btn', 'Wildlife and dust devils', 'L', toggleLife);
+    item('dir-btn', 'Director camera', 'C', toggleDirector);
     item('fx-btn', 'Reduce effects (faster)', '', function () {
       opts.fx = lowFx() ? 'full' : 'low';
       try { localStorage.setItem('rts.fx', opts.fx); } catch (e) { /* */ }
@@ -2890,6 +4313,16 @@
       applyTeamColours();
       resize();
     });
+    var pb = el('button', { id: 'photo-btn', role: 'menuitem', 'class': 'mi' }, '<span class="box cam"></span>Photo mode<kbd>P</kbd>');
+    pb.onclick = function (ev) { ev.stopPropagation(); menu.hidden = true; togglePhoto(); };
+    menu.appendChild(pb);
+    var pre = el('div', { 'class': 'turn preset' }, '<span>Camera</span>');
+    [['top', 'Overhead'], ['tilted', 'Tilted'], ['low', 'Low']].forEach(function (p) {
+      var b = el('button', { 'data-p': p[0], title: p[1] + ' view' }, p[1]);
+      b.onclick = function (ev) { ev.stopPropagation(); cameraPreset(p[0]); viewMenuState(); };
+      pre.appendChild(b);
+    });
+    menu.appendChild(pre);
     var turn = el('div', { 'class': 'turn' }, '<span>Turn the board</span>');
     [['turn-l', '&#x27F2;', -1, '['], ['turn-r', '&#x27F3;', 1, ']']].forEach(function (t) {
       var b = el('button', { id: t[0], title: 'Turn ' + (t[2] < 0 ? 'left' : 'right') + ' (' + t[3] + ')' }, t[1]);
@@ -2899,16 +4332,422 @@
     menu.appendChild(turn);
     vb.onclick = function (ev) { ev.stopPropagation(); menu.hidden = !menu.hidden; vb.blur(); };
     document.addEventListener('click', function (ev) { if (!menu.contains(ev.target)) menu.hidden = true; });
+    // Esc closes the menu (Bill CHECK 17) and does nothing else: the
+    // capture phase runs before the map's own Esc (deselect).
+    window.addEventListener('keydown', function (ev) {
+      if (ev.key !== 'Escape' || menu.hidden) return;
+      menu.hidden = true;
+      ev.stopPropagation();
+      ev.preventDefault();
+    }, true);
     box.appendChild(vb);
     box.appendChild(menu);
     viewMenuState();
   }
+  // ------------------------------------------------------- photo mode
+  // For screenshots worth keeping: every panel and message steps
+  // aside, the match holds still (live: paused; it resumes on leaving
+  // if it was running), and a small bar gives a rule-of-thirds grid, a
+  // time-of-day slider, an optional film border, and Save picture (the
+  // map as a PNG, framing included). Pan, zoom, tilt and turn as usual.
+  var photo = null;
+  function togglePhoto() {
+    if (!rep) return;
+    if (photo) { leavePhoto(); return; }
+    var film = 0;
+    try { film = Math.max(0, Math.min(FILMS.length - 1, +localStorage.getItem('rts.film') || 0)); } catch (e) { /* */ }
+    photo = { wasPaused: live ? livePaused : !playing, grid: false, border: false, phase: phaseTest, film: film, mini: false };
+    if (live && !livePaused) { post('pause'); setLivePaused(true); }
+    if (!live && playing) togglePlay();
+    document.body.classList.add('photo');
+    var dayNow = Fx.dayTint(Math.floor(headTick)).phase;
+    var bar = el('div', { id: 'photo-bar' },
+      '<b>Photo mode</b>' +
+      '<label title="Time of day">Light <input type="range" id="photo-light" min="0" max="1000" value="' + Math.round(dayNow * 1000) + '"></label>' +
+      '<label title="Film: how the picture is developed">Film <select id="photo-film">' +
+        FILMS.map(function (f, i) { return '<option value="' + i + '">' + f.name + '</option>'; }).join('') + '</select></label>' +
+      '<button id="photo-mini" title="Miniature: a tilt-shift blur above and below a sharp band">Miniature</button>' +
+      '<button id="photo-grid" title="Rule-of-thirds grid (not saved)">Grid</button>' +
+      '<button id="photo-border" title="A film border, saved with the picture">Border</button>' +
+      '<button id="photo-save" class="primary">Save picture</button>' +
+      '<button id="photo-roll" title="This session\'s pictures: a contact sheet">Roll <span>' + rollLoad().length + '</span></button>' +
+      '<button id="photo-exit" title="Leave photo mode (P or Esc)">Done</button>');
+    document.body.appendChild(bar);
+    $('photo-light').oninput = function () { phaseTest = +this.value / 1000; if (!opts.day) { opts.day = true; viewMenuState(); } };
+    $('photo-grid').onclick = function () { photo.grid = !photo.grid; this.classList.toggle('on', photo.grid); };
+    $('photo-film').value = String(photo.film);
+    $('photo-film').onchange = function () { photo.film = +this.value; try { localStorage.setItem('rts.film', this.value); } catch (e) { /* */ } };
+    $('photo-mini').onclick = function () { photo.mini = !photo.mini; this.classList.toggle('on', photo.mini); };
+    $('photo-border').onclick = function () { photo.border = !photo.border; this.classList.toggle('on', photo.border); };
+    $('photo-save').onclick = savePhoto;
+    $('photo-roll').onclick = function () { if ($('photo-sheet')) closeRoll(); else openRoll(); };
+    $('photo-exit').onclick = leavePhoto;
+    resize();
+  }
+  function leavePhoto() {
+    if (!photo) return;
+    var p = photo;
+    photo = null;
+    phaseTest = p.phase;
+    document.body.classList.remove('photo');
+    if ($('photo-bar')) $('photo-bar').remove();
+    closeRoll();
+    if (live && !p.wasPaused && !(rep && rep.end)) { post('go'); setLivePaused(false); }
+    if (!live && !p.wasPaused) togglePlay();
+    resize();
+  }
+  // Drawn over the map in photo mode: the film border (saved) and the
+  // grid (screen only: the PNG is taken from a frame drawn without it).
+  // Film looks for photo mode: CSS filters on a copy of the frame, a
+  // vignette, and grain for the old stocks. Names are generic, not
+  // any maker's film.
+  var FILMS = [
+    { name: 'Natural' },
+    { name: 'Warm slide', f: 'sepia(0.22) saturate(1.3) contrast(1.07) brightness(1.03)', vig: 0.28 },
+    { name: 'Vivid', f: 'saturate(1.6) contrast(1.14)', vig: 0.2 },
+    { name: 'Faded print', f: 'contrast(0.84) saturate(0.68) brightness(1.08) sepia(0.18)', vig: 0.18, lift: 0.07, grain: 0.1 },
+    { name: 'Silver', f: 'grayscale(1) contrast(1.22) brightness(1.03)', vig: 0.35, grain: 0.14 },
+    { name: 'Cyanotype', f: 'grayscale(1) sepia(1) hue-rotate(170deg) saturate(1.6) brightness(0.95) contrast(1.1)', vig: 0.3 }
+  ];
+  var lookCanvas = null, grainCanvas = null;
+  function drawLook() {
+    var F = FILMS[photo.film] || FILMS[0];
+    if (!F.f && !photo.mini) return;
+    var W = canvas.width, H = canvas.height;
+    if (!lookCanvas) lookCanvas = document.createElement('canvas');
+    if (lookCanvas.width !== W || lookCanvas.height !== H) { lookCanvas.width = W; lookCanvas.height = H; }
+    var g = lookCanvas.getContext('2d');
+    g.clearRect(0, 0, W, H);
+    g.drawImage(canvas, 0, 0);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    if (F.f) { ctx.filter = F.f; ctx.drawImage(lookCanvas, 0, 0); ctx.filter = 'none'; }
+    if (photo.mini) {
+      // Tilt-shift: a sharp band through the middle third, then bands
+      // blurred more and more toward the top and bottom edges.
+      if (F.f) { g.clearRect(0, 0, W, H); g.drawImage(canvas, 0, 0); }
+      var d = view.dpr, steps = [[0.4, 0.7], [0.37, 1.4], [0.33, 2.2], [0.28, 3.2], [0.22, 4.4], [0.15, 6], [0.08, 8]];
+      steps.forEach(function (st) {
+        var band = H * st[0];
+        ctx.filter = 'blur(' + (st[1] * d) + 'px)';
+        ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W, band); ctx.rect(0, H - band, W, band); ctx.clip();
+        ctx.drawImage(lookCanvas, 0, 0);
+        ctx.restore();
+      });
+      ctx.filter = 'none';
+    }
+    if (F.lift) { ctx.fillStyle = 'rgba(255,244,226,' + F.lift + ')'; ctx.fillRect(0, 0, W, H); }
+    if (F.vig) {
+      var vg = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.35, W / 2, H / 2, Math.hypot(W, H) / 2);
+      vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,' + F.vig + ')');
+      ctx.fillStyle = vg; ctx.fillRect(0, 0, W, H);
+    }
+    if (F.grain) {
+      if (!grainCanvas) {
+        grainCanvas = document.createElement('canvas');
+        grainCanvas.width = grainCanvas.height = 160;
+        var gg = grainCanvas.getContext('2d'), im = gg.createImageData(160, 160), R = 99;
+        for (var i = 0; i < im.data.length; i += 4) {
+          R = (R * 1103515245 + 12345) & 0x7fffffff;
+          var v = (R >> 8) & 255;
+          im.data[i] = im.data[i + 1] = im.data[i + 2] = v; im.data[i + 3] = 255;
+        }
+        gg.putImageData(im, 0, 0);
+      }
+      ctx.globalAlpha = F.grain;
+      ctx.globalCompositeOperation = 'overlay';
+      var pat = ctx.createPattern(grainCanvas, 'repeat'), ox = Math.floor(animT * 37) % 160, oy = Math.floor(animT * 53) % 160;
+      ctx.translate(-ox, -oy);
+      ctx.fillStyle = pat; ctx.fillRect(ox, oy, W, H);
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = 1;
+    }
+  }
+  function drawPhotoFrame(forSave) {
+    if (!photo || photo.snap) return;
+    var W = canvas.width, H = canvas.height, d = view.dpr;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    drawLook();
+    if (photo.border) {
+      var bw = Math.round(Math.min(W, H) * 0.035);
+      ctx.fillStyle = '#16100b';
+      ctx.fillRect(0, 0, W, bw); ctx.fillRect(0, H - bw, W, bw);
+      ctx.fillRect(0, 0, bw, H); ctx.fillRect(W - bw, 0, bw, H);
+      ctx.strokeStyle = 'rgba(240,200,120,.55)';
+      ctx.lineWidth = Math.max(1, d);
+      ctx.strokeRect(bw + 0.5, bw + 0.5, W - 2 * bw - 1, H - 2 * bw - 1);
+      ctx.font = Math.round(bw * 0.42) + 'px Bahnschrift, "Segoe UI", sans-serif';
+      ctx.fillStyle = 'rgba(240,200,120,.75)';
+      ctx.textBaseline = 'middle';
+      ctx.textAlign = 'left';
+      var pn = placeName(rep.meta.map);
+      ctx.fillText('SALVAGE BASIN' + (pn ? '  \u00b7  ' + pn.name.toUpperCase() : ''), bw * 1.2, H - bw / 2);
+      ctx.textAlign = 'right';
+      ctx.fillText(fmtTime(Math.floor(headTick)), W - bw * 1.2, H - bw / 2);
+    }
+    if (photo.grid && !forSave) {
+      ctx.strokeStyle = 'rgba(255,240,210,.35)';
+      ctx.lineWidth = Math.max(1, d);
+      ctx.beginPath();
+      [1, 2].forEach(function (i) {
+        ctx.moveTo(W * i / 3, 0); ctx.lineTo(W * i / 3, H);
+        ctx.moveTo(0, H * i / 3); ctx.lineTo(W, H * i / 3);
+      });
+      ctx.stroke();
+    }
+  }
+  function savePhoto() {
+    // One clean frame (no grid, no hover, no selection marks), then the
+    // canvas as a PNG.
+    var keepSel = selected, keepIn = mouse.in;
+    selected = []; mouse.in = false;
+    draw();
+    drawPhotoFrame(true);
+    selected = keepSel; mouse.in = keepIn;
+    rollAdd();
+    var name = 'salvage-basin-' + new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-') + '.png';
+    canvas.toBlob(function (b) {
+      if (!b) { toast('Could not make the picture', 'info'); return; }
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(b);
+      a.download = name;
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+      Sfx.play('ui');
+    }, 'image/png');
+  }
+
+  // ------------------------------------------------ the roll (contact sheet)
+  // Every picture saved in photo mode this session is kept as a small
+  // JPEG in sessionStorage (it survives New match, which reloads the
+  // page, and goes when the tab closes). Roll opens the strip: click a
+  // frame to ring it in grease pencil as a keeper, Sheet lays them all
+  // out as one contact sheet (film strips with sprocket holes and edge
+  // numbers on a paper print) to save as a PNG.
+  var ROLL_KEY = 'rts.roll', ROLL_MAX = 12, ROLL_W = 480;
+  var rollMem = null;
+  function rollLoad() {
+    if (rollMem) return rollMem;
+    rollMem = [];
+    try { rollMem = JSON.parse(sessionStorage.getItem(ROLL_KEY) || '[]') || []; } catch (e) { rollMem = []; }
+    return rollMem;
+  }
+  function rollStore() {
+    var r = rollLoad();
+    for (;;) {
+      try { sessionStorage.setItem(ROLL_KEY, JSON.stringify(r)); return; } catch (e) {
+        if (r.length <= 1) return;  // too big even alone: keep it in memory only
+        r.shift();
+      }
+    }
+  }
+  function rollAdd() {
+    var W = canvas.width, H = canvas.height;
+    if (!W || !H) return;
+    var c = document.createElement('canvas');
+    c.width = ROLL_W; c.height = Math.max(1, Math.round(ROLL_W * H / W));
+    var g = c.getContext('2d');
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(canvas, 0, 0, c.width, c.height);
+    var pn = rep && placeName(rep.meta.map);
+    var r = rollLoad();
+    r.push({ src: c.toDataURL('image/jpeg', 0.86), place: pn ? pn.name : mapTitle(), t: fmtTime(Math.floor(headTick)),
+      film: (FILMS[photo && photo.film] || FILMS[0]).name, keep: false, at: Date.now() });
+    while (r.length > ROLL_MAX) r.shift();
+    rollStore();
+    if ($('photo-roll')) {
+      var b = $('photo-roll');
+      b.querySelector('span').textContent = r.length;
+      b.classList.remove('wind'); void b.offsetWidth; b.classList.add('wind');
+    }
+    if ($('photo-sheet')) openRoll();
+  }
+  function mapTitle() {
+    var m = rep && String(rep.meta.map || '');
+    m = m && m.replace(/^.*[\\/]/, '').replace(/\.\w+$/, '').replace(/[_-]+/g, ' ');
+    return m ? m.charAt(0).toUpperCase() + m.slice(1) : 'Salvage Basin';
+  }
+  function closeRoll() {
+    if ($('photo-sheet')) $('photo-sheet').remove();
+    if ($('ps-print')) $('ps-print').remove();
+    if ($('photo-roll')) $('photo-roll').classList.remove('on');
+  }
+  function openRoll() {
+    if ($('photo-sheet')) $('photo-sheet').remove();
+    var r = rollLoad();
+    var frames = r.map(function (f, i) {
+      return '<button class="ps-frame' + (f.keep ? ' keeper' : '') + '" data-i="' + i + '" title="Ring it as a keeper (click again to rub it out)">' +
+        '<span class="ps-num">' + (i + 1) + 'A</span><img alt="" src="' + f.src + '">' +
+        '<span class="ps-cap"><b>' + esc(f.place) + '</b><i>' + esc(f.t) + ' · ' + esc(f.film) + '</i></span></button>';
+    }).join('');
+    var p = el('div', { id: 'photo-sheet', role: 'dialog', 'aria-label': 'The roll: pictures saved this session' },
+      '<div class="ps-head"><b>The roll</b><small>' + (r.length ? r.length + ' of ' + ROLL_MAX + ' frames · click a frame to ring a keeper' :
+        'Empty. Every Save picture adds a frame here.') + '</small></div>' +
+      (r.length ? '<div class="ps-strip">' + frames + '</div>' : '') +
+      '<div class="ps-btns">' + (r.length ? '<button id="ps-sheet" class="primary">Contact sheet</button><button id="ps-clear">Clear roll</button>' : '') +
+      '<button id="ps-close">Close</button></div>');
+    document.body.appendChild(p);
+    if ($('photo-roll')) $('photo-roll').classList.add('on');
+    Array.prototype.forEach.call(p.querySelectorAll('.ps-frame'), function (b) {
+      b.onclick = function () {
+        var f = r[+b.getAttribute('data-i')];
+        f.keep = !f.keep;
+        b.classList.toggle('keeper', f.keep);
+        rollStore();
+        Sfx.play('ui');
+      };
+    });
+    $('ps-close').onclick = closeRoll;
+    if ($('ps-clear')) $('ps-clear').onclick = function () {
+      r.length = 0; rollStore();
+      if ($('photo-roll')) $('photo-roll').querySelector('span').textContent = '0';
+      openRoll();
+    };
+    if ($('ps-sheet')) $('ps-sheet').onclick = showSheet;
+  }
+  // Load every frame, then paint the sheet; cb(canvas).
+  function buildSheet(cb) {
+    var r = rollLoad().slice(), left = r.length, imgs = [];
+    if (!left) { cb(null); return; }
+    r.forEach(function (f, i) {
+      var im = new Image();
+      im.onload = im.onerror = function () { imgs[i] = im; if (--left === 0) cb(paintSheet(r, imgs)); };
+      im.src = f.src;
+    });
+  }
+  function paintSheet(r, imgs) {
+    var n = r.length, cols = n <= 3 ? n : n <= 4 ? 2 : n <= 9 ? 3 : 4, rows = Math.ceil(n / cols);
+    var FW = 360, FH = 225, GAP = 14, EDGE = 34, M = 48, HEAD = 92, STRIP = FH + 2 * EDGE, SGAP = 22, FOOT = 46;
+    var W = M * 2 + cols * FW + (cols - 1) * GAP + 2 * GAP, H = HEAD + rows * STRIP + (rows - 1) * SGAP + FOOT + M / 2;
+    var c = document.createElement('canvas');
+    c.width = W; c.height = H;
+    var g = c.getContext('2d');
+    // Paper: warm white with a faint tooth and a darker edge.
+    g.fillStyle = '#efe7d8'; g.fillRect(0, 0, W, H);
+    var R = 7;
+    for (var k = 0; k < 2600; k++) {
+      R = (R * 1103515245 + 12345) & 0x7fffffff;
+      var x = R % W; R = (R * 1103515245 + 12345) & 0x7fffffff;
+      g.fillStyle = (R & 1) ? 'rgba(120,96,64,.06)' : 'rgba(255,255,255,.25)';
+      g.fillRect(x, R % H, 2, 1);
+    }
+    var vg = g.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.3, W / 2, H / 2, Math.hypot(W, H) / 2);
+    vg.addColorStop(0, 'rgba(90,64,36,0)'); vg.addColorStop(1, 'rgba(90,64,36,.16)');
+    g.fillStyle = vg; g.fillRect(0, 0, W, H);
+    // Heading, in the hand of whoever printed it.
+    g.fillStyle = '#2a1f16'; g.textBaseline = 'alphabetic'; g.textAlign = 'left';
+    g.font = '600 30px Bahnschrift, "Segoe UI", sans-serif';
+    g.fillText('SALVAGE BASIN', M, 52);
+    var hw = g.measureText('SALVAGE BASIN').width;
+    g.font = '400 18px Bahnschrift, "Segoe UI", sans-serif';
+    g.fillStyle = '#6b5640';
+    g.fillText('CONTACT SHEET  ·  ' + n + (n === 1 ? ' FRAME' : ' FRAMES'), M + hw + 18, 52);
+    g.textAlign = 'right';
+    var d = new Date(r[r.length - 1].at || Date.now());
+    g.fillText(d.toISOString().slice(0, 10), W - M, 52);
+    g.fillStyle = 'rgba(42,31,22,.5)'; g.fillRect(M, 66, W - 2 * M, 1.5);
+    // Strips.
+    for (var row = 0; row < rows; row++) {
+      var y0 = HEAD + row * (STRIP + SGAP), inRow = Math.min(cols, n - row * cols);
+      var sw = inRow * FW + (inRow - 1) * GAP + 2 * GAP, sx = M;
+      g.save();
+      g.shadowColor = 'rgba(40,24,10,.35)'; g.shadowBlur = 8; g.shadowOffsetY = 3;
+      g.fillStyle = '#17120d'; g.fillRect(sx, y0, sw, STRIP);
+      g.restore();
+      g.fillStyle = '#efe7d8';
+      for (var hx = sx + 9; hx < sx + sw - 14; hx += 22) {
+        roundRect(g, hx, y0 + 5, 12, 9, 2); roundRect(g, hx, y0 + STRIP - 14, 12, 9, 2);
+      }
+      for (var ci = 0; ci < inRow; ci++) {
+        var i = row * cols + ci, f = r[i], im = imgs[i];
+        var fx0 = sx + GAP + ci * (FW + GAP), fy0 = y0 + EDGE;
+        g.fillStyle = '#050403'; g.fillRect(fx0, fy0, FW, FH);
+        if (im && im.width) {
+          var s = Math.max(FW / im.width, FH / im.height), dw = im.width * s, dh = im.height * s;
+          g.save(); g.beginPath(); g.rect(fx0, fy0, FW, FH); g.clip();
+          g.drawImage(im, fx0 + (FW - dw) / 2, fy0 + (FH - dh) / 2, dw, dh);
+          g.restore();
+        }
+        // Edge print: frame number above, place and time below.
+        g.font = '11px Consolas, monospace'; g.fillStyle = '#d98f3c'; g.textAlign = 'left'; g.textBaseline = 'middle';
+        g.fillText('▸ ' + (i + 1) + 'A', fx0 + 2, y0 + 24);
+        g.textAlign = 'right'; g.fillStyle = 'rgba(217,143,60,.55)';
+        g.fillText('SALVAGE BASIN', fx0 + FW - 2, y0 + 24);
+        g.textAlign = 'left'; g.fillStyle = 'rgba(240,214,166,.85)';
+        g.fillText(clip(g, f.place + '  ·  ' + f.t + '  ·  ' + f.film, FW - 4), fx0 + 2, y0 + STRIP - 24);
+        if (f.keep) greaseRing(g, fx0 + FW / 2, fy0 + FH / 2, FW / 2 + 5, FH / 2 + 8, i);
+      }
+    }
+    // Footer note in pencil.
+    var keepers = r.filter(function (f) { return f.keep; }).length;
+    g.font = 'italic 15px "Segoe Print", "Comic Sans MS", cursive'; g.fillStyle = 'rgba(70,56,44,.8)';
+    g.textAlign = 'left'; g.textBaseline = 'alphabetic';
+    g.fillText(keepers ? keepers + (keepers === 1 ? ' keeper' : ' keepers') + ' ringed' : 'no keepers ringed yet', M, H - M / 2 - 4);
+    return c;
+  }
+  function roundRect(g, x, y, w, h, rr) {
+    g.beginPath();
+    g.moveTo(x + rr, y); g.arcTo(x + w, y, x + w, y + h, rr); g.arcTo(x + w, y + h, x, y + h, rr);
+    g.arcTo(x, y + h, x, y, rr); g.arcTo(x, y, x + w, y, rr); g.closePath(); g.fill();
+  }
+  function clip(g, s, w) {
+    if (g.measureText(s).width <= w) return s;
+    while (s.length > 1 && g.measureText(s + '…').width > w) s = s.slice(0, -1);
+    return s + '…';
+  }
+  // A grease-pencil ring: two loose passes that do not quite close.
+  function greaseRing(g, cx, cy, rx, ry, seed) {
+    g.save();
+    g.lineCap = 'round'; g.lineJoin = 'round';
+    for (var pass = 0; pass < 2; pass++) {
+      var a0 = -2.2 + pass * 0.35 + (seed % 3) * 0.2, len = Math.PI * 2 + 0.45, wob = 0.03 + pass * 0.015;
+      g.strokeStyle = pass ? 'rgba(214,52,36,.55)' : 'rgba(214,52,36,.88)';
+      g.lineWidth = pass ? 3 : 5;
+      g.beginPath();
+      for (var s = 0; s <= 64; s++) {
+        var a = a0 + len * s / 64, wv = 1 + wob * Math.sin(a * 3 + seed + pass) + 0.02 * Math.sin(a * 7 + pass * 2);
+        var x = cx + Math.cos(a) * rx * wv, y = cy + Math.sin(a) * ry * wv - 3 * Math.sin(a * 0.5);
+        if (s) g.lineTo(x, y); else g.moveTo(x, y);
+      }
+      g.stroke();
+    }
+    g.restore();
+  }
+  function showSheet() {
+    buildSheet(function (c) {
+      if (!c) return;
+      if ($('ps-print')) $('ps-print').remove();
+      var o = el('div', { id: 'ps-print', role: 'dialog', 'aria-label': 'Contact sheet' },
+        '<div class="pr-img"></div><div class="pr-btns"><button id="ps-save" class="primary">Save sheet</button>' +
+        '<button id="ps-back">Back to the roll</button></div>');
+      c.style.width = '100%'; c.style.height = 'auto';
+      o.querySelector('.pr-img').appendChild(c);
+      o.querySelector('.pr-img').style.maxWidth = 'min(100%, calc((100vh - 120px) * ' + (c.width / c.height).toFixed(3) + '))';
+      document.body.appendChild(o);
+      $('ps-back').onclick = function () { o.remove(); };
+      $('ps-save').onclick = function () {
+        c.toBlob(function (b) {
+          if (!b) { toast('Could not make the sheet', 'info'); return; }
+          var a = document.createElement('a');
+          a.href = URL.createObjectURL(b);
+          a.download = 'salvage-basin-contact-sheet-' + new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-') + '.png';
+          document.body.appendChild(a); a.click();
+          setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+          Sfx.play('ui');
+        }, 'image/png');
+      };
+    });
+  }
   window.addEventListener('keydown', function (ev) {
     if (ev.target.tagName === 'INPUT' || ev.target.tagName === 'SELECT' || ev.ctrlKey || ev.altKey || ev.metaKey) return;
     if (titleOpen) return;
+    if (ev.key === 'p' || ev.key === 'P') togglePhoto();
+    if (photo && ev.key === 'Escape') { if ($('ps-print')) $('ps-print').remove(); else if ($('photo-sheet')) closeRoll(); else leavePhoto(); }
     if (ev.key === 'm' || ev.key === 'M') toggleSound();
     if (ev.key === 'n' || ev.key === 'N') toggleDay();
     if (ev.key === 'l' || ev.key === 'L') toggleLife();
+    if (ev.key === 'c' || ev.key === 'C') toggleDirector();
     if (ev.key === 'v' || ev.key === 'V') { setTilt(!opts.tilt); viewMenuState(); }
     if (ev.key === '[') turnBy(-1);
     if (ev.key === ']') turnBy(1);
@@ -2961,7 +4800,9 @@
         (hasPlayers ? '<select id="title-players" title="Players"><option value="2">1 rival</option>' +
           '<option value="3">3-way free-for-all</option><option value="4">4-way free-for-all</option></select>' : '') +
         '</div>' : '') +
-      (daily ? '<button id="title-daily" class="big daily">Today\'s map<small>A new basin each day, the same for everyone' +
+      (daily ? '<button id="title-daily" class="big daily">Today\'s map' +
+        (placeName(daily.spec) ? ': ' + esc(placeName(daily.spec).name) : '') +
+        '<small>A new basin each day, the same for everyone' +
         (daily.date ? ' &middot; ' + esc(String(daily.date)) : '') + '</small></button>' : '') +
       (tuts.length ? '<div class="row"><button id="title-tutorial" class="big">Tutorial<small id="title-tut-blurb"></small></button>' +
         '<select id="title-mission" title="Lesson">' + tuts.map(function (m, i) {
@@ -2978,10 +4819,12 @@
       '<div class="row small">' +
       (L ? '<a href="replays.html" id="title-replays">Watch replays</a>' : '') +
       '<button id="title-sound" class="link"></button>' +
+      '<button id="title-journal" class="link">Journal</button>' +
       '<button id="title-help" class="link">How to play</button></div>' +
       '<div id="title-howto" hidden>' + esc('Gather Water, Scrap, Salt and Crops with your Salvagers; build a Lean-to for room and a Muster Yard for fighters; destroy every enemy unit and building.') +
       '<br>Left-click or drag selects. Right-click moves, gathers, attacks or builds. Q W E R T: the buttons on the right.</div>' +
       '</div></div>' +
+      '<p id="title-tip" aria-live="off"></p>' +
       '<div class="title-foot">An original game in progress. Art drawn in code; sound synthesised.</div>';
     document.body.appendChild(t);
     soundLabel();
@@ -3063,7 +4906,11 @@
       };
     }
     $('title-sound').onclick = toggleSound;
+    $('title-journal').onclick = showJournal;
     $('title-help').onclick = function () { $('title-howto').hidden = !$('title-howto').hidden; };
+    firstRunHint(tuts);
+    titleTips();
+    if (daily) todayPreview(daily);
     var bg = $('title-bg'), g = bg.getContext('2d');
     (function frame(now) {
       if (!titleOpen) return;
@@ -3076,6 +4923,145 @@
       requestAnimationFrame(frame);
     })(performance.now());
     $('title-skirmish').focus();
+  }
+  // A tip under the title menu, a new one every 8 seconds.
+  var TIPS = [
+    'Springs refill slowly. Holding one is worth a fight.',
+    'Dust storms cut sight and slow everyone: cover for a raid, or a reason to stay home.',
+    'Right-click a building you saw earlier, even in the fog, to send an attack at it.',
+    '"." picks the next idle Salvager. H looks at home.',
+    'Ctrl+1 to 9 keeps a group; press the number to get it back, twice to look at it.',
+    'P is photo mode. Every picture you save goes on the Roll, and the Roll prints a contact sheet.',
+    'V tilts the board. Alt+drag swings the camera all the way around.',
+    'Today\'s map is the same basin for everyone, all day.',
+    'Veterans earn chevrons at 2, 5 and 9 kills.',
+    'The Journal keeps every match you finish, and your records.',
+    'Lean-tos give room for more people. Watch Pop before you train.',
+    'Outriders need Crops from a Dry Garden. Hover a resource in your panel to see what it pays for.'
+  ];
+  function titleTips() {
+    var p = $('title-tip');
+    if (!p) return;
+    var i = Math.floor(Math.random() * TIPS.length);
+    var show = function () {
+      if (!titleOpen || !$('title-tip')) return;
+      p.classList.remove('in'); void p.offsetWidth;
+      p.innerHTML = '<b>Tip</b> ' + esc(TIPS[i % TIPS.length]);
+      p.classList.add('in');
+      i++;
+      setTimeout(show, 8000);
+    };
+    show();
+  }
+  // A brand-new player (no lesson won yet) sees a small chalked note
+  // beside the Tutorial button on their first three title screens. It
+  // goes for good once a lesson is started, or with its x.
+  var HINT_KEY = 'rts.newHint';
+  function firstRunHint(tuts) {
+    var tb = $('title-tutorial');
+    if (!tb || !tuts.length || tuts.some(function (m) { return m.done; })) return;
+    var n = 0;
+    try { n = +localStorage.getItem(HINT_KEY) || 0; } catch (e) { n = 0; }
+    if (n >= 3 && !/[?&]hint=1/.test(location.search)) return;
+    try { localStorage.setItem(HINT_KEY, String(n + 1)); } catch (e) { /* */ }
+    var row = tb.parentNode;
+    row.classList.add('has-hint');
+    tb.classList.add('hint-glow');
+    var h = el('div', { id: 'title-hint', role: 'note' },
+      '<span>New here? Start with the <b>Tutorial</b>: ' + (['', 'one short lesson', 'two short lessons', 'three short lessons', 'four short lessons', 'five short lessons'][tuts.length] || tuts.length + ' short lessons') + ', a few minutes each.</span>' +
+      '<svg class="th-arrow" viewBox="0 0 60 26" aria-hidden="true"><path d="M2 18 C 18 24, 34 22, 52 10" />' +
+      '<path d="M43 7 L 53 9.5 L 48 18" /></svg>' +
+      '<button class="th-x" title="Hide this tip" aria-label="Hide this tip">×</button>');
+    row.appendChild(h);
+    var off = function () {
+      try { localStorage.setItem(HINT_KEY, '9'); } catch (e) { /* */ }
+      h.remove(); tb.classList.remove('hint-glow');
+    };
+    h.querySelector('.th-x').onclick = off;
+    tb.addEventListener('click', off);
+  }
+  // Today's map on the title: a little postcard of the day's basin
+  // (terrain, the four resources, the starting camps) in the corner of
+  // the button. The map comes from a second, short-lived engine worker
+  // that starts the daily match, reads its header and first frame, and
+  // is closed; nothing touches the match waiting behind the title.
+  function todayPreview(daily) {
+    var btn = $('title-daily');
+    if (!btn || typeof Worker !== 'function' || !window.RtsReplay) return;
+    var w;
+    try { w = new Worker('local-worker.js'); } catch (e) { return; }
+    var out = '', done = false;
+    var stop = function () { done = true; try { w.terminate(); } catch (e) { /* */ } };
+    var timer = setTimeout(stop, 8000);
+    w.onmessage = function (ev) {
+      var m = ev.data;
+      if (done || m.type !== 'out') return;
+      out += m.text;
+      // Blocks: "@H" (the header) and "@K tick" (a key frame), each
+      // ended by "@.".
+      var hm = /(?:^|\n)@H[^\n]*\n([\s\S]*?)\n@\.\n/.exec(out), km = /(?:^|\n)@K[^\n]*\n([\s\S]*?)\n@\.\n/.exec(out);
+      if (!hm || !km) return;
+      clearTimeout(timer);
+      stop();
+      var pr;
+      try { pr = RtsReplay.parse(hm[1] + '\n' + km[1] + '\n'); } catch (e) { return; }
+      if (!pr.terrain || !pr.frames.length || !titleOpen || !$('title-daily')) return;
+      paintPostcard(btn, pr, daily);
+    };
+    w.onerror = function (ev) { if (ev.preventDefault) ev.preventDefault(); clearTimeout(timer); stop(); };
+    w.postMessage({ type: 'start', gen: 1, seed: daily.seed >>> 0, map: daily.spec, ai: 0, flags: '', ais: '' });
+  }
+  function paintPostcard(btn, pr, daily) {
+    // Drawn at 2.4x so it stays sharp when it grows on hover.
+    var d = (window.devicePixelRatio || 1) * 2.4, CW = 104, CH = Math.round(CW * Math.min(0.8, Math.max(0.5, pr.h / pr.w)));
+    var c = document.createElement('canvas');
+    c.id = 'title-postcard';
+    c.width = CW * d; c.height = CH * d;
+    var g = c.getContext('2d');
+    var tr = Art.buildTerrain(pr.w, pr.h, pr.terrain);
+    var s = Math.max(c.width / pr.w, c.height / pr.h), ox = (c.width - s * pr.w) / 2, oy = (c.height - s * pr.h) / 2;
+    g.imageSmoothingEnabled = true;
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(tr.canvas, ox, oy, s * pr.w, s * pr.h);
+    var sb = pr.meta.sub || 256;
+    var fr = pr.frames[0];
+    // Low sun from the left: a warm wash and a vignette.
+    var wash = g.createLinearGradient(0, 0, c.width, c.height);
+    wash.addColorStop(0, 'rgba(255,214,150,.16)'); wash.addColorStop(1, 'rgba(60,30,10,.22)');
+    g.fillStyle = wash; g.fillRect(0, 0, c.width, c.height);
+    fr.ents.forEach(function (e) {
+      var k = pr.kinds[e.kind];
+      if (!k) return;
+      var x = ox + (e.x / sb) * s, y = oy + (e.y / sb) * s;
+      if (k.cat === 'n') {
+        var rr = Math.max(1.4 * d, s * 0.55);
+        g.fillStyle = COLORS.res[k.resource] || '#ccc';
+        g.strokeStyle = 'rgba(20,12,6,.7)'; g.lineWidth = 0.7 * d;
+        g.beginPath(); g.moveTo(x, y - rr); g.lineTo(x + rr, y); g.lineTo(x, y + rr); g.lineTo(x - rr, y); g.closePath();
+        g.fill(); g.stroke();
+      } else if (k.cat === 'b') {
+        var z = Math.max(4 * d, k.size * s);
+        g.fillStyle = COLORS.p[e.owner] || '#888';
+        g.strokeStyle = 'rgba(20,12,6,.9)'; g.lineWidth = d;
+        g.fillRect(x - z / 2, y - z / 2, z, z); g.strokeRect(x - z / 2, y - z / 2, z, z);
+      }
+    });
+    // A postmark in the corner: the day.
+    var pm = 15 * d, px = c.width - pm - 3 * d, py = pm + 3 * d;
+    g.strokeStyle = 'rgba(60,24,12,.55)'; g.lineWidth = 1.1 * d;
+    g.beginPath(); g.arc(px, py, pm, 0, Math.PI * 2); g.stroke();
+    g.beginPath(); g.arc(px, py, pm - 3 * d, 0, Math.PI * 2); g.stroke();
+    g.fillStyle = 'rgba(60,24,12,.7)'; g.font = '600 ' + (6.5 * d) + 'px Bahnschrift, "Segoe UI", sans-serif';
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    var dt = String(daily.date || '').split('-');
+    if (dt.length === 3) {
+      var MON = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+      g.fillText(+dt[2] + ' ' + (MON[+dt[1] - 1] || ''), px, py - 2.5 * d);
+      g.fillText(dt[0], px, py + 4.5 * d);
+    }
+    btn.classList.add('has-card');
+    btn.appendChild(c);
+    btn.title = 'Today\'s map: ' + pr.w + ' x ' + pr.h + ' tiles';
   }
   // --------------------------------------------------- mission intro
   // Before a lesson or a campaign mission: a briefing card with the
@@ -3155,6 +5141,7 @@
     var t = $('title');
     if (t) { t.classList.add('fade'); setTimeout(function () { t.remove(); }, 450); }
     if (go) { post('go'); setLivePaused(false); Sfx.play('ui'); }
+    setTimeout(showPlaceTitle, 300);
   }
 
   // -------------------------------------------------------------- start
@@ -3202,6 +5189,8 @@
       var t = toastList.filter(function (x) { return x.text === text; })[0];
       if (t && ms) t.until = Date.now() + ms;
     },
+    weather: function () { return rep ? { kind: skyFor().kind, clouds: skyFor().clouds.length } : null; },
+    placeName: function (spec) { return placeName(spec || (rep && rep.meta.map)); },
     matchStats: function () { return rep ? matchStats() : null; },
     toPage: function (subX, subY) {
       var r = canvas.getBoundingClientRect();
@@ -3226,21 +5215,63 @@
     // tilt, angle } in tiles / radians), the last draw times in ms, and
     // the effect counts.
     camera: function (o) {
-      if (o.tilt !== undefined) setTilt(o.tilt);
+      if (o.tilt !== undefined) setTilt(o.tilt, true);
       if (o.angle !== undefined) { cam.angle = cam.angleTo = o.angle; }
       if (o.zoom !== undefined) cam.zoom = o.zoom;
       if (o.day !== undefined) opts.day = !!o.day;
       if (o.life !== undefined) opts.life = !!o.life;
       if (o.phase !== undefined) phaseTest = o.phase;
       if (o.fx !== undefined) opts.fx = o.fx;
+      if (o.photo !== undefined && !!o.photo !== !!photo) togglePhoto();
+      if (o.photoGrid !== undefined && photo) photo.grid = !!o.photoGrid;
+      if (o.photoBorder !== undefined && photo) photo.border = !!o.photoBorder;
+      if (o.film !== undefined && photo) { photo.film = o.film; if ($('photo-film')) $('photo-film').value = String(o.film); }
+      if (o.mini !== undefined && photo) { photo.mini = !!o.mini; if ($('photo-mini')) $('photo-mini').classList.toggle('on', photo.mini); }
+      if (o.sprites !== undefined) { spritesOn = !!o.sprites; sprites.clear(); rockKey = ''; }
+      if (o.prof !== undefined) prof = o.prof ? { frames: 0, ms: {} } : null;
       if (o.cb !== undefined) { opts.cb = !!o.cb; applyTeamColours(); }
       if (o.big !== undefined) { opts.big = !!o.big; applyTeamColours(); resize(); }
       if (o.birds) fx.feedBirds(o.birds[0], o.birds[1]);
       lookAt(o.x !== undefined ? o.x : cam.cx, o.y !== undefined ? o.y : cam.cy);
+      if (o.goalCheck) goalClearOfHome();
+      if (o.director !== undefined && !!o.director !== !!director) toggleDirector();
+      if (o.bolt) { bolt.wait = 0; }
       return { zoom: cam.zoom, cx: cam.cx, cy: cam.cy, angle: cam.angle, mode: proj.mode };
     },
+    // Photo roll hooks: { add } takes a picture (no download), { keep: i }
+    // rings frame i, { open }, { sheet } shows the contact sheet,
+    // { clear }; returns the frame count.
+    roll: function (o) {
+      o = o || {};
+      if (o.clear) { rollLoad().length = 0; rollStore(); }
+      if (o.add && photo) { draw(); drawPhotoFrame(true); rollAdd(); }
+      if (o.keep !== undefined && rollLoad()[o.keep]) { rollLoad()[o.keep].keep = true; rollStore(); }
+      if (o.open) openRoll();
+      if (o.sheet) showSheet();
+      return rollLoad().length;
+    },
+    // Medals for side p (test hook); { all: true } shows every medal on
+    // an open end card (screenshots).
+    medals: function (p, o) {
+      if (o && o.all && $('endcard')) {
+        var box = $('endcard').querySelector('.ec-medals') || $('endcard').querySelector('.ec-time');
+        var html = '<div class="ec-medals">' + Object.keys(MEDALS).map(function (k) {
+          return '<div class="ec-medal"><img alt="" src="' + medalIcon(k) + '"><b>' + MEDALS[k].name + '</b><small>sample</small></div>';
+        }).join('') + '</div>';
+        box.insertAdjacentHTML('afterend', html);
+        if (box.classList.contains('ec-medals')) box.remove();
+      }
+      return earnMedals(p || 1);
+    },
     perf: function () { return perf.ms.slice(); },
+    laps: function () {
+      if (!prof) return null;
+      var o = { frames: prof.frames };
+      Object.keys(prof.ms).forEach(function (k) { o[k] = +(prof.ms[k] / Math.max(1, prof.frames)).toFixed(2); });
+      return o;
+    },
     memory: function () { return Array.from(memB.keys()); },
+    kills: function () { return Array.from(kills.n.entries()).sort(function (a, b) { return b[1] - a[1]; }); },
     fxCounts: function () { return { parts: fx.parts.length, shots: fx.shots.length, decals: fx.decals.length, anim: fx.anim.size,
       devils: fx.devils.map(function (d) { return [+d.x.toFixed(1), +d.y.toFixed(1)]; }),
       carrion: fx.carrion.map(function (c) { return [+c.x.toFixed(1), +c.y.toFixed(1), c.heat, c.birds.length]; }) }; },

@@ -6,7 +6,11 @@
 // Map file lines (after the rows; '#' and '//' rules as for maps):
 //   title <text>                     mission title (shown at the start)
 //   victory standard|none            none: only triggers win or lose
+//   night                            sight 3/5 all match (a storm still
+//                                    takes it to 2/5)
 //   leash <p> <x0> <y0> <x1> <y1>    computer player p's army stays in it
+//                                    (for an "ai none" player the sim
+//                                    holds its soldiers there itself)
 //   trigger <id> [every <s>] [hold <s>]  starts a trigger (hold: its
 //                                    conditions must hold that long
 //                                    without a break); then its lines:
@@ -30,9 +34,15 @@
 //   do spawn <kind> <owner> <x> <y> [count]
 //   do reveal <player> <x0> <y0> <x1> <y1> [seconds]
 //   do give <player> <res> <n>       (negative takes)
-//   do send <player> <x> <y>          its army (not workers) moves there
+//   do send <player> <x> <y> [<what>] its army (default), or its units
+//                                    of <what>, move there (mission 4:
+//                                    "worker" walks the caravan on);
+//                                    a unit already walking to that
+//                                    tile is left alone
+//   do stop <player> [<what>]         its army (or <what>) stops
 //   do mark <id> <x> <y> <text>   |   do unmark <id>   (map marker)
-//   do win <player>  |  do lose <player>
+//   do win <player>  |  do lose <player>  (player 1 losing in a match of
+//                                    3+ ends it, no winner)
 //   do storm <warning seconds> <storm seconds>   a dust storm now
 // <what>: a kind name, or any (units and buildings), army (units that
 // cannot gather), worker (units that can), building. <cmp>: >= <= == > <
@@ -47,7 +57,7 @@ namespace rts {
 enum class CondType : uint8_t { Time, Units, Buildings, Area, Stock, Fired, Lost, Flag };
 enum class ActType : uint8_t {
     Message, Objective, Complete, Fail, Spawn, Reveal, Give, Send, Mark, Unmark, Win, Lose,
-    Storm
+    Storm, Stop
 };
 enum class Cmp : uint8_t { Ge, Le, Eq, Gt, Lt, Ne };
 
@@ -93,11 +103,14 @@ struct ScenarioDef {
     bool present = false;          // any scenario line in the map
     std::string title;
     bool standardVictory = true;
+    bool night = false;            // "night": sight 3/5 (mission 4)
     std::vector<TriggerDef> triggers;
     // "leash <player> <x0> <y0> <x1> <y1>": that computer player's army
     // fights only inside the tile rectangle (it guards it, and never
     // marches on the far base). Mission 1: the Rust Gate holds the
-    // Hollow instead of chasing a beaten army home.
+    // Hollow instead of chasing a beaten army home. A player with no
+    // computer player ("ai none") is held by the sim instead
+    // (World::holdLeashes): mission 4's ambushers stay by the road.
     struct Leash {
         int player = 0, x0 = 0, y0 = 0, x1 = 0, y1 = 0;
     };

@@ -707,6 +707,23 @@ Springs" (hold three springs at three watches, or raze the rival).
 Status 2026-12-11: every win and lose trigger says its own closing
 line (test mission_endings_have_their_own_words); every flag is
 reachable (mission_marks_are_reachable). Bill playtest batch 1 fixed.
+Status 2026-12-11 (later): missions 4 and 5 built, so the story arc
+runs 1 to 5 (the SRS still asks for ten in the end).
+Mission 4, maps/campaign_4.txt, "The Night Caravan": escort six water
+bearers by night to Lantern Rock. The bearers walk on their own, halt
+while raiders are near their next stop and press on after 75 s; five
+ambushes, two storms, optional lookouts, dawn at 12:00 as the
+backstop. Mission 5, maps/campaign_5.txt, "The Long Well": the finale,
+a free-for-all against the Ash Wind (normal AI) and the Rust Gate
+(easy AI), who also fight each other; raze both halls. Each has a
+scripted win test and a "rash plan" test that ends in a win or a clean
+loss, never stuck. Carry-over: mission 4 gets guards for winning 3;
+mission 5 gets something for each of missions 1 to 4 won.
+SRS-CMP-004  Every campaign mission shall end in a win or a loss with a
+             closing line, and none shall run on with no way to end
+             (a rash plan in the tests ends cleanly in each one).
+Priority: P1. Verify: T (campaign_1_forgives_a_lost_army,
+campaign_4_rash_ends_cleanly, campaign_5_rash_ends_cleanly).
 
 4.3 Phase 4: random maps  (area RMG)
 SRS-RMG-001  The game shall generate a playable map from a seed and a
