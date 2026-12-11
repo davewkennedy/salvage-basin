@@ -85,6 +85,8 @@ bool World::create(std::shared_ptr<const GameData> data, const MapDef& map, uint
     for (size_t p = 1; p < w.players_.size(); ++p) w.ai_[p] = map.players[p - 1].ai;
     w.pnames_.assign(w.players_.size(), std::string());
     for (size_t p = 1; p < w.players_.size(); ++p) w.pnames_[p] = map.players[p - 1].name;
+    w.civil_.assign(w.players_.size(), 0);
+    for (size_t p = 1; p < w.players_.size(); ++p) w.civil_[p] = map.players[p - 1].civil;
     w.lost_.assign(w.players_.size(), std::vector<int32_t>(w.data_->kinds.size(), 0));
     w.scen_ = map.scenario;
     w.stormsOn_ = map.storms;
@@ -860,6 +862,7 @@ void World::updateUnit(Entity& e) {
         for (auto& t : ents_) {
             if (!t.alive || t.owner == 0 || t.owner == e.owner) continue;
             if (t.id == e.avoidTarget && tick_ < e.avoidUntil) continue;
+            if (e.owner == 1 && civil(t.owner)) continue;  // townsfolk ("civil")
             if (!visible(e.owner, tileOf(t.pos.x), tileOf(t.pos.y))) continue;
             int64_t d = dist2(e.pos, t.pos);
             // Only targets it can walk to or already hit from here (an

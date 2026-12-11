@@ -30,6 +30,10 @@ HEADER (once, in this order)
                                            player (map line "player
                                            <id> name <text>"); the rest
                                            of the line is the name
+  pcivil <player>                          optional: that side is
+                                           townsfolk (map "player <id>
+                                           civil"); our units do not
+                                           attack them on their own
   map <w> <h>
   row <w characters>                       x h: '.' open, '#' blocked,
                                            '~' water

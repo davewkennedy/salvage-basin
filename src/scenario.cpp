@@ -244,6 +244,25 @@ bool parseScenarioLine(const std::vector<std::string>& w, const std::string& raw
                 return bad("expected 'when flooded [!]<ford id>'");
             c.neg = w[2][0] == '!';
             c.ref = c.neg ? w[2].substr(1) : w[2];
+        } else if (t == "convoy") {
+            // "convoy due": the convoy is halted and its press-on time has
+            // come (mission 4: it presses on, raiders or not).
+            c.type = CondType::ConvoyDue;
+            if (w.size() != 3 || w[2] != "due") return bad("expected 'when convoy due'");
+        } else if (t == "held") {
+            // "held <player> <x0> <y0> <x1> <y1>": that player has a
+            // soldier there and nobody else has a unit there (player 0:
+            // nobody holds it, empty or contested). Mission 9.
+            c.type = CondType::Held;
+            int32_t a[5];
+            if (w.size() != 7 || !toInt(w[2], a[0]) || !toInt(w[3], a[1]) || !toInt(w[4], a[2]) ||
+                !toInt(w[5], a[3]) || !toInt(w[6], a[4]) || a[0] < 0)
+                return bad("expected 'when held <player|0> <x0> <y0> <x1> <y1>'");
+            c.player = a[0];
+            c.x0 = std::min(a[1], a[3]);
+            c.x1 = std::max(a[1], a[3]);
+            c.y0 = std::min(a[2], a[4]);
+            c.y1 = std::max(a[2], a[4]);
         } else if (t == "flag") {
             c.type = CondType::Flag;
             if (w.size() != 3 || w[2] == "!" || w[2].empty()) return bad("expected 'when flag [!]<name>'");
@@ -431,7 +450,8 @@ bool World::resolveScenario(std::string& err) {
                 continue;
             }
             if (c.type != CondType::Time && c.type != CondType::Fired && c.type != CondType::Flag &&
-                (c.player < 1 || c.player > np))
+                c.type != CondType::ConvoyDue &&
+                (c.player < (c.type == CondType::Held ? 0 : 1) || c.player > np))
                 return fail(t, "no player " + std::to_string(c.player));
             if (!c.what.empty() && !what(c.what, c.whatKind))
                 return fail(t, "unknown kind '" + c.what + "'");
@@ -514,6 +534,24 @@ bool World::condHolds(const TrigCond& c) const {
                 ++n;
             }
             return cmpHolds(n, c.cmp, c.n);
+        }
+        case CondType::ConvoyDue:
+            return convoyHalted_ && tick_ >= convoyPress_;
+        case CondType::Held: {
+            // Who holds the tiles: the one player with a soldier there
+            // and no other player with any unit there; 0 for nobody.
+            int holder = 0;
+            bool mixed = false, soldier = false;
+            for (auto& e : ents_) {
+                if (!e.alive || e.owner == 0 || !data_->kinds[e.kind].isUnit()) continue;
+                int x = tileOf(e.pos.x), y = tileOf(e.pos.y);
+                if (x < c.x0 || x > c.x1 || y < c.y0 || y > c.y1) continue;
+                if (holder == 0) holder = e.owner;
+                else if (e.owner != holder) mixed = true;
+                soldier |= e.owner == holder && whatMatches(WHAT_ARMY, e);
+            }
+            if (mixed || !soldier) holder = 0;
+            return holder == c.player;
         }
         case CondType::Stock:
             return cmpHolds(players_[size_t(c.player)].stock[c.res], c.cmp, c.n);
@@ -711,9 +749,14 @@ void World::doAction(const TrigAct& a) {
             // and when they press on. Repeats while halted do nothing, so
             // orders the player gives the units meanwhile stand.
             if (convoyHalted_) break;
+            // A halt soon after the last one ended (raiders flickering in
+            // and out of sight at night) takes up the same countdown and
+            // is not told again (Bill, playtest 4).
+            const bool again = convoyLastPress_ > tick_ &&
+                               tick_ < convoyGoneAt_ + uint32_t(10 * TICKS_PER_SEC);
             convoyHalted_ = true;
-            convoySince_ = tick_;
-            convoyPress_ = tick_ + uint32_t(a.n);
+            convoySince_ = again ? convoyLastSince_ : tick_;
+            convoyPress_ = again ? convoyLastPress_ : tick_ + uint32_t(a.n);
             convoyReason_ = a.text;
             for (auto& e : ents_)
                 if (e.alive && e.owner == a.player && data_->kinds[e.kind].isUnit() &&
@@ -727,6 +770,7 @@ void World::doAction(const TrigAct& a) {
             c.type = StoryType::Convoy;
             c.text = convoyStateText();
             story_.push_back(c);
+            if (again) break;
             StoryLine m;
             m.type = StoryType::Message;
             m.text = std::string(a.kind == "worker" ? "The {worker}s halt: " : "They halt: ") +
@@ -738,6 +782,9 @@ void World::doAction(const TrigAct& a) {
         case ActType::Go: {
             if (convoyHalted_) {
                 convoyHalted_ = false;
+                convoyGoneAt_ = tick_;
+                convoyLastSince_ = convoySince_;
+                convoyLastPress_ = convoyPress_;
                 convoySince_ = convoyPress_ = 0;
                 convoyReason_.clear();
                 StoryLine c;
@@ -888,6 +935,9 @@ void World::hashScenario(Hasher& h) const {
         h.u32(convoyHalted_ ? 1u : 0u);
         h.u32(convoySince_);
         h.u32(convoyPress_);
+        h.u32(convoyGoneAt_);
+        h.u32(convoyLastSince_);
+        h.u32(convoyLastPress_);
     }
     if (!scen_.fords.empty()) {  // only maps with fords (mission 6)
         for (uint8_t u : fordUp_) h.u32(u);

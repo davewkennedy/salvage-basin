@@ -140,8 +140,8 @@ do spawn melee_a 2 34 22 3
 do send 2 34 33 melee_a
 
 // The bearers halt while raiders are near the Narrows, and walk on when
-// it is clear; after 75 s held up, they press on anyway. Only raiders
-// we can see count (no halting for the fog).
+// it has been clear for 4 s; when the halt's 75 s are up, they press on
+// anyway. Only raiders we can see count (no halting for the fog).
 trigger halt1 every 2
 when fired leg1
 when fired !arr1
@@ -149,14 +149,14 @@ when fired !push1
 when seen 2 army 23 22 45 40 >= 1
 do halt 1 worker 75 raiders near the Narrows
 
-trigger push1 hold 75
+trigger push1
 when fired leg1
 when fired !arr1
-when seen 2 army 23 22 45 40 >= 1
+when convoy due
 do message The bearers cannot wait any longer. They press on, raiders or not!
 do go 1 34 33 worker
 
-trigger go1 every 2
+trigger go1 every 2 hold 4
 when fired leg1
 when fired !arr1
 when seen 2 army 23 22 45 40 == 0
@@ -197,8 +197,8 @@ do spawn melee_a 2 72 22 2
 do send 2 68 33 melee_a
 
 // The bearers halt while raiders are near the Dry Wash, and walk on when
-// it is clear; after 75 s held up, they press on anyway. Only raiders
-// we can see count (no halting for the fog).
+// it has been clear for 4 s; when the halt's 75 s are up, they press on
+// anyway. Only raiders we can see count (no halting for the fog).
 trigger halt2 every 2
 when fired leg2
 when fired !arr2
@@ -206,14 +206,14 @@ when fired !push2
 when seen 2 army 57 22 79 40 >= 1
 do halt 1 worker 75 raiders near the Dry Wash
 
-trigger push2 hold 75
+trigger push2
 when fired leg2
 when fired !arr2
-when seen 2 army 57 22 79 40 >= 1
+when convoy due
 do message The bearers cannot wait any longer. They press on, raiders or not!
 do go 1 68 33 worker
 
-trigger go2 every 2
+trigger go2 every 2 hold 4
 when fired leg2
 when fired !arr2
 when seen 2 army 57 22 79 40 == 0
@@ -237,8 +237,8 @@ do spawn fast_a 2 72 33 3
 do send 2 88 20 fast_a
 
 // The bearers halt while raiders are near the Bend, and walk on when
-// it is clear; after 75 s held up, they press on anyway. Only raiders
-// we can see count (no halting for the fog).
+// it has been clear for 4 s; when the halt's 75 s are up, they press on
+// anyway. Only raiders we can see count (no halting for the fog).
 trigger halt3 every 2
 when fired leg3
 when fired !arr3
@@ -246,14 +246,14 @@ when fired !push3
 when seen 2 army 77 9 99 31 >= 1
 do halt 1 worker 75 raiders near the Bend
 
-trigger push3 hold 75
+trigger push3
 when fired leg3
 when fired !arr3
-when seen 2 army 77 9 99 31 >= 1
+when convoy due
 do message The bearers cannot wait any longer. They press on, raiders or not!
 do go 1 88 20 worker
 
-trigger go3 every 2
+trigger go3 every 2 hold 4
 when fired leg3
 when fired !arr3
 when seen 2 army 77 9 99 31 == 0
@@ -280,8 +280,8 @@ do send 2 56 8 melee_a
 do send 2 56 8 fast_a
 
 // The bearers halt while raiders are near the Ash Steps, and walk on when
-// it is clear; after 75 s held up, they press on anyway. Only raiders
-// we can see count (no halting for the fog).
+// it has been clear for 4 s; when the halt's 75 s are up, they press on
+// anyway. Only raiders we can see count (no halting for the fog).
 trigger halt4 every 2
 when fired leg4
 when fired !arr4
@@ -289,14 +289,14 @@ when fired !push4
 when seen 2 army 45 1 67 17 >= 1
 do halt 1 worker 75 raiders near the Ash Steps
 
-trigger push4 hold 75
+trigger push4
 when fired leg4
 when fired !arr4
-when seen 2 army 45 1 67 17 >= 1
+when convoy due
 do message The bearers cannot wait any longer. They press on, raiders or not!
 do go 1 56 8 worker
 
-trigger go4 every 2
+trigger go4 every 2 hold 4
 when fired leg4
 when fired !arr4
 when seen 2 army 45 1 67 17 == 0
@@ -321,8 +321,8 @@ do spawn ranged_a 2 40 15 2
 do send 2 28 8 melee_a
 
 // The bearers halt while raiders are near the Last Mile, and walk on when
-// it is clear; after 75 s held up, they press on anyway. Only raiders
-// we can see count (no halting for the fog).
+// it has been clear for 4 s; when the halt's 75 s are up, they press on
+// anyway. Only raiders we can see count (no halting for the fog).
 trigger halt5 every 2
 when fired leg5
 when fired !arr5
@@ -330,14 +330,14 @@ when fired !push5
 when seen 2 army 17 1 39 17 >= 1
 do halt 1 worker 75 raiders near the Last Mile
 
-trigger push5 hold 75
+trigger push5
 when fired leg5
 when fired !arr5
-when seen 2 army 17 1 39 17 >= 1
+when convoy due
 do message The bearers cannot wait any longer. They press on, raiders or not!
 do go 1 28 8 worker
 
-trigger go5 every 2
+trigger go5 every 2 hold 4
 when fired leg5
 when fired !arr5
 when seen 2 army 17 1 39 17 == 0

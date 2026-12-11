@@ -20,6 +20,9 @@ struct MapPlayer {
     // "player <id> name <text>": what the story calls this side (a clan
     // name, e.g. "Ash Wind"); empty = the view's default. Display only.
     std::string name;
+    // "player <id> civil": a side of townsfolk. Player 1's idle units
+    // do not pick its units as targets (mission 7's field folk).
+    bool civil = false;
 };
 
 struct MapEntity {
