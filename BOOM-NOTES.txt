@@ -460,6 +460,31 @@ unscrolled; the CHECK 7 attack on a remembered building is in place.
   picture wobble; in tilt only the far board, under a faint glare.
 - Buildings vary: lean-tos are a sloped tarp, a ridge tent or a
   container shack with a sun panel (picked by id); yards differ.
+- Place names: every random map spec has a name ("The Iron Breaks",
+  "Rustfall Wells"), the same on every computer. It opens the match
+  as a film title (headless skips it; ?placetitle=1 forces it) and
+  is on Today's map, the end card and photo borders.
+- Weather: the seed picks clear, scattered or broken sky; cloud
+  shadows drift over everything, tied to the match clock.
+- Tilt view: a sky behind the board follows the time of day, with
+  stars at night.
+- Photo mode: Film (Natural, Warm slide, Vivid, Faded print, Silver,
+  Cyanotype; remembered) and Miniature (tilt-shift blur).
+- Goal box steps to the bottom when it would cover your base (Bill
+  CHECK 22).
+- Director camera (View menu or C; replays, or live after the match
+  or while watching): finds the fighting by itself, drifts to the
+  biggest army between fights, turns the tilted board slowly. Any
+  manual camera move hands control back.
+- Sound ambience (with sound on): wind, storm roar and hiss, night
+  insects. Turning sound off now suspends the audio context.
+- Veterans: kills (credited by the viewer to the attacker targeting
+  the fallen) earn chevrons (2, 5, 9 kills); the panel and tooltip
+  give the count; the highlights add the top fighter.
+- Tracks: moving units leave fading prints in the sand (40 s, at
+  most 1400, four fills a frame; off with Reduce effects).
+- Test hooks: placeName(), weather(), kills(), camera({ film, mini,
+  goalCheck, director }).
 
 JUDGEMENT CALLS (pass 12)
 - Highlights redraw past frames with the live renderer, so the
@@ -468,6 +493,11 @@ JUDGEMENT CALLS (pass 12)
   building memory, and never touch fx animation state.
 - The storm frame exists only in live play (the replay file has no
   storm record; the viewer logs storms as they come).
+- Kills are the viewer's guess (the sim keeps no kill count): the
+  attacker whose attack target fell. Splash or a unit that switched
+  targets in the same tick can be missed; good enough for chevrons.
+- The director camera is off in live play until the match ends or
+  you are out (it would fight the player for the camera).
 - Haze: the copy makes draw() include the raster flush, so draw()
   medians at noon read 10-20 ms in software rendering while fps is
   unchanged within noise (55-60 top, 30-45 tilt, same as morning).

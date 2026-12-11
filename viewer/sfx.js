@@ -96,6 +96,7 @@
     clang:    [0.05, function (t, o) { tone('triangle', 820, 780, t, 0.18, 0.16, o); tone('triangle', 1234, 1200, t, 0.14, 0.1, o); noise('bandpass', 3000, 2000, 4, t, 0.05, 0.25, o); }],
     throw:    [0.05, function (t, o) { noise('bandpass', 500, 1800, 3, t, 0.14, 0.28, o); }],
     die:      [0.08, function (t, o) { noise('lowpass', 600, 150, 1, t, 0.25, 0.4, o); tone('sine', 220, 55, t, 0.25, 0.25, o); }],
+    thunder:  [1.0,  function (t, o) { noise('lowpass', 420, 60, 0.7, t, 2.6, 0.55, o); noise('lowpass', 900, 120, 1, t + 0.05, 0.5, 0.25, o); tone('sine', 48, 32, t, 2.2, 0.3, o); }],
     collapse: [0.3,  function (t, o) { noise('lowpass', 500, 80, 1, t, 1.1, 0.7, o); tone('sine', 70, 35, t, 0.9, 0.5, o); noise('bandpass', 2500, 900, 2, t + 0.05, 0.4, 0.15, o); }],
     place:    [0.1,  function (t, o) { tone('sine', 160, 90, t, 0.12, 0.4, o); noise('lowpass', 700, 200, 1, t, 0.15, 0.25, o); }],
     hammer:   [0.09, function (t, o) { noise('highpass', 2500, 2500, 1, t, 0.03, 0.25, o); tone('triangle', 1050, 980, t, 0.07, 0.12, o); }],

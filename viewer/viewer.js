@@ -180,6 +180,7 @@
       fsel.appendChild(o);
     }
     syncFogMenu();
+    if ($('summary-btn')) $('summary-btn').hidden = live || !rep.end;
   }
   // Live play shows only your own view (Bill CHECK 8: "All" or another
   // player's view against the computer is a one-click map hack). The
@@ -1455,6 +1456,12 @@
     drawClouds();
     lap('clouds');
     drawDayTint(things);
+    var bl = boltLevel();
+    if (bl > 0 && !snap) {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.fillStyle = 'rgba(200,210,255,' + (0.1 * bl).toFixed(3) + ')';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+    }
     lap('daytint');
     drawHaze();
     lap('haze');
@@ -1922,6 +1929,56 @@
   var SKY = [[0, 127, 100, 72], [0.25, 140, 116, 84], [0.45, 154, 90, 52], [0.55, 92, 47, 69],
              [0.68, 13, 19, 40], [0.82, 13, 19, 40], [0.92, 106, 60, 60], [1, 127, 100, 72]];
   var stars = null;
+  // Dry lightning: on a night under a broken sky, every 8-25 s a far
+  // bolt forks down the tilt view's sky (behind the board) and the
+  // whole view flickers faintly; with sound on, thunder rolls in 1-3 s
+  // later. Cosmetic; not with Reduce effects or prefers-reduced-motion.
+  var bolt = { wait: 6, t: -1, pts: null, x: 0 };
+  function boltLevel() {
+    if (bolt.t < 0) return 0;
+    var a = bolt.t;
+    return a < 0.08 ? 1 : a < 0.16 ? 0.3 : a < 0.24 ? 0.85 : Math.max(0, 1 - (a - 0.24) / 0.5) * 0.4;
+  }
+  function updateBolt(dt) {
+    if (!rep || !opts.day || lowFx() || !lastTint || lastTint.night < 0.6 || skyFor().kind !== 'broken' ||
+        storm.lvl > 0.2 || (live ? livePaused : !playing) || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      bolt.t = -1;
+      return;
+    }
+    if (bolt.t >= 0) { bolt.t += dt; if (bolt.t > 0.8) bolt.t = -1; return; }
+    bolt.wait -= dt;
+    if (bolt.wait > 0) return;
+    bolt.wait = 8 + Math.random() * 17;
+    bolt.t = 0;
+    bolt.x = 0.1 + Math.random() * 0.8;
+    // A jagged path down from the top with one fork, in screen fractions.
+    var pts = [[bolt.x, 0]], x = bolt.x, y = 0;
+    while (y < 0.3) { y += 0.02 + Math.random() * 0.03; x += (Math.random() - 0.5) * 0.03; pts.push([x, y]); }
+    var fk = pts[Math.floor(pts.length / 2)], fork = [[fk[0], fk[1]]], fx2 = fk[0], fy = fk[1];
+    for (var i = 0; i < 4; i++) { fy += 0.02 + Math.random() * 0.02; fx2 += 0.01 + Math.random() * 0.025; fork.push([fx2, fy]); }
+    bolt.pts = [pts, fork];
+    if (Sfx.isOn()) setTimeout(function () { Sfx.play('thunder', 0.8, (bolt.x - 0.5) * 1.2); }, 1000 + Math.random() * 2000);
+  }
+  function drawBolt() {
+    var lv = boltLevel();
+    if (lv <= 0 || !bolt.pts) return;
+    var W = canvas.width, H = canvas.height, d = view.dpr;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    var g = ctx.createRadialGradient(bolt.x * W, H * 0.12, 0, bolt.x * W, H * 0.12, W * 0.45);
+    g.addColorStop(0, 'rgba(190,200,255,' + (0.35 * lv).toFixed(3) + ')');
+    g.addColorStop(1, 'rgba(190,200,255,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H * 0.6);
+    ctx.lineJoin = 'round';
+    bolt.pts.forEach(function (path, n) {
+      ctx.beginPath();
+      path.forEach(function (p, i) { if (i) ctx.lineTo(p[0] * W, p[1] * H); else ctx.moveTo(p[0] * W, p[1] * H); });
+      ctx.strokeStyle = 'rgba(170,180,255,' + (0.35 * lv).toFixed(3) + ')';
+      ctx.lineWidth = (n ? 3 : 5) * d; ctx.stroke();
+      ctx.strokeStyle = 'rgba(245,245,255,' + lv.toFixed(3) + ')';
+      ctx.lineWidth = (n ? 0.8 : 1.5) * d; ctx.stroke();
+    });
+  }
   function drawSky() {
     if (!opts.day) return;
     var tick = phaseTest !== null ? Math.round(phaseTest * 9600) : Math.floor(headTick);
@@ -1940,6 +1997,7 @@
     g.addColorStop(1, '#1c1611');
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, W, H);
+    drawBolt();
     var night = Math.max(0, 1 - Math.abs(ph - 0.75) / 0.12);
     if (night <= 0.02 || lowFx()) return;
     if (!stars) {
@@ -3418,7 +3476,7 @@
     Sfx.play('ui');
   }
 
-  var endCardShown = false;
+  var endCardShown = false, replayCardFor = null;
   function showEndCard() {
     if (!rep || !rep.end || $('endcard')) return;
     var r = result(rep.end.winner), S = matchStats(), np = rep.meta.players || 2;
@@ -3530,6 +3588,13 @@
     $('play').textContent = playing ? 'Pause' : 'Play';
   }
   $('play').onclick = togglePlay;
+  // Replays: the end card (stats and highlights) on demand.
+  (function () {
+    var b = el('button', { id: 'summary-btn', title: 'Match summary: results and highlights' }, 'Summary');
+    b.hidden = true;
+    b.onclick = function () { if (rep && rep.end && !$('endcard')) showEndCard(); };
+    $('clock').insertAdjacentElement('afterend', b);
+  })();
   $('speed').onchange = function () { speed = +$('speed').value; };
   $('scrub').oninput = function () { headTick = +$('scrub').value; };
   $('fog').onchange = function () { fogView = +$('fog').value; syncFogMenu(); };
@@ -3553,6 +3618,12 @@
           headTick = last;
           playing = false;
           $('play').textContent = 'Play';
+          // A replay played through to its end: the summary card, once
+          // per replay (not in test browsers; the Summary button anyway).
+          if (rep.end && replayCardFor !== rep && !navigator.webdriver && !/HeadlessChrome/.test(navigator.userAgent)) {
+            replayCardFor = rep;
+            setTimeout(showEndCard, 1200);
+          }
         }
       }
       updateHud();
@@ -3563,6 +3634,7 @@
       updateTurn(dt);
       updateGlide(dt);
       updateDirector(dt);
+      updateBolt(dt);
       ambWait -= dt;
       if (ambWait <= 0 && Sfx.isOn() && Sfx.ambience) {
         ambWait = 0.25;
@@ -4300,6 +4372,7 @@
       lookAt(o.x !== undefined ? o.x : cam.cx, o.y !== undefined ? o.y : cam.cy);
       if (o.goalCheck) goalClearOfHome();
       if (o.director !== undefined && !!o.director !== !!director) toggleDirector();
+      if (o.bolt) { bolt.wait = 0; }
       return { zoom: cam.zoom, cx: cam.cx, cy: cam.cy, angle: cam.angle, mode: proj.mode };
     },
     perf: function () { return perf.ms.slice(); },
