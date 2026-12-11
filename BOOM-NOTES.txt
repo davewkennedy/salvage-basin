@@ -373,3 +373,44 @@ JUDGEMENT CALLS (pass 9)
   tests see the full look.
 - Large text uses CSS zoom on the panels and cards; the canvas labels
   stay their size.
+
+PASS 10 (speed: draw() under 8 ms with four players)
+----------------------------------------------------
+- Per-section timings first (RtsViewer.camera({ prof: true }), then
+  RtsViewer.laps()). With 4 players, 200 extra units and every effect
+  in tilt: units and buildings 10-14 ms, resource nodes 7 ms,
+  standing rocks 3-4 ms, minimap 1 ms; everything else under 1 ms.
+- Sprite cache: units (top-down), standing figures (tilt), the foot
+  shadow and team ring, and resource nodes are painted once per look
+  into a small offscreen canvas at the current zoom and then stamped
+  with drawImage. Looks are quantised so the cache stays small: 16
+  facings, 8 walk steps, 4 swing steps, 8 idle-motion steps (tied to
+  the stride while walking, so a cloak flaps with the steps); nodes
+  have 12 size steps, and springs and salt pans 8 steps of their 2 s
+  ripple and glint cycle (scrap heaps and gardens hold still). The
+  cache empties on a zoom change and drops its oldest fifth past 3000
+  sprites. Close-ups with and without it look the same.
+- Standing rocks in tilt are one cached layer, redrawn only when the
+  camera moves.
+- The minimap redraws at most 15 times a second; its unit dots are one
+  path per team colour.
+- RtsViewer.camera({ sprites: false }) draws everything directly, for
+  A/B checks.
+
+MEASUREMENTS (pass 10)
+- The 4-player replay + 200 extra units + every effect, 1400 x 860, no
+  GPU, A/B in the same run (box at load 5 to 8, never quiet tonight):
+                      draw() median       fps
+    tilt, before:     24.9 ms             8.5
+    tilt, after:       5.8 ms            35.0
+    top, before:      15.4 ms            17.7
+    top, after:        3.9 ms            50.8
+  Sprite cache: about 7 misses a frame while warming up, then nearly
+  all hits.
+
+JUDGEMENT CALLS (pass 10)
+- Quantised animation: at game speed the 8-step stride and idle
+  motions read as smooth; the slinger's whirl is a blur either way.
+- Units drawn top-down while tilted and zoomed far out (the "lod"
+  discs) go through the same cache; the ground transform stretches
+  the stamp exactly as it did the paths.
