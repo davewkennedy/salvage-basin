@@ -26,11 +26,13 @@ struct Bot {
     // replaying the same game in the browser (modes_smoke.js).
     std::string* log = nullptr;
 
-    explicit Bot(const char* file, std::vector<std::string> flags = {}, uint64_t seed = 7) {
+    explicit Bot(const char* file, std::vector<std::string> flags = {}, uint64_t seed = 7,
+                 const std::function<void(MapDef&)>& edit = {}) {
         MapDef m;
         std::string err;
         bool ok = MapDef::loadFile(std::string(RTS_SOURCE_DIR) + "/maps/" + file, m, err);
         m.scenario.flags = std::move(flags);
+        if (ok && edit) edit(m);
         if (!ok ||
             !World::create(t::data(), m, seed, w, err)) {
             std::printf("%s: %s\n", file, err.c_str());
@@ -1827,4 +1829,38 @@ TEST(mission_concede_ends_it) {
         b.run(3, [] {});
         CHECK_MSG(b.w.winner() == 0, std::string(f) + ": winner " + std::to_string(b.w.winner()));
     }
+}
+
+TEST(campaign_5_other_clan_razes_a_hall) {
+    // Bill, playtest 4: when the Ash Wind razes the Rust Gate hall, the
+    // objective is done, but the line says the Ash Wind did it.
+    Bot b("campaign_5.txt", {}, 3, [](MapDef& m) {
+        for (int i = 0; i < 24; ++i) m.entities.push_back({"melee_a", 2, 74 + i % 6, 15 + i / 6, 0});
+    });
+    EntityId hall = 0;
+    for (auto& e : b.w.entities())
+        if (e.owner == 3 && e.kind == t::kind("hq")) hall = e.id;
+    REQUIRE(hall != 0);
+    uint32_t seq2 = 100000;
+    b.run(240, [&] {
+        if (!b.w.find(hall) || !b.w.find(hall)->alive) return;
+        Command c;
+        c.tick = b.w.tick();
+        c.player = 2;
+        c.seq = seq2++;
+        c.type = CmdType::Attack;
+        for (auto& e : b.w.entities())
+            if (e.owner == 2 && e.alive && e.kind == t::kind("melee_a") && e.pos.y < 30 * TILE_SUB)
+                c.units.push_back(e.id);
+        c.target = hall;
+        b.w.submit(c);
+    });
+    bool told = false, ours = false;
+    for (auto& m : b.said) {
+        told = told || m.find("The Ash Wind burned the hall of the Rust Gate") != std::string::npos;
+        ours = ours || m.find("The hall of the Rust Gate falls") != std::string::npos;
+    }
+    CHECK_MSG(told && !ours && b.objective("rust") == 1,
+              "told " + std::to_string(told) + " ours " + std::to_string(ours) + " objective " +
+                  std::to_string(b.objective("rust")) + ", last: " + (b.said.empty() ? "" : b.said.back()));
 }
