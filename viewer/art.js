@@ -1,0 +1,1277 @@
+// Salvage Basin viewer: procedural art (Boomhauer, 2026-12-10).
+// Everything here is drawn with canvas paths and gradients: no image
+// files, nothing copied. The light comes from the upper left.
+//
+// Separation: these functions only draw. They get a 2D context already
+// set up by the projection layer (proj.js) so that one unit = one tile,
+// with the origin at the thing's centre. They never look at the replay
+// or the camera. A 3D board later can replace this file whole.
+(function () {
+  'use strict';
+
+  var TAU = Math.PI * 2;
+
+  // ------------------------------------------------------------ helpers
+  function hash2(x, y) {
+    var h = (x * 374761393 + y * 668265263) | 0;
+    h = (h ^ (h >>> 13)) * 1274126177 | 0;
+    return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+  }
+  // A small deterministic random stream from a seed (per entity id, per
+  // tile), so a thing looks the same every frame and every visit.
+  function rng(seed) {
+    var s = (seed * 2654435761) >>> 0 || 1;
+    return function () {
+      s ^= s << 13; s >>>= 0;
+      s ^= s >>> 17;
+      s ^= s << 5; s >>>= 0;
+      return s / 4294967296;
+    };
+  }
+  function smooth(t) { return t * t * (3 - 2 * t); }
+  function vnoise(x, y) {
+    var xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi;
+    var a = hash2(xi, yi), b = hash2(xi + 1, yi), c = hash2(xi, yi + 1), d = hash2(xi + 1, yi + 1);
+    var u = smooth(xf), v = smooth(yf);
+    return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+  }
+  function fbm(x, y, oct) {
+    var s = 0, amp = 0.5, f = 1, norm = 0;
+    for (var i = 0; i < (oct || 4); i++) {
+      s += amp * vnoise(x * f + i * 17.3, y * f - i * 9.1);
+      norm += amp;
+      amp *= 0.5;
+      f *= 2.03;
+    }
+    return s / norm;
+  }
+
+  var rgbCache = {};
+  function rgb(hex) {
+    var c = rgbCache[hex];
+    if (c) return c;
+    var n = parseInt(hex.slice(1), 16);
+    c = rgbCache[hex] = [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+    return c;
+  }
+  var shadeCache = {};
+  // f < 1 darkens, f > 1 lightens toward white.
+  function shade(hex, f) {
+    var key = hex + f, s = shadeCache[key];
+    if (s) return s;
+    var c = rgb(hex), o;
+    if (f <= 1) o = c.map(function (v) { return Math.round(v * f); });
+    else o = c.map(function (v) { return Math.round(v + (255 - v) * (f - 1)); });
+    s = shadeCache[key] = 'rgb(' + o[0] + ',' + o[1] + ',' + o[2] + ')';
+    return s;
+  }
+  function mix(h1, h2, t) {
+    var a = rgb(h1), b = rgb(h2);
+    return 'rgb(' + Math.round(a[0] + (b[0] - a[0]) * t) + ',' + Math.round(a[1] + (b[1] - a[1]) * t) + ',' +
+      Math.round(a[2] + (b[2] - a[2]) * t) + ')';
+  }
+  function ellipse(ctx, x, y, rx, ry, rot) {
+    ctx.beginPath();
+    ctx.ellipse(x, y, Math.max(1e-4, rx), Math.max(1e-4, ry), rot || 0, 0, TAU);
+  }
+  function circle(ctx, x, y, r) {
+    ctx.beginPath();
+    ctx.arc(x, y, Math.max(1e-4, r), 0, TAU);
+  }
+  function roundRect(ctx, x, y, w, h, r) {
+    r = Math.min(r, w / 2, h / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+  function poly(ctx, pts) {
+    ctx.beginPath();
+    ctx.moveTo(pts[0], pts[1]);
+    for (var i = 2; i < pts.length; i += 2) ctx.lineTo(pts[i], pts[i + 1]);
+    ctx.closePath();
+  }
+  // Soft drop shadow toward the lower right (light from the upper left).
+  function shadowEllipse(ctx, x, y, rx, ry, a) {
+    ctx.fillStyle = 'rgba(40,26,14,' + (a || 0.28) + ')';
+    ellipse(ctx, x + rx * 0.18, y + ry * 0.22, rx, ry);
+    ctx.fill();
+  }
+
+  // The palette of the basin.
+  var PAL = {
+    sandHi: '#e4cb9a', sand: '#d6b884', sandLo: '#bf9c68',
+    clay: '#cdb08a', clayLo: '#a98d69',
+    rock: '#806250', rockHi: '#a5826a', rockLo: '#4f3b2f',
+    rust: '#8f4a26', rustHi: '#c06a35', steel: '#8a8780', steelLo: '#55534f',
+    wood: '#7a5a3a', woodLo: '#4d3824', cloth: '#d9c39a', clothLo: '#a68f68',
+    waterDeep: '#1f5f78', water: '#3b8c9c', waterHi: '#8fd0cf',
+    salt: '#f3efe4', saltLo: '#cfc6b2', leaf: '#7fa040', leafHi: '#b6c95a', leafLo: '#4e6b26',
+    skin: '#b07a52', ink: '#1b140e'
+  };
+
+  // =========================================================== terrain
+  // Terrain codes (replay-parse.js): 0 open, 1 rock, 2 water. Returns
+  // { canvas, T, waterTiles: [[x, y], ...] }. Purely visual extras
+  // (cracked lakebed, ruins, scrub) sit on open ground only and are flat
+  // and half-buried, so they never look like something that blocks.
+  function buildTerrain(w, h, terrain) {
+    var T = Math.max(12, Math.min(40, Math.floor(2560 / Math.max(w, h))));
+    var at = function (x, y) {
+      if (x < 0 || y < 0 || x >= w || y >= h) return -1;
+      return terrain[y * w + x];
+    };
+    var seed = 7;
+    for (var i = 0; i < terrain.length; i += 7) seed = (seed * 31 + terrain[i] + i) | 0;
+    var sx = (seed & 255) * 0.37, sy = ((seed >> 8) & 255) * 0.29;
+
+    // 1. Low-resolution colour field, L px per tile, smoothed up later:
+    //    sand tones, lakebed patches, wet shore, water depth, rock body
+    //    and the shadows rocks cast.
+    var L = 8, LW = w * L, LH = h * L;
+    var low = document.createElement('canvas');
+    low.width = LW; low.height = LH;
+    var lg = low.getContext('2d'), img = lg.createImageData(LW, LH), px = img.data;
+    // Distance (in tiles, capped) from each tile centre to the nearest
+    // tile of another class: water depth and rock height.
+    function distField(code) {
+      var d = new Float32Array(w * h), INF = 99;
+      for (var i = 0; i < w * h; i++) d[i] = terrain[i] === code ? INF : 0;
+      for (var pass = 0; pass < 2; pass++)
+        for (var y = 0; y < h; y++)
+          for (var x = 0; x < w; x++) {
+            var xx = pass ? w - 1 - x : x, yy = pass ? h - 1 - y : y, k = yy * w + xx;
+            if (!d[k]) continue;
+            var best = d[k];
+            for (var dy = -1; dy <= 1; dy++)
+              for (var dx = -1; dx <= 1; dx++) {
+                var nx = xx + dx, ny = yy + dy;
+                if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+                var v = d[ny * w + nx] + (dx && dy ? 1.414 : 1);
+                if (v < best) best = v;
+              }
+            d[k] = best;
+          }
+      return d;
+    }
+    var wd = distField(2), rd = distField(1);
+    function lakebed(fx, fy) { return fbm(fx * 0.07 + sx, fy * 0.07 + sy, 3); }
+    // Soft class fields: tile values blended between tile centres, so
+    // shores and cliff lines come out rounded instead of stair-stepped.
+    // A corner can round off by up to half a tile; the straight edges
+    // stay on the tile edges, where the sim has them.
+    function field(code, fx, fy) {
+      var u = fx - 0.5, v = fy - 0.5, x0 = Math.floor(u), y0 = Math.floor(v), a = u - x0, b = v - y0;
+      var s = function (x, y) {
+        x = Math.max(0, Math.min(w - 1, x)); y = Math.max(0, Math.min(h - 1, y));
+        return terrain[y * w + x] === code ? 1 : 0;
+      };
+      return (s(x0, y0) * (1 - a) + s(x0 + 1, y0) * a) * (1 - b) + (s(x0, y0 + 1) * (1 - a) + s(x0 + 1, y0 + 1) * a) * b;
+    }
+    function smoothDist(df, fx, fy) {
+      var u = fx - 0.5, v = fy - 0.5, x0 = Math.floor(u), y0 = Math.floor(v), a = u - x0, b = v - y0;
+      var s = function (x, y) { x = Math.max(0, Math.min(w - 1, x)); y = Math.max(0, Math.min(h - 1, y)); return df[y * w + x]; };
+      return (s(x0, y0) * (1 - a) + s(x0 + 1, y0) * a) * (1 - b) + (s(x0, y0 + 1) * (1 - a) + s(x0 + 1, y0 + 1) * a) * b;
+    }
+    for (var py = 0; py < LH; py++)
+      for (var pxx = 0; pxx < LW; pxx++) {
+        var fx = (pxx + 0.5) / L, fy = (py + 0.5) / L, tx = Math.floor(fx), ty = Math.floor(fy);
+        var o = (py * LW + pxx) * 4, cr, cg, cb;
+        var wob = (fbm(fx * 0.9 + 3, fy * 0.9, 2) - 0.5) * 0.2;
+        var wv = field(2, fx, fy) + wob, rv = field(1, fx, fy) + wob;
+        if (wv > 0.5) {
+          // Water: shallow at the shore, deep in the middle; a light
+          // foam band right at the edge.
+          var dep = Math.min(1, (smoothDist(wd, fx, fy) - 0.4 + fbm(fx * 0.8, fy * 0.8, 2) * 0.6) / 3);
+          dep = Math.max(0, Math.min(dep, (wv - 0.5) * 3));
+          var c0 = rgb(PAL.water), c1 = rgb(PAL.waterDeep);
+          cr = c0[0] + (c1[0] - c0[0]) * dep; cg = c0[1] + (c1[1] - c0[1]) * dep; cb = c0[2] + (c1[2] - c0[2]) * dep;
+          if (wv < 0.56) { cr = cr * 0.4 + 140; cg = cg * 0.4 + 150; cb = cb * 0.4 + 145; }
+        } else if (rv > 0.5) {
+          var hgt = Math.min(1, (rv - 0.5) * 2.5) * 0.6 + Math.min(1, rd[ty * w + tx] / 3) * 0.4;
+          var rn = fbm(fx * 1.3, fy * 1.3, 3);
+          var base = rgb(PAL.rock);
+          var f = 0.7 + hgt * 0.3 + (rn - 0.5) * 0.35;
+          // Lit upper-left lip, dark lower-right lip.
+          var lip = field(1, fx - 0.18, fy - 0.18) - field(1, fx + 0.18, fy + 0.18);
+          f *= 1 - lip * 0.35;
+          cr = base[0] * f; cg = base[1] * f; cb = base[2] * f;
+        } else {
+          var n = fbm(fx * 0.18 + sx, fy * 0.18 + sy, 4), n2 = fbm(fx * 1.1, fy * 1.1, 2);
+          var hi = rgb(PAL.sandHi), lo = rgb(PAL.sandLo), m = Math.min(1, Math.max(0, (n - 0.3) * 1.6));
+          cr = lo[0] + (hi[0] - lo[0]) * m; cg = lo[1] + (hi[1] - lo[1]) * m; cb = lo[2] + (hi[2] - lo[2]) * m;
+          var lb = lakebed(fx, fy);
+          if (lb > 0.6) {  // old lakebed: paler, greyer clay
+            var cm = Math.min(1, (lb - 0.6) * 8), cl = rgb(PAL.clay);
+            cr += (cl[0] - cr) * cm; cg += (cl[1] - cg) * cm; cb += (cl[2] - cb) * cm;
+          }
+          var v = (n2 - 0.5) * 16;
+          cr += v; cg += v; cb += v * 0.8;
+          // Wet sand near water.
+          if (wv > 0.18) { var wf = (wv - 0.18) / 0.32 * 0.28; cr *= 1 - wf; cg *= 1 - wf * 0.9; cb *= 1 - wf * 0.75; }
+          // Shadow cast by rock (light from the upper left).
+          var sh = field(1, fx - 0.4, fy - 0.45) + wob;
+          if (sh > 0.42) { var sf = Math.min(1, (sh - 0.42) * 5) * 0.3; cr *= 1 - sf; cg *= 1 - sf * 1.05; cb *= 1 - sf * 1.1; }
+        }
+        px[o] = cr; px[o + 1] = cg; px[o + 2] = cb; px[o + 3] = 255;
+      }
+    lg.putImageData(img, 0, 0);
+
+    var cv = document.createElement('canvas');
+    cv.width = w * T; cv.height = h * T;
+    var g = cv.getContext('2d');
+    g.imageSmoothingEnabled = true;
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(low, 0, 0, cv.width, cv.height);
+    g.scale(T, T);  // from here on, units are tiles
+    var R = rng(seed);
+    var open = function (x, y) { return at(Math.floor(x), Math.floor(y)) === 0; };
+
+    // 2. Sand grain: a speckle pattern.
+    var gp = document.createElement('canvas');
+    gp.width = gp.height = 64;
+    var gg = gp.getContext('2d'), gR = rng(seed + 3);
+    for (var s = 0; s < 420; s++) {
+      gg.fillStyle = gR() < 0.5 ? 'rgba(255,245,220,.35)' : 'rgba(90,60,30,.28)';
+      gg.fillRect(Math.floor(gR() * 64), Math.floor(gR() * 64), 1, 1);
+    }
+    g.save();
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.fillStyle = g.createPattern(gp, 'repeat');
+    g.globalAlpha = 0.8;
+    g.fillRect(0, 0, cv.width, cv.height);
+    g.restore();
+
+    // 3. Wind ripples on open sand: short wavy strokes, light over dark.
+    var nr = Math.floor(w * h * 1.4);
+    g.lineCap = 'round';
+    for (var q = 0; q < nr; q++) {
+      var rx = R() * w, ry = R() * h;
+      var len = 0.6 + R() * 1.2, ang = -0.35 + (fbm(rx * 0.1, ry * 0.1, 2) - 0.5) * 1.2;
+      var ca = Math.cos(ang), sa = Math.sin(ang), bend = (R() - 0.5) * 0.3;
+      if (!open(rx, ry) || lakebed(rx, ry) > 0.58 || !open(rx - ca * len * 0.6, ry - sa * len * 0.6) ||
+          !open(rx + ca * len * 0.6, ry + sa * len * 0.6)) continue;
+      for (var pass2 = 0; pass2 < 2; pass2++) {
+        g.strokeStyle = pass2 ? 'rgba(255,240,205,.22)' : 'rgba(120,85,45,.16)';
+        g.lineWidth = 0.05;
+        var oy = pass2 ? -0.045 : 0.03;
+        g.beginPath();
+        g.moveTo(rx - ca * len / 2, ry - sa * len / 2 + oy);
+        g.quadraticCurveTo(rx - sa * bend, ry + ca * bend + oy, rx + ca * len / 2, ry + sa * len / 2 + oy);
+        g.stroke();
+      }
+    }
+
+    // 4. Cracked lakebed: a jittered grid of points; neighbours joined
+    //    where both lie in a patch.
+    var CS = 1.05, gw = Math.ceil(w / CS) + 1, gh = Math.ceil(h / CS) + 1, pts = [];
+    for (var cy = 0; cy < gh; cy++)
+      for (var cx = 0; cx < gw; cx++) {
+        var jx = (cx + 0.15 + hash2(cx * 3 + 1, cy * 5 + seed) * 0.7) * CS;
+        var jy = (cy + 0.15 + hash2(cx * 7 + seed, cy * 3 + 2) * 0.7) * CS;
+        pts.push([jx, jy, open(jx, jy) && lakebed(jx, jy) > 0.66]);
+      }
+    g.strokeStyle = 'rgba(95,72,50,.38)';
+    g.lineWidth = 0.035;
+    g.beginPath();
+    for (cy = 0; cy < gh; cy++)
+      for (cx = 0; cx < gw; cx++) {
+        var p = pts[cy * gw + cx];
+        if (!p[2]) continue;
+        var nbr = [[1, 0], [0, 1], [1, 1]];
+        for (var k = 0; k < 3; k++) {
+          var qx = cx + nbr[k][0], qy = cy + nbr[k][1];
+          if (qx >= gw || qy >= gh) continue;
+          var p2 = pts[qy * gw + qx];
+          if (!p2[2] || (k === 2 && hash2(cx, cy) < 0.6)) continue;
+          var mx = (p[0] + p2[0]) / 2 + (hash2(cx + 9, cy) - 0.5) * 0.18, my = (p[1] + p2[1]) / 2 + (hash2(cx, cy + 9) - 0.5) * 0.18;
+          g.moveTo(p[0], p[1]);
+          g.lineTo(mx, my);
+          g.lineTo(p2[0], p2[1]);
+        }
+      }
+    g.stroke();
+    // Raised flake edges: a light line just above each crack.
+    g.strokeStyle = 'rgba(245,230,200,.18)';
+    g.lineWidth = 0.025;
+    g.translate(-0.03, -0.03);
+    g.stroke();
+    g.translate(0.03, 0.03);
+
+    // 5. Rocks: boulders on the rock tiles.
+    for (var ty2 = 0; ty2 < h; ty2++)
+      for (var tx2 = 0; tx2 < w; tx2++) {
+        if (at(tx2, ty2) !== 1) continue;
+        var rr = rng(tx2 * 92821 + ty2 * 68917 + seed);
+        var nb = 2 + Math.floor(rr() * 2);
+        for (var bi = 0; bi < nb; bi++) {
+          var bx = tx2 + 0.2 + rr() * 0.6, by = ty2 + 0.2 + rr() * 0.6, br = 0.22 + rr() * 0.22;
+          var sides = 6 + Math.floor(rr() * 3), shape = [];
+          for (var si = 0; si < sides; si++) {
+            var a = si / sides * TAU, rad = br * (0.75 + rr() * 0.35);
+            shape.push(bx + Math.cos(a) * rad, by + Math.sin(a) * rad * 0.85);
+          }
+          g.fillStyle = 'rgba(35,24,16,.35)';
+          g.save(); g.translate(0.07, 0.08); poly(g, shape); g.fill(); g.restore();
+          var grd = g.createLinearGradient(bx - br, by - br, bx + br, by + br);
+          grd.addColorStop(0, PAL.rockHi);
+          grd.addColorStop(0.55, PAL.rock);
+          grd.addColorStop(1, PAL.rockLo);
+          g.fillStyle = grd;
+          poly(g, shape);
+          g.fill();
+          g.strokeStyle = 'rgba(40,28,20,.55)';
+          g.lineWidth = 0.03;
+          g.stroke();
+          // A facet line.
+          g.strokeStyle = 'rgba(255,230,200,.25)';
+          g.beginPath();
+          g.moveTo(shape[0], shape[1]);
+          g.lineTo(bx - br * 0.2, by - br * 0.1);
+          g.lineTo(shape[sides], shape[sides + 1]);
+          g.stroke();
+        }
+      }
+
+    // 6. Scatter: pebbles, dry scrub, bleached bones of old machines.
+    var nScatter = Math.floor(w * h * 0.35);
+    for (var sc = 0; sc < nScatter; sc++) {
+      var ox = R() * w, oy2 = R() * h, kind = R();
+      if (!open(ox, oy2)) continue;
+      if (kind < 0.6) {          // pebble
+        var pr = 0.03 + R() * 0.05;
+        g.fillStyle = 'rgba(50,34,20,.25)';
+        ellipse(g, ox + pr * 0.4, oy2 + pr * 0.5, pr, pr * 0.8); g.fill();
+        g.fillStyle = R() < 0.5 ? '#9c8064' : '#b59a79';
+        ellipse(g, ox, oy2, pr, pr * 0.8); g.fill();
+      } else if (kind < 0.9) {   // dry scrub
+        var sr = 0.12 + R() * 0.14;
+        g.strokeStyle = R() < 0.5 ? 'rgba(110,86,50,.75)' : 'rgba(128,120,62,.75)';
+        g.lineWidth = 0.025;
+        g.beginPath();
+        for (var st = 0; st < 9; st++) {
+          var sa2 = R() * TAU, sl = sr * (0.5 + R() * 0.5);
+          g.moveTo(ox, oy2);
+          g.lineTo(ox + Math.cos(sa2) * sl, oy2 + Math.sin(sa2) * sl);
+        }
+        g.stroke();
+      } else {                   // a rusted scrap of metal, half buried
+        g.fillStyle = 'rgba(120,64,34,.55)';
+        g.save(); g.translate(ox, oy2); g.rotate(R() * TAU);
+        g.fillRect(-0.12, -0.04, 0.24, 0.08);
+        g.restore();
+      }
+    }
+
+    // 7. Ruins: low, broken wall lines and old foundations, sand-filled.
+    var nRuin = Math.max(2, Math.floor(w * h / 260));
+    for (var ru = 0; ru < nRuin * 3 && nRuin > 0; ru++) {
+      var rx0 = 2 + R() * (w - 4), ry0 = 2 + R() * (h - 4);
+      var ok = true;
+      for (var cyy = -2; cyy <= 2 && ok; cyy++)
+        for (var cxx = -2; cxx <= 2 && ok; cxx++) if (!open(rx0 + cxx, ry0 + cyy)) ok = false;
+      if (!ok) continue;
+      nRuin--;
+      ruin(g, rx0, ry0, rng(Math.floor(rx0 * 1000 + ry0 * 7)));
+    }
+    return { canvas: cv, T: T, waterTiles: waterList(w, h, terrain) };
+  }
+
+  function waterList(w, h, terrain) {
+    var out = [];
+    for (var y = 0; y < h; y++)
+      for (var x = 0; x < w; x++) if (terrain[y * w + x] === 2) out.push(x, y);
+    return out;
+  }
+
+  function ruin(g, x, y, R) {
+    g.save();
+    g.translate(x, y);
+    g.rotate(Math.floor(R() * 4) * Math.PI / 2 + (R() - 0.5) * 0.2);
+    var type = R();
+    var block = function (bx, by, bw, bh) {
+      g.fillStyle = 'rgba(40,28,18,.22)';
+      g.fillRect(bx + 0.04, by + 0.05, bw, bh);
+      g.fillStyle = R() < 0.5 ? 'rgba(176,160,136,.85)' : 'rgba(160,142,118,.85)';
+      g.fillRect(bx, by, bw, bh);
+      g.fillStyle = 'rgba(255,245,220,.25)';
+      g.fillRect(bx, by, bw, bh * 0.25);
+    };
+    if (type < 0.55) {
+      // Foundation outline: two walls meeting at a corner, gaps where
+      // it fell.
+      var L1 = 1.6 + R() * 1.4, L2 = 1 + R() * 1.2;
+      for (var i = 0; i < L1 / 0.3; i++) if (R() > 0.22) block(i * 0.3, 0, 0.27, 0.16 + (R() < 0.2 ? 0.06 : 0));
+      for (i = 1; i < L2 / 0.3; i++) if (R() > 0.3) block(0, i * 0.3, 0.16, 0.27);
+      // Old floor slab, cracked.
+      g.fillStyle = 'rgba(150,135,112,.28)';
+      g.fillRect(0.2, 0.2, L1 * 0.6, L2 * 0.6);
+      g.strokeStyle = 'rgba(80,60,40,.3)';
+      g.lineWidth = 0.025;
+      g.beginPath(); g.moveTo(0.3, 0.3); g.lineTo(0.5 + R() * 0.4, 0.6 + R() * 0.3); g.lineTo(L1 * 0.6, 0.4); g.stroke();
+    } else if (type < 0.8) {
+      // A toppled pylon: a long rusted beam with cross ribs.
+      var len = 1.8 + R() * 1.5;
+      g.fillStyle = 'rgba(40,28,18,.25)';
+      g.fillRect(0.05, 0.07, len, 0.18);
+      g.fillStyle = 'rgba(128,70,40,.8)';
+      g.fillRect(0, 0, len, 0.18);
+      g.strokeStyle = 'rgba(70,38,20,.8)';
+      g.lineWidth = 0.03;
+      g.beginPath();
+      for (var j = 0.1; j < len; j += 0.25) { g.moveTo(j, 0); g.lineTo(j + 0.12, 0.18); }
+      g.stroke();
+      // Sand drifted over one end.
+      var sg = g.createLinearGradient(len * 0.6, 0, len, 0);
+      sg.addColorStop(0, 'rgba(214,184,132,0)');
+      sg.addColorStop(1, 'rgba(214,184,132,.95)');
+      g.fillStyle = sg;
+      g.fillRect(len * 0.6, -0.08, len * 0.45, 0.34);
+    } else {
+      // Ring of old concrete posts.
+      var n = 5 + Math.floor(R() * 3);
+      for (var p = 0; p < n; p++) {
+        if (R() < 0.25) continue;
+        var a = p / n * TAU;
+        block(Math.cos(a) * 0.7 - 0.08, Math.sin(a) * 0.7 - 0.08, 0.17, 0.17);
+      }
+    }
+    g.restore();
+  }
+
+  // Animated shimmer over the visible water tiles: drifting light
+  // streaks and the odd glint. Drawn in ground units (tiles).
+  function drawWater(ctx, waterTiles, time, rect) {
+    ctx.lineCap = 'round';
+    ctx.lineWidth = 0.045;
+    for (var i = 0; i < waterTiles.length; i += 2) {
+      var x = waterTiles[i], y = waterTiles[i + 1];
+      if (x < rect.x0 - 1 || x > rect.x1 || y < rect.y0 - 1 || y > rect.y1) continue;
+      var hsh = hash2(x * 13, y * 7);
+      // One slow streak per tile: it fades in, drifts with the breeze
+      // and fades out; neighbours are out of step.
+      var ph = time * (0.18 + hsh * 0.12) + hsh * 10;
+      var f = ph - Math.floor(ph);
+      var a = Math.sin(f * Math.PI) * 0.28;
+      var cx = x + 0.2 + (hsh * 7.3 % 0.6) + f * 0.25, cy = y + 0.2 + (hsh * 3.1 % 0.6);
+      var len = 0.22 + hsh * 0.18;
+      ctx.strokeStyle = 'rgba(215,245,240,' + a.toFixed(3) + ')';
+      ctx.beginPath();
+      ctx.moveTo(cx - len, cy + 0.02);
+      ctx.bezierCurveTo(cx - len * 0.3, cy - 0.05, cx + len * 0.3, cy + 0.05, cx + len, cy - 0.02);
+      ctx.stroke();
+      var gl = Math.sin(time * 2.1 + hsh * 40);
+      if (gl > 0.93) {
+        var ga = (gl - 0.93) / 0.07;
+        ctx.fillStyle = 'rgba(255,255,240,' + (0.8 * ga).toFixed(3) + ')';
+        var gx = x + 0.2 + hsh * 0.6, gy = y + 0.3 + ((hsh * 5) % 0.5);
+        ctx.beginPath();
+        ctx.moveTo(gx - 0.12 * ga, gy); ctx.lineTo(gx, gy - 0.03); ctx.lineTo(gx + 0.12 * ga, gy); ctx.lineTo(gx, gy + 0.03);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+  }
+
+  // ===================================================== resource nodes
+  // drawNode(ctx, res, size, frac, t, id): res 0 water, 1 scrap, 2 salt,
+  // 3 crops; size in tiles; frac = amount left / starting amount.
+  function drawNode(ctx, res, size, frac, t, id) {
+    ctx.save();
+    ctx.scale(size, size);
+    frac = Math.max(0, Math.min(1, frac));
+    var R = rng(id * 7919 + res);
+    if (res === 0) spring(ctx, frac, t, R, id);
+    else if (res === 1) scrapHeap(ctx, frac, R);
+    else if (res === 2) saltPan(ctx, frac, t, R, id);
+    else if (res === 3) garden(ctx, frac, t, R, id);
+    else { ctx.fillStyle = '#ccc'; circle(ctx, 0, 0, 0.35); ctx.fill(); }
+    ctx.restore();
+  }
+
+  function spring(ctx, frac, t, R, id) {
+    // Damp ground.
+    var wg = ctx.createRadialGradient(0, 0, 0.1, 0, 0, 0.55);
+    wg.addColorStop(0, 'rgba(90,70,45,.55)');
+    wg.addColorStop(1, 'rgba(90,70,45,0)');
+    ctx.fillStyle = wg;
+    circle(ctx, 0, 0, 0.55); ctx.fill();
+    // Ring of stones.
+    var pr = 0.25 + 0.13 * frac, n = 9;
+    for (var i = 0; i < n; i++) {
+      var a = i / n * TAU + R() * 0.3, d = pr + 0.06 + R() * 0.03, s = 0.06 + R() * 0.035;
+      ctx.fillStyle = 'rgba(40,28,18,.4)';
+      ellipse(ctx, Math.cos(a) * d + 0.02, Math.sin(a) * d * 0.9 + 0.025, s, s * 0.8); ctx.fill();
+      ctx.fillStyle = R() < 0.5 ? '#9b8a78' : '#857263';
+      ellipse(ctx, Math.cos(a) * d, Math.sin(a) * d * 0.9, s, s * 0.8); ctx.fill();
+    }
+    // The pool: deep middle, lighter rim.
+    var g = ctx.createRadialGradient(-pr * 0.2, -pr * 0.2, 0.02, 0, 0, pr);
+    g.addColorStop(0, '#1b5870');
+    g.addColorStop(0.7, '#2f8296');
+    g.addColorStop(1, '#79c2c4');
+    ctx.fillStyle = g;
+    ellipse(ctx, 0, 0, pr, pr * 0.88); ctx.fill();
+    // A ripple ring that spreads out every two seconds or so.
+    var ph = (t * 0.5 + (id % 7) * 0.13) % 1;
+    ctx.strokeStyle = 'rgba(220,250,245,' + (0.5 * (1 - ph)).toFixed(3) + ')';
+    ctx.lineWidth = 0.025;
+    ellipse(ctx, 0.02, 0.02, pr * 0.15 + pr * 0.75 * ph, (pr * 0.15 + pr * 0.75 * ph) * 0.88);
+    ctx.stroke();
+    // Glint.
+    ctx.fillStyle = 'rgba(255,255,255,.55)';
+    ellipse(ctx, -pr * 0.35, -pr * 0.35, pr * 0.22, pr * 0.08, -0.6); ctx.fill();
+    // Reeds on one side.
+    ctx.strokeStyle = '#6f8a3a';
+    ctx.lineWidth = 0.025;
+    ctx.beginPath();
+    for (var r = 0; r < 6; r++) {
+      var bx = pr * 0.75 + R() * 0.08, by = -pr * 0.5 + R() * pr * 0.9;
+      var sway = Math.sin(t * 1.6 + r) * 0.03;
+      ctx.moveTo(bx, by);
+      ctx.lineTo(bx + 0.08 + sway, by - 0.14 - R() * 0.06);
+    }
+    ctx.stroke();
+  }
+
+  function scrapHeap(ctx, frac, R) {
+    shadowEllipse(ctx, 0, 0.04, 0.42, 0.32, 0.3);
+    var n = 3 + Math.round(6 * frac), cols = [PAL.rust, PAL.steel, '#6d3a20', PAL.rustHi, '#706a61', '#9d5a31'];
+    for (var i = 0; i < 9; i++) {
+      var a = R() * TAU, d = R() * 0.24, px = Math.cos(a) * d, py = Math.sin(a) * d * 0.8;
+      var w = 0.16 + R() * 0.18, hgt = 0.08 + R() * 0.12, rot = R() * TAU, c = cols[Math.floor(R() * cols.length)];
+      if (i >= n) continue;
+      ctx.save();
+      ctx.translate(px, py);
+      ctx.rotate(rot);
+      ctx.fillStyle = c;
+      var sk = (R() - 0.5) * 0.08;
+      poly(ctx, [-w / 2, -hgt / 2, w / 2 + sk, -hgt / 2 - sk, w / 2, hgt / 2, -w / 2 - sk, hgt / 2 + sk]);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(30,18,10,.6)';
+      ctx.lineWidth = 0.02;
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(255,220,180,.22)';
+      ctx.fillRect(-w / 2, -hgt / 2, w, hgt * 0.3);
+      ctx.restore();
+    }
+    // A tyre and a bent pipe.
+    if (frac > 0.25) {
+      ctx.strokeStyle = '#2c2522';
+      ctx.lineWidth = 0.06;
+      ellipse(ctx, -0.18, 0.12, 0.11, 0.09); ctx.stroke();
+      ctx.strokeStyle = 'rgba(120,110,100,.6)';
+      ctx.lineWidth = 0.015;
+      ellipse(ctx, -0.18, 0.12, 0.08, 0.06); ctx.stroke();
+    }
+    if (frac > 0.5) {
+      ctx.strokeStyle = '#7b776f';
+      ctx.lineWidth = 0.045;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(0.05, -0.28); ctx.quadraticCurveTo(0.25, -0.2, 0.3, 0.05);
+      ctx.stroke();
+    }
+  }
+
+  function saltPan(ctx, frac, t, R, id) {
+    var r = 0.32 + 0.12 * frac;
+    var g = ctx.createRadialGradient(0, 0, 0.05, 0, 0, r * 1.15);
+    g.addColorStop(0, 'rgba(250,247,238,.95)');
+    g.addColorStop(0.75, 'rgba(232,224,206,.85)');
+    g.addColorStop(1, 'rgba(232,224,206,0)');
+    ctx.fillStyle = g;
+    ellipse(ctx, 0, 0, r * 1.15, r); ctx.fill();
+    // Hex-ish crust plates.
+    ctx.strokeStyle = 'rgba(170,155,128,.7)';
+    ctx.lineWidth = 0.018;
+    ctx.beginPath();
+    for (var i = 0; i < 6; i++) {
+      var a = i / 6 * TAU + 0.3, a2 = a + TAU / 6;
+      var d = r * 0.45;
+      ctx.moveTo(Math.cos(a) * d, Math.sin(a) * d);
+      ctx.lineTo(Math.cos(a2) * d, Math.sin(a2) * d);
+      ctx.moveTo(Math.cos(a) * d, Math.sin(a) * d);
+      ctx.lineTo(Math.cos(a) * r * 0.95, Math.sin(a) * r * 0.85);
+    }
+    ctx.stroke();
+    // Crystal clusters.
+    var n = 3 + Math.round(5 * frac);
+    for (var c = 0; c < n; c++) {
+      var ang = R() * TAU, dd = R() * r * 0.7, cx = Math.cos(ang) * dd, cy = Math.sin(ang) * dd * 0.85, s = 0.04 + R() * 0.05;
+      ctx.fillStyle = 'rgba(120,105,85,.3)';
+      poly(ctx, [cx + 0.02, cy - s + 0.03, cx + s + 0.02, cy + 0.03, cx + 0.02, cy + s + 0.03, cx - s + 0.02, cy + 0.03]); ctx.fill();
+      ctx.fillStyle = PAL.salt;
+      poly(ctx, [cx, cy - s, cx + s, cy, cx, cy + s, cx - s, cy]); ctx.fill();
+      ctx.fillStyle = '#d9d1c0';
+      poly(ctx, [cx, cy, cx + s, cy, cx, cy + s]); ctx.fill();
+    }
+    // Twinkle.
+    var tw = Math.sin(t * 3 + id) ;
+    if (tw > 0.7) {
+      var ta = (tw - 0.7) / 0.3, tx = Math.cos(id) * r * 0.4, ty = Math.sin(id * 1.7) * r * 0.3;
+      ctx.strokeStyle = 'rgba(255,255,255,' + (0.9 * ta).toFixed(3) + ')';
+      ctx.lineWidth = 0.02;
+      ctx.beginPath();
+      ctx.moveTo(tx - 0.09 * ta, ty); ctx.lineTo(tx + 0.09 * ta, ty);
+      ctx.moveTo(tx, ty - 0.09 * ta); ctx.lineTo(tx, ty + 0.09 * ta);
+      ctx.stroke();
+    }
+  }
+
+  function garden(ctx, frac, t, R, id) {
+    // Tilled plot with a low stone border.
+    shadowEllipse(ctx, 0, 0, 0.42, 0.36, 0.18);
+    ctx.fillStyle = '#8a6a48';
+    roundRect(ctx, -0.4, -0.36, 0.8, 0.72, 0.08); ctx.fill();
+    ctx.strokeStyle = '#a89070';
+    ctx.lineWidth = 0.04;
+    ctx.stroke();
+    // Furrows.
+    ctx.strokeStyle = 'rgba(70,48,30,.6)';
+    ctx.lineWidth = 0.03;
+    ctx.beginPath();
+    for (var i = 0; i < 4; i++) { var y = -0.24 + i * 0.16; ctx.moveTo(-0.34, y); ctx.lineTo(0.34, y); }
+    ctx.stroke();
+    // Irrigation channel down one side.
+    ctx.strokeStyle = 'rgba(80,150,170,.85)';
+    ctx.lineWidth = 0.035;
+    ctx.beginPath(); ctx.moveTo(0.36, -0.32); ctx.lineTo(0.36, 0.32); ctx.stroke();
+    // Plants: tufts along the furrows, fewer as the plot is used up.
+    var n = Math.round(12 * frac);
+    for (var p = 0; p < 12; p++) {
+      var row = p % 4, col = Math.floor(p / 4), px = -0.24 + col * 0.22 + (R() - 0.5) * 0.05, py = -0.26 + row * 0.16;
+      if (p >= n) continue;
+      var sway = Math.sin(t * 1.3 + p + id) * 0.02, s = 0.06 + R() * 0.03;
+      ctx.strokeStyle = R() < 0.3 ? PAL.leafHi : PAL.leaf;
+      ctx.lineWidth = 0.025;
+      ctx.beginPath();
+      for (var l = 0; l < 5; l++) {
+        var a = -Math.PI / 2 + (l - 2) * 0.5;
+        ctx.moveTo(px, py);
+        ctx.lineTo(px + Math.cos(a) * s + sway, py + Math.sin(a) * s);
+      }
+      ctx.stroke();
+      ctx.fillStyle = '#d9b44a';
+      circle(ctx, px + sway, py - s * 0.9, 0.018); ctx.fill();
+    }
+  }
+
+  // ======================================================== buildings
+  // drawBuilding(ctx, role, size, o): the top (roof) view, origin at the
+  // centre, size in tiles. o = { team, built, progress 0..1, hp 0..1,
+  // t (seconds), id }. Unknown roles get a plain block.
+  function drawBuilding(ctx, role, size, o) {
+    var half = size / 2, team = o.team;
+    ctx.save();
+    // Ground pad and shadow.
+    ctx.fillStyle = 'rgba(40,26,14,.3)';
+    roundRect(ctx, -half + 0.12, -half + 0.16, size - 0.1, size - 0.1, 0.15); ctx.fill();
+    ctx.fillStyle = 'rgba(165,140,104,.85)';
+    roundRect(ctx, -half + 0.04, -half + 0.04, size - 0.08, size - 0.08, 0.12); ctx.fill();
+    if (!o.built) {
+      construction(ctx, role, size, o);
+      ctx.restore();
+      return;
+    }
+    body(ctx, role, size, o);
+    damage(ctx, size, o);
+    ctx.restore();
+  }
+
+  function body(ctx, role, size, o) {
+    if (role === 'hq') cisternHall(ctx, size, o);
+    else if (role === 'shelter') leanTo(ctx, size, o);
+    else if (role === 'depot') salvageYard(ctx, size, o);
+    else if (role === 'trainer') musterYard(ctx, size, o);
+    else genericBlock(ctx, size, o);
+  }
+
+  function corrugated(ctx, x, y, w, h, base, vertical) {
+    ctx.fillStyle = base;
+    ctx.fillRect(x, y, w, h);
+    ctx.lineWidth = 0.035;
+    var n = Math.max(3, Math.round((vertical ? w : h) / 0.09));
+    for (var i = 0; i < n; i++) {
+      ctx.strokeStyle = i % 2 ? 'rgba(255,240,215,.18)' : 'rgba(30,20,12,.22)';
+      ctx.beginPath();
+      if (vertical) { var xx = x + (i + 0.5) * w / n; ctx.moveTo(xx, y); ctx.lineTo(xx, y + h); }
+      else { var yy = y + (i + 0.5) * h / n; ctx.moveTo(x, yy); ctx.lineTo(x + w, yy); }
+      ctx.stroke();
+    }
+    ctx.strokeStyle = 'rgba(25,16,10,.6)';
+    ctx.lineWidth = 0.04;
+    ctx.strokeRect(x, y, w, h);
+  }
+
+  function pennant(ctx, x, y, team, t, seed, len) {
+    len = len || 0.45;
+    ctx.strokeStyle = '#3b2c1e';
+    ctx.lineWidth = 0.05;
+    circle(ctx, x, y, 0.05);
+    ctx.fillStyle = '#3b2c1e';
+    ctx.fill();
+    var w1 = Math.sin(t * 4 + seed) * 0.06, w2 = Math.sin(t * 4 + seed + 1.3) * 0.08;
+    ctx.fillStyle = team;
+    ctx.beginPath();
+    ctx.moveTo(x, y - 0.06);
+    ctx.quadraticCurveTo(x + len * 0.5, y - 0.08 + w1, x + len, y + w2);
+    ctx.quadraticCurveTo(x + len * 0.5, y + 0.06 + w1, x, y + 0.07);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(20,12,6,.5)';
+    ctx.lineWidth = 0.02;
+    ctx.stroke();
+  }
+
+  function cisternHall(ctx, size, o) {
+    var half = size / 2, s = size / 3, team = o.team;
+    // Hall: corrugated roof sections on four sides of the tank.
+    var m = 0.18 * s;
+    corrugated(ctx, -half + m, -half + m, size - 2 * m, size - 2 * m, '#8b8379', false);
+    // Team-painted roof edge band.
+    ctx.strokeStyle = team;
+    ctx.lineWidth = 0.12 * s;
+    ctx.strokeRect(-half + m + 0.06 * s, -half + m + 0.06 * s, size - 2 * m - 0.12 * s, size - 2 * m - 0.12 * s);
+    // Pipes from the tank to the corners.
+    ctx.strokeStyle = '#5c5750';
+    ctx.lineWidth = 0.09 * s;
+    ctx.beginPath();
+    ctx.moveTo(-half * 0.8, -half * 0.8); ctx.lineTo(half * 0.8, half * 0.8);
+    ctx.moveTo(half * 0.8, -half * 0.8); ctx.lineTo(-half * 0.8, half * 0.8);
+    ctx.stroke();
+    // The cistern: a big riveted tank, open at the top.
+    var R = 0.95 * s;
+    ctx.fillStyle = 'rgba(30,20,12,.4)';
+    circle(ctx, R * 0.12, R * 0.15, R); ctx.fill();
+    var g = ctx.createLinearGradient(-R, -R, R, R);
+    g.addColorStop(0, '#c9c2b6'); g.addColorStop(0.5, '#9a9286'); g.addColorStop(1, '#5e5850');
+    ctx.fillStyle = g;
+    circle(ctx, 0, 0, R); ctx.fill();
+    ctx.strokeStyle = '#3e3a35'; ctx.lineWidth = 0.05 * s; ctx.stroke();
+    ctx.fillStyle = '#4a4540';
+    for (var i = 0; i < 16; i++) {
+      var a = i / 16 * TAU;
+      circle(ctx, Math.cos(a) * R * 0.88, Math.sin(a) * R * 0.88, 0.03 * s); ctx.fill();
+    }
+    // Rust streaks.
+    ctx.strokeStyle = 'rgba(140,70,30,.45)';
+    ctx.lineWidth = 0.06 * s;
+    ctx.beginPath();
+    ctx.arc(0, 0, R * 0.8, 0.4, 1.1);
+    ctx.stroke();
+    // Water inside, catching the light.
+    var wr = R * 0.66, wg = ctx.createRadialGradient(-wr * 0.3, -wr * 0.3, 0, 0, 0, wr);
+    wg.addColorStop(0, '#5fb3c0'); wg.addColorStop(1, '#174d63');
+    ctx.fillStyle = wg;
+    circle(ctx, 0, 0, wr); ctx.fill();
+    ctx.strokeStyle = 'rgba(220,250,245,.35)';
+    ctx.lineWidth = 0.03 * s;
+    var ph = (o.t * 0.4 + o.id * 0.1) % 1;
+    circle(ctx, 0, 0, wr * (0.2 + 0.75 * ph)); ctx.globalAlpha = 1 - ph; ctx.stroke(); ctx.globalAlpha = 1;
+    ctx.fillStyle = 'rgba(255,255,255,.4)';
+    ellipse(ctx, -wr * 0.35, -wr * 0.4, wr * 0.3, wr * 0.1, -0.7); ctx.fill();
+    // Catwalk across the top, and team banners.
+    ctx.fillStyle = '#5a4630';
+    ctx.fillRect(-R, -0.07 * s, 2 * R, 0.14 * s);
+    ctx.strokeStyle = 'rgba(20,12,6,.6)'; ctx.lineWidth = 0.02 * s;
+    for (var k = -R; k < R; k += 0.16 * s) { ctx.beginPath(); ctx.moveTo(k, -0.07 * s); ctx.lineTo(k, 0.07 * s); ctx.stroke(); }
+    pennant(ctx, -half + m, -half + m, team, o.t, o.id, 0.55 * s);
+    pennant(ctx, half - m, half - m - 0.1, team, o.t, o.id + 2, 0.55 * s);
+  }
+
+  function leanTo(ctx, size, o) {
+    var half = size / 2, team = o.team, s = size / 2;
+    // Poles.
+    ctx.fillStyle = PAL.woodLo;
+    [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(function (p) { circle(ctx, p[0] * half * 0.78, p[1] * half * 0.78, 0.06 * s); ctx.fill(); });
+    // Tarp roof, sloped: light at the ridge (top), dark at the low edge.
+    var x0 = -half * 0.85, y0 = -half * 0.8, w = half * 1.7, h = half * 1.55;
+    var g = ctx.createLinearGradient(0, y0, 0, y0 + h);
+    g.addColorStop(0, shade(team, 1.25)); g.addColorStop(1, shade(team, 0.62));
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.moveTo(x0, y0);
+    ctx.lineTo(x0 + w, y0);
+    ctx.lineTo(x0 + w + 0.05 * s, y0 + h);
+    ctx.quadraticCurveTo(0, y0 + h - 0.12 * s, x0 - 0.05 * s, y0 + h);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(20,12,6,.55)'; ctx.lineWidth = 0.04 * s; ctx.stroke();
+    // Seams, a patch and the ridge pole.
+    ctx.strokeStyle = 'rgba(20,12,6,.25)'; ctx.lineWidth = 0.025 * s;
+    ctx.beginPath(); ctx.moveTo(-0.1 * s, y0); ctx.lineTo(-0.12 * s, y0 + h - 0.08 * s); ctx.stroke();
+    ctx.fillStyle = PAL.cloth;
+    ctx.fillRect(0.2 * s, -0.1 * s, 0.32 * s, 0.26 * s);
+    ctx.strokeStyle = 'rgba(60,40,20,.6)'; ctx.setLineDash([0.04 * s, 0.03 * s]); ctx.strokeRect(0.2 * s, -0.1 * s, 0.32 * s, 0.26 * s); ctx.setLineDash([]);
+    ctx.strokeStyle = PAL.wood; ctx.lineWidth = 0.08 * s;
+    ctx.beginPath(); ctx.moveTo(x0 - 0.06 * s, y0); ctx.lineTo(x0 + w + 0.06 * s, y0); ctx.stroke();
+    // A water barrel by the door.
+    ctx.fillStyle = 'rgba(30,20,12,.35)'; circle(ctx, half * 0.62 + 0.03, half * 0.75 + 0.04, 0.16 * s); ctx.fill();
+    ctx.fillStyle = '#4f6f78'; circle(ctx, half * 0.62, half * 0.75, 0.16 * s); ctx.fill();
+    ctx.strokeStyle = '#2c3c40'; ctx.lineWidth = 0.03 * s; ctx.stroke();
+    circle(ctx, half * 0.62, half * 0.75, 0.09 * s); ctx.stroke();
+  }
+
+  function crate(ctx, x, y, s, rot, c) {
+    ctx.save();
+    ctx.translate(x, y); ctx.rotate(rot);
+    ctx.fillStyle = 'rgba(30,20,12,.35)'; ctx.fillRect(-s / 2 + s * 0.12, -s / 2 + s * 0.15, s, s);
+    ctx.fillStyle = c || '#9a7448'; ctx.fillRect(-s / 2, -s / 2, s, s);
+    ctx.strokeStyle = 'rgba(40,24,12,.7)'; ctx.lineWidth = s * 0.08;
+    ctx.strokeRect(-s / 2, -s / 2, s, s);
+    ctx.beginPath(); ctx.moveTo(-s / 2, -s / 2); ctx.lineTo(s / 2, s / 2); ctx.moveTo(s / 2, -s / 2); ctx.lineTo(-s / 2, s / 2); ctx.stroke();
+    ctx.restore();
+  }
+
+  function salvageYard(ctx, size, o) {
+    var half = size / 2, team = o.team, s = size / 2, R = rng(o.id * 31 + 5);
+    // Packed ground inside the fence.
+    ctx.fillStyle = '#a18660';
+    ctx.fillRect(-half * 0.9, -half * 0.9, size * 0.9, size * 0.9);
+    // Piles and crates.
+    crate(ctx, -half * 0.45, -half * 0.45, 0.32 * s, 0.1);
+    crate(ctx, -half * 0.1, -half * 0.5, 0.26 * s, -0.2, '#86643c');
+    crate(ctx, -half * 0.45, -half * 0.05, 0.26 * s, 0.3, '#7d6a50');
+    ctx.save(); ctx.translate(half * 0.35, half * 0.3); scrapHeap(ctx, 0.8, R); ctx.restore();
+    // Team tarp over a stack.
+    ctx.fillStyle = shade(team, 0.85);
+    poly(ctx, [-half * 0.75, half * 0.2, -half * 0.05, half * 0.15, 0, half * 0.7, -half * 0.7, half * 0.75]); ctx.fill();
+    ctx.strokeStyle = 'rgba(20,12,6,.5)'; ctx.lineWidth = 0.03 * s; ctx.stroke();
+    // Crane: a post and an arm that swings slowly.
+    var ca = Math.sin(o.t * 0.4 + o.id) * 0.7 - 0.8;
+    ctx.fillStyle = '#4b4741'; circle(ctx, half * 0.45, -half * 0.45, 0.13 * s); ctx.fill();
+    ctx.strokeStyle = '#c9a032'; ctx.lineWidth = 0.08 * s; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(half * 0.45, -half * 0.45);
+    ctx.lineTo(half * 0.45 + Math.cos(ca) * half * 0.95, -half * 0.45 + Math.sin(ca) * half * 0.95 + half * 0.6); ctx.stroke();
+    ctx.lineCap = 'butt';
+    // Fence: posts and wire, with a gate gap at the bottom.
+    ctx.strokeStyle = '#6b5a47'; ctx.lineWidth = 0.035 * s;
+    ctx.setLineDash([0.12 * s, 0.05 * s]);
+    ctx.beginPath();
+    ctx.moveTo(-half * 0.25, half * 0.92); ctx.lineTo(-half * 0.92, half * 0.92); ctx.lineTo(-half * 0.92, -half * 0.92);
+    ctx.lineTo(half * 0.92, -half * 0.92); ctx.lineTo(half * 0.92, half * 0.92); ctx.lineTo(half * 0.25, half * 0.92);
+    ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = PAL.woodLo;
+    for (var i = 0; i < 4; i++) {
+      var p = [[-1, -1], [1, -1], [-1, 1], [1, 1]][i];
+      ctx.fillRect(p[0] * half * 0.92 - 0.05 * s, p[1] * half * 0.92 - 0.05 * s, 0.1 * s, 0.1 * s);
+    }
+    pennant(ctx, -half * 0.25, half * 0.92, team, o.t, o.id, 0.4 * s);
+  }
+
+  function musterYard(ctx, size, o) {
+    var half = size / 2, team = o.team, s = size / 3;
+    // Inner yard: churned sand.
+    ctx.fillStyle = '#c9ad7f';
+    ctx.fillRect(-half * 0.85, -half * 0.85, size * 0.85, size * 0.85);
+    ctx.strokeStyle = 'rgba(120,90,55,.35)'; ctx.lineWidth = 0.03;
+    ctx.beginPath();
+    for (var i = 0; i < 5; i++) { ctx.moveTo(-half * 0.6, -half * 0.3 + i * 0.25); ctx.quadraticCurveTo(0, -half * 0.1 + i * 0.25, half * 0.4, -half * 0.35 + i * 0.25); }
+    ctx.stroke();
+    // Wall of stacked salvage blocks, a gate gap at the bottom.
+    var wallT = 0.22 * s;
+    function wall(x, y, w, h) {
+      ctx.fillStyle = 'rgba(30,20,12,.35)'; ctx.fillRect(x + 0.05, y + 0.06, w, h);
+      ctx.fillStyle = '#9c8a74'; ctx.fillRect(x, y, w, h);
+      ctx.strokeStyle = 'rgba(50,36,24,.55)'; ctx.lineWidth = 0.02;
+      ctx.beginPath();
+      var step = 0.22, horiz = w > h;
+      for (var k = (horiz ? x : y) + step; k < (horiz ? x + w : y + h); k += step) {
+        if (horiz) { ctx.moveTo(k, y); ctx.lineTo(k, y + h); } else { ctx.moveTo(x, k); ctx.lineTo(x + w, k); }
+      }
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(25,16,10,.7)'; ctx.lineWidth = 0.03; ctx.strokeRect(x, y, w, h);
+      ctx.fillStyle = 'rgba(255,240,215,.2)';
+      if (horiz) ctx.fillRect(x, y, w, h * 0.3); else ctx.fillRect(x, y, w * 0.3, h);
+    }
+    var e = half * 0.95;
+    wall(-e, -e, 2 * e, wallT);
+    wall(-e, -e, wallT, 2 * e);
+    wall(e - wallT, -e, wallT, 2 * e);
+    wall(-e, e - wallT, e * 0.7, wallT);
+    wall(e * 0.3, e - wallT, e * 0.7, wallT);
+    // Practice posts.
+    for (var p = 0; p < 3; p++) {
+      var px = -half * 0.45 + p * half * 0.4, py = half * 0.25;
+      ctx.fillStyle = 'rgba(30,20,12,.35)'; circle(ctx, px + 0.04, py + 0.05, 0.09 * s); ctx.fill();
+      ctx.fillStyle = PAL.wood; circle(ctx, px, py, 0.09 * s); ctx.fill();
+      ctx.strokeStyle = PAL.woodLo; ctx.lineWidth = 0.05 * s;
+      ctx.beginPath(); ctx.moveTo(px - 0.18 * s, py); ctx.lineTo(px + 0.18 * s, py); ctx.stroke();
+      ctx.fillStyle = PAL.cloth; circle(ctx, px, py - 0.02, 0.06 * s); ctx.fill();
+    }
+    // Weapon rack along the top wall.
+    ctx.strokeStyle = '#6b665e'; ctx.lineWidth = 0.035 * s;
+    ctx.beginPath();
+    for (var r = 0; r < 5; r++) { var rx = -half * 0.5 + r * 0.18 * s; ctx.moveTo(rx, -e + wallT + 0.05); ctx.lineTo(rx + 0.08 * s, -e + wallT + 0.4 * s); }
+    ctx.stroke();
+    // Watchtower in the top-right corner, team roof.
+    var tx = e - 0.45 * s, ty = -e + 0.45 * s, tw = 0.62 * s;
+    ctx.fillStyle = 'rgba(30,20,12,.4)'; ctx.fillRect(tx - tw / 2 + 0.1, ty - tw / 2 + 0.12, tw, tw);
+    var g = ctx.createLinearGradient(tx - tw / 2, ty - tw / 2, tx + tw / 2, ty + tw / 2);
+    g.addColorStop(0, shade(team, 1.2)); g.addColorStop(1, shade(team, 0.6));
+    ctx.fillStyle = g;
+    poly(ctx, [tx - tw / 2, ty - tw / 2, tx + tw / 2, ty - tw / 2, tx + tw / 2, ty + tw / 2, tx - tw / 2, ty + tw / 2]); ctx.fill();
+    ctx.strokeStyle = 'rgba(20,12,6,.6)'; ctx.lineWidth = 0.03;
+    ctx.beginPath(); ctx.moveTo(tx - tw / 2, ty - tw / 2); ctx.lineTo(tx + tw / 2, ty + tw / 2); ctx.moveTo(tx + tw / 2, ty - tw / 2); ctx.lineTo(tx - tw / 2, ty + tw / 2); ctx.stroke();
+    ctx.strokeRect(tx - tw / 2, ty - tw / 2, tw, tw);
+    // Flag in the yard.
+    pennant(ctx, -half * 0.1, -half * 0.2, team, o.t, o.id + 5, 0.6 * s);
+  }
+
+  function genericBlock(ctx, size, o) {
+    var half = size / 2;
+    corrugated(ctx, -half * 0.85, -half * 0.85, size * 0.85, size * 0.85, '#8d8378', true);
+    ctx.fillStyle = o.team;
+    ctx.fillRect(-half * 0.85, -half * 0.12, size * 0.85, half * 0.24);
+  }
+
+  // Under construction: stakes and string first, then the building
+  // rising inside a timber scaffold as progress grows.
+  function construction(ctx, role, size, o) {
+    var half = size / 2, p = Math.max(0, Math.min(1, o.progress || 0));
+    // String lines and corner stakes.
+    ctx.strokeStyle = 'rgba(250,240,220,.75)';
+    ctx.lineWidth = 0.025;
+    ctx.setLineDash([0.12, 0.08]);
+    ctx.strokeRect(-half * 0.9, -half * 0.9, size * 0.9, size * 0.9);
+    ctx.setLineDash([]);
+    ctx.fillStyle = PAL.woodLo;
+    [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(function (c) { ctx.fillRect(c[0] * half * 0.9 - 0.05, c[1] * half * 0.9 - 0.05, 0.1, 0.1); });
+    if (p > 0.08) {
+      // The finished art, revealed from the bottom up.
+      ctx.save();
+      var top = half - size * p;
+      ctx.beginPath(); ctx.rect(-half, top, size, size * p); ctx.clip();
+      ctx.globalAlpha = 0.9;
+      body(ctx, role, size, o);
+      ctx.restore();
+    }
+    // Scaffold: a timber grid over the whole footprint.
+    ctx.strokeStyle = 'rgba(110,80,48,.9)';
+    ctx.lineWidth = 0.05;
+    ctx.beginPath();
+    var n = Math.max(2, Math.round(size * 1.3));
+    for (var i = 0; i <= n; i++) {
+      var v = -half * 0.9 + i * size * 0.9 / n;
+      ctx.moveTo(v, -half * 0.9); ctx.lineTo(v, half * 0.9);
+      ctx.moveTo(-half * 0.9, v); ctx.lineTo(half * 0.9, v);
+    }
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(70,50,30,.6)';
+    ctx.lineWidth = 0.03;
+    ctx.beginPath();
+    ctx.moveTo(-half * 0.9, -half * 0.9); ctx.lineTo(half * 0.9, half * 0.9);
+    ctx.stroke();
+    // A stack of materials beside it.
+    crate(ctx, half * 0.55, half * 0.55, 0.28, 0.2);
+    // Build progress bar along the bottom.
+    ctx.fillStyle = 'rgba(0,0,0,.55)';
+    ctx.fillRect(-half * 0.8, half * 0.72, size * 0.8, 0.12);
+    ctx.fillStyle = '#e0a458';
+    ctx.fillRect(-half * 0.8, half * 0.72, size * 0.8 * p, 0.12);
+  }
+
+  function damage(ctx, size, o) {
+    if (o.hp >= 0.65) return;
+    var half = size / 2, R = rng(o.id * 13 + 1), n = o.hp < 0.35 ? 5 : 2;
+    for (var i = 0; i < n; i++) {
+      var x = (R() - 0.5) * size * 0.7, y = (R() - 0.5) * size * 0.7;
+      var g = ctx.createRadialGradient(x, y, 0, x, y, 0.3 + R() * 0.2);
+      g.addColorStop(0, 'rgba(20,12,8,.7)'); g.addColorStop(1, 'rgba(20,12,8,0)');
+      ctx.fillStyle = g;
+      circle(ctx, x, y, 0.5); ctx.fill();
+      ctx.strokeStyle = 'rgba(20,12,8,.6)'; ctx.lineWidth = 0.03;
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + (R() - 0.5) * 0.5, y + (R() - 0.5) * 0.5); ctx.lineTo(x + (R() - 0.5) * 0.7, y + (R() - 0.5) * 0.7); ctx.stroke();
+    }
+    if (o.hp < 0.35) {
+      // Flames that flicker.
+      for (var f = 0; f < 2; f++) {
+        var fx = (R() - 0.5) * half, fy = (R() - 0.5) * half, fl = 0.8 + Math.sin(o.t * 13 + f * 2 + o.id) * 0.2;
+        var fg = ctx.createRadialGradient(fx, fy, 0, fx, fy, 0.3 * fl);
+        fg.addColorStop(0, 'rgba(255,240,170,.95)'); fg.addColorStop(0.4, 'rgba(255,150,40,.8)'); fg.addColorStop(1, 'rgba(200,60,10,0)');
+        ctx.fillStyle = fg;
+        circle(ctx, fx, fy, 0.3 * fl); ctx.fill();
+      }
+    }
+  }
+
+  // ============================================================ units
+  // drawUnit(ctx, role, r, o): origin at the unit, r = drawn radius in
+  // tiles, facing +x after the rotation below. o = { team, facing
+  // (radians), walk (phase, radians; 0 when standing), moving, carry
+  // (0..1), carryRes, swing (0..1 attack animation, 0 = none), working
+  // (gathering or building), t, id, lod (true = tiny, simple) }.
+  function drawUnit(ctx, role, r, o) {
+    var team = o.team;
+    ctx.save();
+    shadowEllipse(ctx, 0, 0, r * (role === 'rider' ? 1.15 : 0.78), r * (role === 'rider' ? 0.7 : 0.62), 0.32);
+    ctx.rotate(o.facing || 0);
+    if (o.lod) {
+      ctx.fillStyle = team;
+      ellipse(ctx, 0, 0, r * 0.7, r * 0.75); ctx.fill();
+      ctx.fillStyle = PAL.cloth;
+      circle(ctx, r * 0.05, 0, r * 0.32); ctx.fill();
+      ctx.restore();
+      return;
+    }
+    if (role === 'rider') rider(ctx, r, o);
+    else if (role === 'breaker') breaker(ctx, r, o);
+    else if (role === 'slinger') slinger(ctx, r, o);
+    else if (role === 'worker') worker(ctx, r, o);
+    else genericUnit(ctx, r, o);
+    ctx.restore();
+  }
+
+  function legs(ctx, r, o, spread, len) {
+    var w = o.moving ? Math.sin(o.walk) : 0;
+    ctx.fillStyle = '#3b2c20';
+    ellipse(ctx, w * r * len, -r * spread, r * 0.22, r * 0.13); ctx.fill();
+    ellipse(ctx, -w * r * len, r * spread, r * 0.22, r * 0.13); ctx.fill();
+  }
+  function head(ctx, r, x, hr, wrap, o) {
+    ctx.fillStyle = wrap;
+    circle(ctx, x, 0, hr); ctx.fill();
+    ctx.strokeStyle = 'rgba(20,12,6,.55)'; ctx.lineWidth = r * 0.07; ctx.stroke();
+    // Goggles band across the front.
+    ctx.strokeStyle = '#2d241c'; ctx.lineWidth = r * 0.09;
+    ctx.beginPath(); ctx.arc(x, 0, hr * 0.8, -0.9, 0.9); ctx.stroke();
+    ctx.fillStyle = 'rgba(180,220,230,.8)';
+    circle(ctx, x + hr * 0.62, -hr * 0.4, hr * 0.16); ctx.fill();
+    circle(ctx, x + hr * 0.62, hr * 0.4, hr * 0.16); ctx.fill();
+  }
+  function torso(ctx, r, rx, ry, team) {
+    var g = ctx.createLinearGradient(-rx, -ry, rx, ry);
+    g.addColorStop(0, shade(team, 1.22)); g.addColorStop(1, shade(team, 0.7));
+    ctx.fillStyle = g;
+    ellipse(ctx, 0, 0, rx, ry); ctx.fill();
+    ctx.strokeStyle = PAL.ink; ctx.lineWidth = r * 0.1; ctx.stroke();
+  }
+
+  function worker(ctx, r, o) {
+    legs(ctx, r, o, 0.3, 0.45);
+    // Pack frame on the back, with the load (resource colour).
+    ctx.fillStyle = PAL.wood;
+    ctx.fillRect(-r * 0.85, -r * 0.42, r * 0.38, r * 0.84);
+    if (o.carry > 0) {
+      var lc = ['#4aa3d8', '#a8714a', '#f4f1ea', '#8db343'][o.carryRes] || '#fff';
+      var ls = r * (0.25 + 0.25 * o.carry);
+      ctx.fillStyle = lc;
+      if (o.carryRes === 0) { circle(ctx, -r * 0.7, 0, ls); ctx.fill(); ctx.strokeStyle = '#2a5a70'; ctx.lineWidth = r * 0.07; ctx.stroke(); }
+      else { ctx.fillRect(-r * 0.7 - ls, -ls, ls * 1.6, ls * 2); ctx.strokeStyle = 'rgba(20,12,6,.6)'; ctx.lineWidth = r * 0.06; ctx.strokeRect(-r * 0.7 - ls, -ls, ls * 1.6, ls * 2); }
+    }
+    torso(ctx, r, r * 0.5, r * 0.62, o.team);
+    // Arms and a pry bar that swings while working.
+    var sw = o.working ? Math.sin(o.t * 9 + o.id) * 0.7 : 0.2;
+    ctx.fillStyle = PAL.cloth;
+    circle(ctx, r * 0.15, -r * 0.58, r * 0.16); ctx.fill();
+    circle(ctx, r * 0.15, r * 0.58, r * 0.16); ctx.fill();
+    ctx.save();
+    ctx.translate(r * 0.2, r * 0.58);
+    ctx.rotate(-0.6 + sw);
+    ctx.strokeStyle = '#6e6b66'; ctx.lineWidth = r * 0.12; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(r * 0.85, 0); ctx.stroke();
+    ctx.restore();
+    head(ctx, r, r * 0.08, r * 0.34, PAL.cloth, o);
+  }
+
+  function breaker(ctx, r, o) {
+    legs(ctx, r, o, 0.35, 0.4);
+    torso(ctx, r, r * 0.6, r * 0.78, o.team);
+    // Shoulder plates of beaten metal.
+    ctx.fillStyle = '#8a857c';
+    [-1, 1].forEach(function (sd) {
+      ctx.beginPath(); ctx.ellipse(0, sd * r * 0.62, r * 0.32, r * 0.24, 0, 0, TAU); ctx.fill();
+      ctx.strokeStyle = PAL.ink; ctx.lineWidth = r * 0.07; ctx.stroke();
+    });
+    // Big hammer: rests at the side, sweeps through an arc on attack.
+    var swing = o.swing > 0 ? (1 - o.swing) * 2.2 - 1.3 : -0.4;
+    ctx.save();
+    ctx.translate(r * 0.1, r * 0.7);
+    ctx.rotate(swing);
+    ctx.strokeStyle = PAL.woodLo; ctx.lineWidth = r * 0.14; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(r * 1.1, 0); ctx.stroke();
+    ctx.fillStyle = PAL.rust;
+    ctx.fillRect(r * 0.95, -r * 0.24, r * 0.32, r * 0.48);
+    ctx.strokeStyle = PAL.ink; ctx.lineWidth = r * 0.06;
+    ctx.strokeRect(r * 0.95, -r * 0.24, r * 0.32, r * 0.48);
+    ctx.restore();
+    // Helmet with a team crest.
+    var hr = r * 0.36;
+    var g = ctx.createRadialGradient(-hr * 0.3, -hr * 0.3, 0, 0, 0, hr);
+    g.addColorStop(0, '#c7c2b8'); g.addColorStop(1, '#5d5952');
+    ctx.fillStyle = g;
+    circle(ctx, r * 0.05, 0, hr); ctx.fill();
+    ctx.strokeStyle = PAL.ink; ctx.lineWidth = r * 0.07; ctx.stroke();
+    ctx.strokeStyle = o.team; ctx.lineWidth = r * 0.12;
+    ctx.beginPath(); ctx.moveTo(r * 0.05 - hr * 0.9, 0); ctx.lineTo(r * 0.05 + hr * 0.9, 0); ctx.stroke();
+  }
+
+  function slinger(ctx, r, o) {
+    legs(ctx, r, o, 0.25, 0.5);
+    // Cloak trailing behind, flapping.
+    var fl = Math.sin(o.t * 6 + o.id) * r * 0.12;
+    ctx.fillStyle = shade(o.team, 0.75);
+    ctx.beginPath();
+    ctx.moveTo(r * 0.1, -r * 0.5);
+    ctx.quadraticCurveTo(-r * 0.9, -r * 0.6 + fl, -r * 1.05, fl);
+    ctx.quadraticCurveTo(-r * 0.9, r * 0.6 + fl, r * 0.1, r * 0.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = PAL.ink; ctx.lineWidth = r * 0.07; ctx.stroke();
+    torso(ctx, r, r * 0.42, r * 0.5, o.team);
+    // Sling: whirls overhead while attacking, hangs otherwise.
+    ctx.strokeStyle = '#5a4a38'; ctx.lineWidth = r * 0.06;
+    var hx = r * 0.2, hy = r * 0.5;
+    ctx.beginPath();
+    if (o.swing > 0 || o.aiming) {
+      var a = o.t * 22;
+      var sx2 = hx + Math.cos(a) * r * 0.7, sy2 = hy + Math.sin(a) * r * 0.7;
+      ctx.moveTo(hx, hy); ctx.lineTo(sx2, sy2); ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,240,210,.35)'; ctx.lineWidth = r * 0.05;
+      circle(ctx, hx, hy, r * 0.7); ctx.stroke();
+      ctx.fillStyle = '#9a8f80'; circle(ctx, sx2, sy2, r * 0.12); ctx.fill();
+    } else {
+      ctx.moveTo(hx, hy); ctx.lineTo(hx + r * 0.25, hy + r * 0.3); ctx.stroke();
+      ctx.fillStyle = '#9a8f80'; circle(ctx, hx + r * 0.25, hy + r * 0.3, r * 0.1); ctx.fill();
+    }
+    // Head wrap with a scarf tail.
+    ctx.strokeStyle = PAL.clothLo; ctx.lineWidth = r * 0.1; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.quadraticCurveTo(-r * 0.4, fl * 2, -r * 0.65, fl * 3); ctx.stroke();
+    head(ctx, r, r * 0.05, r * 0.3, PAL.clothLo, o);
+  }
+
+  // The Outrider's mount: a long-tailed, frill-headed sand strider (an
+  // invented beast), four legs, rider on its back.
+  function rider(ctx, r, o) {
+    var w = o.moving ? Math.sin(o.walk) : 0, w2 = o.moving ? Math.cos(o.walk) : 0;
+    // Tail, swinging.
+    ctx.strokeStyle = '#8a7650'; ctx.lineCap = 'round';
+    ctx.lineWidth = r * 0.22;
+    ctx.beginPath(); ctx.moveTo(-r * 0.6, 0);
+    ctx.quadraticCurveTo(-r * 1.1, w * r * 0.35, -r * 1.55, w2 * r * 0.25); ctx.stroke();
+    ctx.lineWidth = r * 0.1;
+    ctx.beginPath(); ctx.moveTo(-r * 1.4, w2 * r * 0.2); ctx.lineTo(-r * 1.75, w * r * 0.15); ctx.stroke();
+    // Legs.
+    ctx.fillStyle = '#5b4a33';
+    var lg = [[0.45, -1, w], [0.45, 1, -w], [-0.4, -1, -w], [-0.4, 1, w]];
+    lg.forEach(function (l) { ellipse(ctx, r * l[0] + l[2] * r * 0.25, l[1] * r * 0.48, r * 0.2, r * 0.12); ctx.fill(); });
+    // Body with darker back ridge spots.
+    var g = ctx.createLinearGradient(0, -r * 0.5, 0, r * 0.5);
+    g.addColorStop(0, '#b39a6a'); g.addColorStop(1, '#7c6845');
+    ctx.fillStyle = g;
+    ellipse(ctx, 0, 0, r * 0.85, r * 0.45); ctx.fill();
+    ctx.strokeStyle = PAL.ink; ctx.lineWidth = r * 0.08; ctx.stroke();
+    ctx.fillStyle = 'rgba(70,50,30,.55)';
+    for (var i = -2; i <= 2; i++) { circle(ctx, i * r * 0.22, 0, r * 0.07); ctx.fill(); }
+    // Neck and frilled head.
+    var hb = w * r * 0.05;
+    ctx.fillStyle = '#9c8558';
+    ellipse(ctx, r * 0.9, hb, r * 0.3, r * 0.17); ctx.fill();
+    ctx.fillStyle = shade(o.team, 0.9);
+    ctx.beginPath();
+    ctx.moveTo(r * 0.95, hb - r * 0.36);
+    ctx.quadraticCurveTo(r * 0.8, hb, r * 0.95, hb + r * 0.36);
+    ctx.lineTo(r * 1.05, hb);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#a88f60';
+    ellipse(ctx, r * 1.2, hb, r * 0.26, r * 0.17); ctx.fill();
+    ctx.strokeStyle = PAL.ink; ctx.lineWidth = r * 0.06; ctx.stroke();
+    ctx.fillStyle = '#1b140e';
+    circle(ctx, r * 1.28, hb - r * 0.1, r * 0.04); ctx.fill();
+    circle(ctx, r * 1.28, hb + r * 0.1, r * 0.04); ctx.fill();
+    // Saddle blanket in team colour, then the rider with a lance.
+    ctx.fillStyle = o.team;
+    ctx.fillRect(-r * 0.35, -r * 0.42, r * 0.6, r * 0.84);
+    ctx.strokeStyle = 'rgba(20,12,6,.5)'; ctx.lineWidth = r * 0.05; ctx.strokeRect(-r * 0.35, -r * 0.42, r * 0.6, r * 0.84);
+    var lunge = o.swing > 0 ? Math.sin(o.swing * Math.PI) * r * 0.4 : 0;
+    ctx.strokeStyle = '#6e5a3e'; ctx.lineWidth = r * 0.08;
+    ctx.beginPath(); ctx.moveTo(-r * 0.3 + lunge, r * 0.3); ctx.lineTo(r * 1.5 + lunge, r * 0.22); ctx.stroke();
+    ctx.fillStyle = '#c9c4ba';
+    poly(ctx, [r * 1.5 + lunge, r * 0.14, r * 1.78 + lunge, r * 0.22, r * 1.5 + lunge, r * 0.3]); ctx.fill();
+    torso(ctx, r * 0.8, r * 0.3, r * 0.36, o.team);
+    head(ctx, r * 0.8, r * 0.04, r * 0.22, PAL.cloth, o);
+  }
+
+  function genericUnit(ctx, r, o) {
+    legs(ctx, r, o, 0.3, 0.45);
+    torso(ctx, r, r * 0.55, r * 0.65, o.team);
+    head(ctx, r, r * 0.05, r * 0.32, PAL.cloth, o);
+  }
+
+  // ============================================================ boxes
+  // drawPrism: the side walls of a box standing on the map from (x0, y0)
+  // to (x1, y1), heights z0..z1 (tiles), seen through the projection
+  // (tilt mode only). Only walls facing the viewer are drawn, shaded by
+  // the light from the upper left of the map; band = a team-coloured
+  // strip under the roof line (or null).
+  function drawPrism(ctx, proj, x0, y0, x1, y1, z0, z1, wall, band) {
+    if (proj.isTop() || z1 <= z0) return;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    var faces = [[x0, y1, x1, y1, 0, 1], [x1, y1, x1, y0, 1, 0], [x1, y0, x0, y0, 0, -1], [x0, y0, x0, y1, -1, 0]];
+    for (var i = 0; i < 4; i++) {
+      var f = faces[i], v = f[4] * proj.sin + f[5] * proj.cos;
+      if (v <= 0.001) continue;
+      var lit = 0.58 + 0.42 * Math.max(0, (f[4] + f[5]) * -0.7071);
+      var a = proj.toScreen(f[0], f[1], z0), b = proj.toScreen(f[2], f[3], z0);
+      var c = proj.toScreen(f[2], f[3], z1), d = proj.toScreen(f[0], f[1], z1);
+      var g = ctx.createLinearGradient(0, d.y, 0, a.y);
+      g.addColorStop(0, shade(wall, lit));
+      g.addColorStop(1, shade(wall, lit * 0.62));
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.lineTo(c.x, c.y); ctx.lineTo(d.x, d.y);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(20,12,6,.55)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      // Plank or panel seams.
+      var len = Math.hypot(f[2] - f[0], f[3] - f[1]), n = Math.max(1, Math.round(len / 0.45));
+      ctx.strokeStyle = 'rgba(20,12,6,.22)';
+      ctx.beginPath();
+      for (var s = 1; s < n; s++) {
+        var u = s / n, bx = f[0] + (f[2] - f[0]) * u, by = f[1] + (f[3] - f[1]) * u;
+        var p = proj.toScreen(bx, by, z0), q = proj.toScreen(bx, by, z1);
+        ctx.moveTo(p.x, p.y); ctx.lineTo(q.x, q.y);
+      }
+      ctx.stroke();
+      if (band && z1 - z0 > 0.2) {
+        var zb = z1 - (z1 - z0) * 0.22, zt = z1 - (z1 - z0) * 0.08;
+        var e1 = proj.toScreen(f[0], f[1], zb), e2 = proj.toScreen(f[2], f[3], zb);
+        var e3 = proj.toScreen(f[2], f[3], zt), e4 = proj.toScreen(f[0], f[1], zt);
+        ctx.fillStyle = shade(band, 0.6 + lit * 0.45);
+        ctx.beginPath();
+        ctx.moveTo(e1.x, e1.y); ctx.lineTo(e2.x, e2.y); ctx.lineTo(e3.x, e3.y); ctx.lineTo(e4.x, e4.y);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+  }
+
+  // ======================================================== small art
+  // A resource as a little emblem (HUD and map key), drawn in a box of
+  // size px. Returns a data URL.
+  var iconCache = {};
+  function resourceIcon(res, px) {
+    var key = res + ':' + px;
+    if (iconCache[key]) return iconCache[key];
+    var c = document.createElement('canvas');
+    c.width = c.height = px;
+    var g = c.getContext('2d');
+    g.setTransform(px, 0, 0, px, px / 2, px / 2);
+    drawNode(g, res, 1.05, 1, 0.3, 1 + res);
+    iconCache[key] = c.toDataURL();
+    return iconCache[key];
+  }
+
+  window.RtsArt = {
+    PAL: PAL, shade: shade, mix: mix, hash2: hash2, rng: rng,
+    buildTerrain: buildTerrain, drawWater: drawWater,
+    drawNode: drawNode, drawBuilding: drawBuilding, drawUnit: drawUnit, drawPrism: drawPrism,
+    resourceIcon: resourceIcon, roundRect: roundRect, ellipse: ellipse, circle: circle
+  };
+})();

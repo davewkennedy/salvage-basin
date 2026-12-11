@@ -1,0 +1,153 @@
+// Salvage Basin viewer: sound (Boomhauer, 2026-12-10). Every effect is
+// synthesised with WebAudio oscillators and filtered noise: no sound
+// files. OFF by default; the speaker button in the top bar turns it on
+// and the choice is remembered (localStorage "rts.sound"). Nothing is
+// created until sound is switched on, so a silent page costs nothing
+// and never trips the browser's autoplay rules.
+(function () {
+  'use strict';
+
+  var ac = null, master = null, noiseBuf = null;
+  var on = false, volume = 0.5;
+  var lastAt = {};          // name -> time last played (rate limit)
+  var live = 0;             // voices sounding now
+  var MAX_VOICES = 14;
+  try { on = localStorage.getItem('rts.sound') === '1'; } catch (e) { /* no storage */ }
+  try { var v = parseFloat(localStorage.getItem('rts.volume')); if (v >= 0 && v <= 1) volume = v; } catch (e) { /* */ }
+
+  function ensure() {
+    if (ac) return true;
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return false;
+    ac = new AC();
+    master = ac.createGain();
+    master.gain.value = volume * 0.6;
+    // A gentle limiter so a big fight does not clip.
+    var comp = ac.createDynamicsCompressor();
+    comp.threshold.value = -14;
+    comp.ratio.value = 6;
+    master.connect(comp);
+    comp.connect(ac.destination);
+    noiseBuf = ac.createBuffer(1, ac.sampleRate, ac.sampleRate);
+    var d = noiseBuf.getChannelData(0), s = 22222;
+    for (var i = 0; i < d.length; i++) { s = (s * 1103515245 + 12345) & 0x7fffffff; d[i] = s / 0x3fffffff - 1; }
+    return true;
+  }
+
+  // -------------------------------------------------- building blocks
+  function out(gain, pan) {
+    var g = ac.createGain();
+    g.gain.value = 0;
+    var node = g;
+    if (pan && ac.createStereoPanner) {
+      var p = ac.createStereoPanner();
+      p.pan.value = Math.max(-1, Math.min(1, pan));
+      g.connect(p);
+      p.connect(master);
+    } else {
+      g.connect(master);
+    }
+    return node;
+  }
+  // Attack/decay envelope on a gain node.
+  function env(g, t0, peak, att, dec) {
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(Math.max(0.0002, peak), t0 + att);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + att + dec);
+  }
+  function tone(type, f0, f1, t0, dur, peak, o) {
+    var osc = ac.createOscillator(), g = out(1, o.pan);
+    osc.type = type;
+    osc.frequency.setValueAtTime(f0, t0);
+    if (f1 && f1 !== f0) osc.frequency.exponentialRampToValueAtTime(f1, t0 + dur);
+    osc.connect(g);
+    env(g, t0, peak * o.gain, Math.min(0.01, dur * 0.2), dur);
+    osc.start(t0);
+    osc.stop(t0 + dur + 0.05);
+    voice(dur);
+  }
+  function noise(filter, f0, f1, q, t0, dur, peak, o) {
+    var src = ac.createBufferSource(), flt = ac.createBiquadFilter(), g = out(1, o.pan);
+    src.buffer = noiseBuf;
+    src.loop = true;
+    flt.type = filter;
+    flt.frequency.setValueAtTime(f0, t0);
+    if (f1 && f1 !== f0) flt.frequency.exponentialRampToValueAtTime(f1, t0 + dur);
+    flt.Q.value = q || 1;
+    src.connect(flt);
+    flt.connect(g);
+    env(g, t0, peak * o.gain, Math.min(0.012, dur * 0.2), dur);
+    src.start(t0, Math.random() * 0.5);
+    src.stop(t0 + dur + 0.05);
+    voice(dur);
+  }
+  function voice(dur) {
+    live++;
+    setTimeout(function () { live--; }, (dur + 0.1) * 1000);
+  }
+
+  // ------------------------------------------------------- the sounds
+  // Each: fn(t0, o), and the shortest gap between two of the same.
+  var SOUNDS = {
+    select:   [0.05, function (t, o) { tone('triangle', 620, 900, t, 0.06, 0.25, o); }],
+    command:  [0.06, function (t, o) { tone('triangle', 440, 440, t, 0.05, 0.22, o); tone('triangle', 660, 660, t + 0.05, 0.06, 0.2, o); }],
+    deny:     [0.15, function (t, o) { tone('square', 180, 140, t, 0.16, 0.12, o); }],
+    hit:      [0.04, function (t, o) { noise('lowpass', 900, 300, 1, t, 0.08, 0.35, o); tone('sine', 140, 60, t, 0.1, 0.3, o); }],
+    clang:    [0.05, function (t, o) { tone('triangle', 820, 780, t, 0.18, 0.16, o); tone('triangle', 1234, 1200, t, 0.14, 0.1, o); noise('bandpass', 3000, 2000, 4, t, 0.05, 0.25, o); }],
+    throw:    [0.05, function (t, o) { noise('bandpass', 500, 1800, 3, t, 0.14, 0.28, o); }],
+    die:      [0.08, function (t, o) { noise('lowpass', 600, 150, 1, t, 0.25, 0.4, o); tone('sine', 220, 55, t, 0.25, 0.25, o); }],
+    collapse: [0.3,  function (t, o) { noise('lowpass', 500, 80, 1, t, 1.1, 0.7, o); tone('sine', 70, 35, t, 0.9, 0.5, o); noise('bandpass', 2500, 900, 2, t + 0.05, 0.4, 0.15, o); }],
+    place:    [0.1,  function (t, o) { tone('sine', 160, 90, t, 0.12, 0.4, o); noise('lowpass', 700, 200, 1, t, 0.15, 0.25, o); }],
+    hammer:   [0.09, function (t, o) { noise('highpass', 2500, 2500, 1, t, 0.03, 0.25, o); tone('triangle', 1050, 980, t, 0.07, 0.12, o); }],
+    built:    [0.3,  function (t, o) { [523, 659, 784, 1046].forEach(function (f, i) { tone('triangle', f, f, t + i * 0.07, 0.16, 0.2, o); }); }],
+    spawn:    [0.15, function (t, o) { tone('triangle', 330, 660, t, 0.16, 0.2, o); }],
+    deliver:  [0.08, function (t, o) { tone('sine', 988, 988, t, 0.06, 0.16, o); tone('sine', 1319, 1319, t + 0.06, 0.1, 0.14, o); }],
+    gather0:  [0.12, function (t, o) { tone('sine', 500, 1300, t, 0.06, 0.16, o); }],
+    gather1:  [0.12, function (t, o) { tone('square', 1500, 1400, t, 0.03, 0.06, o); noise('bandpass', 4000, 4000, 6, t, 0.04, 0.15, o); }],
+    gather2:  [0.12, function (t, o) { tone('sine', 2093, 2093, t, 0.05, 0.08, o); tone('sine', 2637, 2637, t + 0.03, 0.06, 0.06, o); }],
+    gather3:  [0.12, function (t, o) { noise('highpass', 3000, 5000, 1, t, 0.07, 0.12, o); }],
+    depleted: [0.3,  function (t, o) { noise('lowpass', 800, 200, 1, t, 0.3, 0.2, o); }],
+    alert:    [3.0,  function (t, o) { for (var i = 0; i < 2; i++) { tone('sawtooth', 220, 210, t + i * 0.36, 0.3, 0.16, o); tone('sawtooth', 277, 265, t + i * 0.36, 0.3, 0.12, o); } }],
+    victory:  [2.0,  function (t, o) { [392, 523, 659, 784, 1046].forEach(function (f, i) { tone('triangle', f, f, t + i * 0.13, 0.35, 0.22, o); }); }],
+    defeat:   [2.0,  function (t, o) { [392, 330, 262, 196].forEach(function (f, i) { tone('triangle', f, f * 0.98, t + i * 0.22, 0.45, 0.2, o); }); }],
+    ui:       [0.03, function (t, o) { tone('sine', 1200, 1000, t, 0.03, 0.12, o); }]
+  };
+
+  // play(name, gain 0..1, pan -1..1): quietly ignored while off.
+  function play(name, gain, pan) {
+    if (!on || !ac) return;
+    var s = SOUNDS[name];
+    if (!s || live >= MAX_VOICES) return;
+    var now = ac.currentTime;
+    if (lastAt[name] !== undefined && now - lastAt[name] < s[0]) return;
+    lastAt[name] = now;
+    if (ac.state === 'suspended') ac.resume();
+    s[1](now + 0.005, { gain: gain === undefined ? 1 : gain, pan: pan || 0 });
+  }
+
+  function setOn(b) {
+    on = !!b;
+    try { localStorage.setItem('rts.sound', on ? '1' : '0'); } catch (e) { /* */ }
+    if (on && ensure()) {
+      if (ac.state === 'suspended') ac.resume();
+      play('ui');
+    }
+    return on;
+  }
+  function setVolume(v) {
+    volume = Math.max(0, Math.min(1, v));
+    try { localStorage.setItem('rts.volume', String(volume)); } catch (e) { /* */ }
+    if (master) master.gain.value = volume * 0.6;
+  }
+  // The browser only lets sound start after a click or key: the first
+  // user gesture after a reload, with sound on, wakes the context.
+  function wake() { if (on && ensure() && ac.state === 'suspended') ac.resume(); }
+  window.addEventListener('pointerdown', wake, true);
+  window.addEventListener('keydown', wake, true);
+
+  window.RtsSfx = {
+    play: play, setOn: setOn, isOn: function () { return on; },
+    setVolume: setVolume, volume: function () { return volume; },
+    names: Object.keys(SOUNDS)
+  };
+})();
