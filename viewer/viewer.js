@@ -5770,6 +5770,14 @@
     cam.zoom = Math.max(reel.zoom, canvas.width / 26 / fit);
     applyCam();
     lookAt(m.x, m.y);
+    // A quick dip to black between moments, like a cut in a film (none
+    // with reduced motion).
+    if (!reduceMotion) {
+      var dip = $('reel-dip') || $('stage').appendChild(el('div', { id: 'reel-dip', 'aria-hidden': 'true' }, ''));
+      dip.classList.remove('go');
+      void dip.offsetWidth;
+      dip.classList.add('go');
+    }
     var chip = $('reel-chip');
     if (chip) {
       chip.innerHTML = '<i></i>Highlights ' + (reel.i + 1) + ' of ' + reel.list.length + ' &middot; <b>' + esc(m.label) + '</b>' +
@@ -5790,6 +5798,7 @@
     fogView = r.fog;
     syncFogMenu();
     if ($('reel-chip')) $('reel-chip').remove();
+    if ($('reel-dip')) $('reel-dip').remove();
     document.body.classList.remove('reeling');
     if (done) {
       cam.zoom = r.zoom;
