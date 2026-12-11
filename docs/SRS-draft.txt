@@ -24,6 +24,7 @@ Rev   Date        Author  Description
 0.5   2026-12-11  Dale    Missions 8-10 (arc 2 done); TRG-014 (townsfolk),
                           TRG-015 (convoy halts do not flicker),
                           TRG-016 (who holds an area).
+0.6   2026-12-11  Dale    SRS-AI-008: AI personalities for easy and hard.
 
 
 APPROVAL (unsigned)
@@ -576,6 +577,32 @@ SRS-AI-007   Over the same maps and seeds, with sides swapped, each
           hard (3). Over 6 seeds x 4 maps x 2 sides: hard beat normal
           29-15, normal beat easy 15-4. Many matches still end with no
           winner: no level hunts down the last stragglers well.
+
+SRS-AI-008   The easy and hard levels shall each come in at least three
+             personalities that play differently: one that attacks
+             early and often, one that builds a big economy before a
+             late army, and one that defends behind buildings and
+             raids. Each shall have a name and one sentence that the
+             player can learn. A skirmish or random map shall pick one
+             per computer player from the match seed; a map or a link
+             may set it. Missions shall keep their AI unless their map
+             sets one. Normal shall have none. Every personality shall
+             still meet SRS-AI-007 against normal.
+  Rationale: Variety in skirmish without new levels; normal stays the
+             reference, so old replays still verify.
+  Source: Hank's pick list, 2026-12-11 (option a).   Priority: P3
+  Verify: T (tests ai_style_pick_and_resolve, ai_style_normal_is_
+          untouched, ai_styles_play_their_plans; live replay verify
+          part 7; modes smoke); tools/ai_levels.sh "3/rusher 2".
+  Status 2026-12-11: rusher "Raiders", boomer "Builders", turtle
+          "Wall-keepers". Over 20 seeds x 4 maps x 2 sides (160 a
+          pair), the personality in seat 1, normal in seat 2:
+            easy   plain 21-134, rusher 16-137, boomer 29-106,
+                   turtle 29-118
+            hard   plain 104-49, rusher 158-1, boomer 142-12,
+                   turtle 154-3
+          Hard among themselves: rusher beat boomer 127-30, turtle beat
+          rusher 86-71 and boomer 105-43. Tables in NEXT-NOTES item 33.
 
 3.12 Headless tools  (area TOOL)
 

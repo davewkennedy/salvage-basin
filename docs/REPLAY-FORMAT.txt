@@ -34,6 +34,11 @@ HEADER (once, in this order)
                                            townsfolk (map "player <id>
                                            civil"); our units do not
                                            attack them on their own
+  pstyle <player> <id> <name>|<text>       optional: a computer
+                                           player's personality
+                                           (rusher, boomer, turtle;
+                                           SRS-AI-008), its name and
+                                           one sentence on its play
   map <w> <h>
   row <w characters>                       x h: '.' open, '#' blocked,
                                            '~' water

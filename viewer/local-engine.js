@@ -140,6 +140,19 @@
     if (al.length === 3 && al.every(function (v) { return AI_NAMES[v]; })) aiList = al;
   } catch (e) { /* no storage */ }
   aiList[0] = aiLevel;
+  // AI personalities (SRS-AI-008) for this tab's matches: '' = the
+  // engine's default (the seed picks one for easy and hard on skirmish
+  // and random maps; missions keep theirs). Else "rusher" or one per
+  // computer player, "rusher,auto,turtle". Set by a link (&aistyle=) or
+  // startMatch({ aiStyle }); kept for the tab, like a mission.
+  var AISTYLE_KEY = 'rts.aistyle', AISTYLES = ['auto', 'plain', 'rusher', 'boomer', 'turtle'];
+  function aiStyleOk(v) {
+    return typeof v === 'string' && v.length < 40 && v.split(',').length <= 3 &&
+      v.split(',').every(function (x) { return AISTYLES.indexOf(x) >= 0; });
+  }
+  var aiStyles = '';
+  try { aiStyles = sessionStorage.getItem(AISTYLE_KEY) || ''; } catch (e) { /* no storage */ }
+  if (!aiStyleOk(aiStyles)) aiStyles = '';
   function ffaPlayers(spec) {
     var m = /:ffa([34])(?::\w+)?$/.exec(spec || '');
     return m ? +m[1] : 2;
@@ -198,11 +211,17 @@
       ua[1].split(',').forEach(function (v, i) { aiList[i] = +v; });
       aiLevel = aiList[0];
     }
+    // &aistyle=turtle (or rusher,auto,boomer): the opponents' personality
+    // for this match (easy and hard only; normal has none).
+    var us = /[?&]aistyle=([a-z,]+)(?:[&#]|$)/.exec(location.search);
+    if (us && !mission && aiStyleOk(us[1])) aiStyles = us[1];
   }
   // The &ai= part of a share link for a map spec.
-  function aiParam(spec, ais) {
+  function aiParam(spec, ais, st) {
     var n = ffaPlayers(spec);
-    return '&ai=' + (n > 2 ? ais.slice(0, n - 1).join(',') : String(ais[0]));
+    if (st === undefined) st = aiStyles;
+    return '&ai=' + (n > 2 ? ais.slice(0, n - 1).join(',') : String(ais[0])) +
+      (st ? '&aistyle=' + st : '');
   }
   function aiTag(spec) {
     var n = ffaPlayers(spec);
@@ -278,6 +297,15 @@
     //                the Wet Season is coming."
     //   night        null on a day map, else { dawnTick } (sim ticks,
     //                20 a second; 0 = no dawn given). Mission 4: 9600.
+    //   aiStyle      the computer players' personalities by player number
+    //                (header "pstyle <p> <id> <name>|<text>"): { 2: { id:
+    //                'rusher', name: 'Raiders', text: 'They come early
+    //                ...' } }. Easy and hard on skirmish and random maps
+    //                (the seed picks: rusher, boomer or turtle); {} for
+    //                normal and missions. A view can say "Player 2 are
+    //                Raiders today" (or the clan's name, playerNames).
+    //   aiStyles     what this tab asked for ('' = the default), as set
+    //                by &aistyle= or startMatch({ aiStyle })
     //   playerNames  a mission's clan names by player number, from the
     //                header's "pname" lines ({ 2: 'Ash Wind' }); {} if none
     //   civilSides   players that are townsfolk (header "pcivil <p>", map
@@ -302,6 +330,8 @@
     fords: null,
     fordsVersion: 0,
     playerNames: {},
+    aiStyle: {},
+    aiStyles: aiStyles,
     civilSides: [],
     mapMod: modInfo(mapSpec),
     endHow: '',
@@ -380,7 +410,7 @@
     api.flags = flags;
     var ais = ffaPlayers(mapSpec) > 2 ? aiList.slice(0, ffaPlayers(mapSpec) - 1).join(',') : '';
     worker.postMessage({ type: 'start', seed: seed, gen: gen, map: mapSpec, ai: mission ? 0 : aiLevel,
-      flags: flags, ais: ais });
+      flags: flags, ais: ais, styles: mission ? '' : aiStyles });
     var sc = null;
     try {
       sc = JSON.parse(sessionStorage.getItem(SCRIPT_KEY));
@@ -453,9 +483,12 @@
       // name"): { 2: 'Ash Wind', 3: 'Rust Gate' }; {} on other maps.
       api.playerNames = {};
       api.civilSides = [];
+      api.aiStyle = {};
       text.split('\n').forEach(function (l) {
         var pm = /^pname (\d+) (.+)$/.exec(l);
         if (pm) api.playerNames[+pm[1]] = pm[2];
+        var ps = /^pstyle (\d+) (\w+) ([^|]*)\|(.*)$/.exec(l);
+        if (ps) api.aiStyle[+ps[1]] = { id: ps[2], name: ps[3], text: ps[4] };
         var pc = /^pcivil (\d+)$/.exec(l);
         if (pc) api.civilSides.push(+pc[1]);
       });
@@ -1024,9 +1057,16 @@
     if (!ais.slice(0, 3).every(function (v) { return AI_NAMES[v]; })) return false;
     var players = c.players === undefined ? 2 : +c.players;
     if (players !== 2 && players !== 3 && players !== 4) return false;
+    var ast = c.aiStyle === undefined || c.aiStyle === null ? '' :
+      Array.isArray(c.aiStyle) ? c.aiStyle.join(',') : String(c.aiStyle);
+    if (ast && !aiStyleOk(ast)) return false;
     if (kind === 'daily' || kind === 'challenge') {
       // A link, so the address bar shows what to share.
-      try { localStorage.setItem(AI_KEY, String(lv)); sessionStorage.removeItem(MISSION_KEY); } catch (e) { /* no storage */ }
+      try {
+        localStorage.setItem(AI_KEY, String(lv));
+        sessionStorage.removeItem(MISSION_KEY);
+        if (ast) sessionStorage.setItem(AISTYLE_KEY, ast); else sessionStorage.removeItem(AISTYLE_KEY);
+      } catch (e) { /* no storage */ }
       newMatchReload = true;
       location.href = location.pathname + '?map=' + (kind === 'daily' ? 'daily' : 'challenge') + location.hash;
       return true;
@@ -1043,6 +1083,8 @@
       return false;
     }
     try {
+      if (ast) sessionStorage.setItem(AISTYLE_KEY, ast);
+      else sessionStorage.removeItem(AISTYLE_KEY);
       if (kind === 'tutorial') {
         sessionStorage.setItem(MISSION_KEY, c.mission);
       } else {
@@ -1063,10 +1105,10 @@
   }
 
   function dropUrlMap() {
-    if (!/[?&](map|ai)=/.test(location.search)) return;
+    if (!/[?&](map|ai|aistyle)=/.test(location.search)) return;
     try {
       var q = location.search.replace(/([?&])map=[^&#]*&?/, '$1').replace(/([?&])ai=[^&#]*&?/, '$1')
-        .replace(/[?&]$/, '');
+        .replace(/([?&])aistyle=[^&#]*&?/, '$1').replace(/[?&]$/, '');
       history.replaceState(null, '', location.pathname + q + location.hash);
     } catch (e) { /* old browser: the link keeps its map */ }
   }
@@ -1135,7 +1177,14 @@
       '<div style="margin:8px 0 2px">' +
       aiSel('mm-ai', 'Opponent', aiLevel, '--p2,#c0563b') +
       aiSel('mm-ai3', 'Opponent 3', aiList[1], '--p3,#7d9a3b') +
-      aiSel('mm-ai4', 'Opponent 4', aiList[2], '--p4,#9b59b6') + '</div>' +
+      aiSel('mm-ai4', 'Opponent 4', aiList[2], '--p4,#9b59b6') +
+      // Personality (SRS-AI-008): one for every easy or hard opponent.
+      '<label id="mm-plan-row" style="display:block;margin:2px 0" title="Easy and hard ' +
+      'opponents play one of three plans; normal always plays the same">Their plan <select id="mm-plan">' +
+      opt('', 'Any (the seed picks)', aiStyles.indexOf(',') < 0 ? aiStyles : '') +
+      opt('rusher', 'Raiders: early and often', aiStyles) +
+      opt('boomer', 'Builders: big camp, late army', aiStyles) +
+      opt('turtle', 'Wall-keepers: walls and riders', aiStyles) + '</select></label></div>' +
       '<div id="mm-link" style="font-size:12px;margin:8px 0;word-break:break-all;opacity:.85"></div>' +
       '<div style="text-align:right;margin-top:8px"><button id="mm-cancel">Cancel</button> ' +
       '<button id="mm-start" style="font-weight:bold">Start match</button></div>';
@@ -1147,7 +1196,8 @@
       var n = +q('mm-players').value;
       return { kind: kind, style: q('mm-style').value, sym: q('mm-sym').value,
         seed: s >= 0 && s < 4294967296 ? s : -1, mission: q('mm-mission').value, ai: +q('mm-ai').value,
-        players: kind === 'random' ? n : 2, ais: [+q('mm-ai').value, +q('mm-ai3').value, +q('mm-ai4').value] };
+        players: kind === 'random' ? n : 2, ais: [+q('mm-ai').value, +q('mm-ai3').value, +q('mm-ai4').value],
+        aiStyle: q('mm-plan').value };
     };
     // Free-for-all rows: shown for a random map with 3 or 4 players.
     var showRows = function () {
@@ -1156,24 +1206,28 @@
       q('mm-ai3-row').hidden = n < 3;
       q('mm-ai4-row').hidden = n < 4;
       q('mm-ai-row').firstChild.nextSibling.textContent = n > 2 ? 'Opponent 2 ' : 'Opponent ';
+      // Missions keep their own AI; normal has no plan to pick.
+      q('mm-plan-row').hidden = c.kind === 'tutorial' || c.ais.slice(0, n - 1).every(function (v) {
+        return v === 2;
+      });
     };
     var showLink = function () {
       var c = read();
       var spec = c.kind === 'random' && c.seed >= 0 ? specFor(c, c.seed) : '';
       if (c.kind === 'daily') {
         q('mm-link').textContent = 'Map: ' + mapLabel(dailyMap().spec) + '. Link: ' +
-          location.origin + location.pathname + '?map=daily' + aiParam(dailyMap().spec, c.ais);
+          location.origin + location.pathname + '?map=daily' + aiParam(dailyMap().spec, c.ais, c.aiStyle);
         return;
       }
       if (c.kind === 'challenge') {
         var dc = dailyChallenge();
         q('mm-link').textContent = 'Map: ' + mapLabel(dc.spec) + '. ' + dc.mod.text + ' Link: ' +
-          location.origin + location.pathname + '?map=challenge' + aiParam(dc.spec, c.ais);
+          location.origin + location.pathname + '?map=challenge' + aiParam(dc.spec, c.ais, c.aiStyle);
         return;
       }
       q('mm-link').textContent = c.kind !== 'random' ? '' : spec ?
         'Map: ' + mapLabel(spec) + '. Link: ' + location.origin + location.pathname + '?map=' + spec +
-        aiParam(spec, c.ais) :
+        aiParam(spec, c.ais, c.aiStyle) :
         'The map seed is a whole number, 0 to 4294967295.';
     };
     p.onchange = function (ev) {
