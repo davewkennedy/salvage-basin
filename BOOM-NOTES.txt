@@ -558,3 +558,38 @@ JUDGEMENT CALLS (pass 13)
   seeing it after three.
 - Lean-to builds still use the old id hash (changing it would change
   every existing lean-to's look).
+
+PASS 13, continued
+- Free orbit: Alt+drag, Shift+middle-drag (Alt+middle too) swings the
+  camera: across turns the board to any angle, up and down tips it
+  between nearly flat (0.3 rad) and low (1.2 rad). Alt+wheel turns.
+  From top view it switches to tilt. [ ] still step 45 degrees from
+  wherever the board is. Hands the director camera back, as a pan
+  does. Listed in How to play.
+- End card: Scores | Timeline tabs. Timeline draws one 2 px line per
+  side in its team colour (Army, Salvagers, Gathered so far,
+  Buildings), names at the line ends, a recessive grid, minutes along
+  the bottom, a legend, and a crosshair with a read-out of every side
+  at the time under the pointer. Up to 240 samples across the match
+  (gathered is summed over every frame, so it matches the table).
+- Title: Journal opens a field journal (lined paper): every live match
+  that ends is noted in localStorage (last 60): where, kind, AI level,
+  result, time, gathered, trained, lost, biggest army, today's map.
+  It shows matches, wins, the win run now and the best run, wins per
+  AI level, records (fastest win, most gathered, biggest army) and
+  the last 8 entries. "Tear out the pages" clears it (asks first).
+- Replays page: Cancel on the "Re-running ..." message (Dale's
+  RTS_REPLAY.cancel); opening another file stops a running re-run.
+- Merged next at c420ac3 (CSP). mobile.html had an inline script that
+  the CSP blocks (web smoke failed); its code now lives in
+  phone-check.js, which mobile.html loads. Checked under the CSP: the
+  postcard worker, the roll and contact sheet, PNG downloads.
+
+JUDGEMENT CALLS (pass 13, continued)
+- The team blue (#3f7cac) is under the dataviz chroma floor on the
+  dark card; it is the game's identity colour, so it stays. Lines
+  have names at their ends, so colour is never the only cue.
+- Missions and lessons are written to the journal but left out of the
+  totals, runs and records (they are not matches against an AI).
+- Alt+left drag orbits; on Linux desktops that move windows with
+  Alt+drag, Shift+middle-drag does the same.
