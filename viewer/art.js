@@ -1982,6 +1982,108 @@
   // timber frame with a windlass, a bucket on its rope, and water that
   // takes the drops in rings. t in seconds.
   var rainDrops = null;
+  // The end of the second story (the Wet Season): the Old Channel back
+  // in its bed in late light, its three sluice gates shut across it,
+  // the water still and holding the sky, swifts over the far bank.
+  function drawSluiceScene(ctx, w, h, t) {
+    var sky = ctx.createLinearGradient(0, 0, 0, h * 0.6);
+    sky.addColorStop(0, '#3b3550');
+    sky.addColorStop(0.45, '#9c6a63');
+    sky.addColorStop(0.8, '#e9a865');
+    sky.addColorStop(1, '#f6d08a');
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, w, h);
+    // The sun just above the far bank, and its glow.
+    var sx = w * 0.7, sy = h * 0.5, sr = Math.min(w, h) * 0.06;
+    var sg = ctx.createRadialGradient(sx, sy, 0, sx, sy, w * 0.4);
+    sg.addColorStop(0, 'rgba(255,226,160,.7)');
+    sg.addColorStop(1, 'rgba(255,190,120,0)');
+    ctx.fillStyle = sg;
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = '#ffe9b8';
+    ctx.beginPath(); ctx.arc(sx, sy, sr, 0, Math.PI * 2); ctx.fill();
+    // Thin high cloud, lit from below.
+    for (var c = 0; c < 7; c++) {
+      var cx = ((c * 0.37 + t * 0.004) % 1.3 - 0.15) * w, cy = h * (0.12 + (c % 4) * 0.06);
+      ctx.fillStyle = 'rgba(255,200,160,.18)';
+      ctx.beginPath(); ctx.ellipse(cx, cy, w * 0.14, h * 0.012, 0, 0, Math.PI * 2); ctx.fill();
+    }
+    // Far bank: a low dark line of land and a few trees.
+    var bank = h * 0.53;
+    ctx.fillStyle = '#4a3a3c';
+    ctx.beginPath(); ctx.moveTo(0, bank + h * 0.02);
+    for (var x = 0; x <= w + 8; x += 8) ctx.lineTo(x, bank - Math.sin(x / w * 6.3 + 1) * h * 0.012 - Math.sin(x / w * 17) * h * 0.004);
+    ctx.lineTo(w, bank + h * 0.03); ctx.lineTo(0, bank + h * 0.03); ctx.fill();
+    [0.12, 0.17, 0.83, 0.9].forEach(function (u, i) {
+      var tx = u * w, th = h * (0.05 + (i % 2) * 0.02);
+      ctx.fillRect(tx - 1, bank - th, 2, th);
+      ctx.beginPath(); ctx.ellipse(tx, bank - th, h * 0.022, h * 0.03, 0, 0, Math.PI * 2); ctx.fill();
+    });
+    // The channel: still water from bank to bank, the sky in it.
+    var wt = bank + h * 0.02, wb = h * 0.8;
+    var wg = ctx.createLinearGradient(0, wt, 0, wb);
+    wg.addColorStop(0, '#d9a070'); wg.addColorStop(0.5, '#8a6a6e'); wg.addColorStop(1, '#3d3544');
+    ctx.fillStyle = wg;
+    ctx.fillRect(0, wt, w, wb - wt);
+    // The sun's path on the water, broken into slow ripples.
+    for (var r = 0; r < 14; r++) {
+      var ry = wt + (wb - wt) * (r + 0.5) / 14, rw = w * 0.05 * (1 - r / 18), sh = Math.sin(t * 1.3 + r * 1.7) * w * 0.01;
+      ctx.fillStyle = 'rgba(255,226,170,' + (0.5 - r * 0.03).toFixed(2) + ')';
+      ctx.fillRect(sx - rw / 2 + sh, ry, rw, Math.max(1, h * 0.004));
+    }
+    // Three sluice gates across the channel: stone piers, timber boards
+    // shut between them, a walkway, and a winch wheel on each.
+    var gy = h * 0.6, gh = h * 0.14;
+    for (var gI = 0; gI < 3; gI++) {
+      var gx = w * (0.22 + gI * 0.2), gw = w * 0.1, s = 1 - gI * 0.08;
+      // Reflection first (under the gate, faint and broken).
+      ctx.fillStyle = 'rgba(40,28,30,.35)';
+      for (var k = 0; k < 6; k++) ctx.fillRect(gx - gw * 0.1 + Math.sin(t + k) * 2, gy + gh * s + k * h * 0.012, gw * 1.2, h * 0.005);
+      // Piers.
+      ctx.fillStyle = '#5d4b45';
+      ctx.fillRect(gx - gw * 0.12, gy - gh * 0.15, gw * 0.18, gh * s * 1.15);
+      ctx.fillRect(gx + gw * 0.94, gy - gh * 0.15, gw * 0.18, gh * s * 1.15);
+      ctx.fillStyle = 'rgba(255,214,160,.35)';
+      ctx.fillRect(gx - gw * 0.12, gy - gh * 0.15, gw * 0.05, gh * s * 1.15);
+      // Boards, shut.
+      for (var b = 0; b < 5; b++) {
+        ctx.fillStyle = b % 2 ? '#3a2a22' : '#45332a';
+        ctx.fillRect(gx + gw * 0.06, gy + b * gh * s * 0.2, gw * 0.88, gh * s * 0.2 - 1);
+      }
+      // Walkway and winch.
+      ctx.fillStyle = '#2b1f1a';
+      ctx.fillRect(gx - gw * 0.16, gy - gh * 0.2, gw * 1.32, h * 0.012);
+      var wx = gx + gw * 0.5, wy = gy - gh * 0.32, wr = h * 0.03 * s;
+      ctx.strokeStyle = '#2b1f1a'; ctx.lineWidth = Math.max(1.5, h * 0.004);
+      ctx.beginPath(); ctx.arc(wx, wy, wr, 0, Math.PI * 2); ctx.stroke();
+      for (var sp = 0; sp < 3; sp++) {
+        var a = sp * Math.PI / 3;
+        ctx.beginPath(); ctx.moveTo(wx - Math.cos(a) * wr, wy - Math.sin(a) * wr); ctx.lineTo(wx + Math.cos(a) * wr, wy + Math.sin(a) * wr); ctx.stroke();
+      }
+      ctx.beginPath(); ctx.moveTo(wx, wy + wr); ctx.lineTo(wx, gy - gh * 0.2); ctx.stroke();
+    }
+    // Near bank: dark earth and reeds that sway.
+    var fg = ctx.createLinearGradient(0, wb, 0, h);
+    fg.addColorStop(0, '#3a2c26'); fg.addColorStop(1, '#1f1714');
+    ctx.fillStyle = fg;
+    ctx.beginPath(); ctx.moveTo(0, wb);
+    for (var x2 = 0; x2 <= w + 8; x2 += 8) ctx.lineTo(x2, wb + Math.sin(x2 / w * 4 + 2) * h * 0.015);
+    ctx.lineTo(w, h); ctx.lineTo(0, h); ctx.fill();
+    ctx.strokeStyle = '#2a201a'; ctx.lineWidth = Math.max(1, h * 0.003);
+    for (var q = 0; q < 40; q++) {
+      var qx = ((q * 0.137) % 1) * w, qb = wb + h * 0.03 + (q % 5) * h * 0.012, qh = h * (0.05 + (q % 4) * 0.015);
+      var lean = Math.sin(t * 1.1 + q) * h * 0.008;
+      ctx.beginPath(); ctx.moveTo(qx, qb); ctx.quadraticCurveTo(qx + lean * 0.5, qb - qh * 0.6, qx + lean, qb - qh); ctx.stroke();
+    }
+    // Swifts over the far bank.
+    ctx.strokeStyle = '#2b2230'; ctx.lineWidth = Math.max(1, h * 0.003);
+    for (var bI = 0; bI < 5; bI++) {
+      var bx = ((bI * 0.21 + t * 0.03 * (1 + bI % 2)) % 1.2 - 0.1) * w, by = h * (0.3 + Math.sin(t * 0.7 + bI * 2) * 0.05 + bI * 0.02);
+      var fl = Math.sin(t * 9 + bI) * h * 0.006, bw = h * 0.018;
+      ctx.beginPath(); ctx.moveTo(bx - bw, by - fl); ctx.quadraticCurveTo(bx - bw * 0.4, by - bw * 0.3, bx, by);
+      ctx.quadraticCurveTo(bx + bw * 0.4, by - bw * 0.3, bx + bw, by - fl); ctx.stroke();
+    }
+  }
   function drawRainScene(ctx, w, h, t) {
     var sky = ctx.createLinearGradient(0, 0, 0, h * 0.7);
     sky.addColorStop(0, '#2a2d36');
@@ -2155,7 +2257,7 @@
     PAL: PAL, shade: shade, mix: mix, hash2: hash2, rng: rng,
     buildTerrain: buildTerrain, drawWater: drawWater,
     drawNode: drawNode, drawBuilding: drawBuilding, drawUnit: drawUnit, drawPrism: drawPrism,
-    drawTitleScene: drawTitleScene, drawRainScene: drawRainScene, drawFigure: drawFigure, shadowEllipse: shadowEllipse,
+    drawTitleScene: drawTitleScene, drawRainScene: drawRainScene, drawSluiceScene: drawSluiceScene, drawFigure: drawFigure, shadowEllipse: shadowEllipse,
     resourceIcon: resourceIcon, roundRect: roundRect, ellipse: ellipse, circle: circle
   };
 })();

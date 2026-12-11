@@ -970,3 +970,25 @@ PASS 17c: Dale's M8 and M9 (next ae0ab6b merged)
   and one bark per frame; a clan joining you barks "We march with you
   now." (turn set), folk keep the thank-you set. Checked on a headless
   M9 replay (seed 1, AI player 1): 13 units 3 -> 2 at 10810.
+
+PASS 17d: arc cards for M5, M9, M10 (next 5412db1 merged)
+- End card: a won arc finale says "The <arcName> story is complete."
+  (Dale's RTS_LOCAL.arcName), with "The end of the story" first when
+  arcDone(n) for that arc; "Begin the next story" only when there is a
+  next mission (M5 yes, M10 no). Checked with a faked win on each
+  (rep.end and missionEnd set by hand, all ten missions in rts.done):
+  M5 "The Long Well story is complete." + end / next / replay; M9
+  Next mission (M10 exists now, so moreToCome is ''); M10 "The Wet
+  Season story is complete." + end / replay, no next.
+- Story endings by arc (ARCS in viewer.js: name, missions by number,
+  since tutorials() has no arc field; scene, words, and a line for
+  what came of each mission from the maps' winning lines).
+  showCampaignEnd(arc). Arc 2: "The Channel keeps to its bed", drawn
+  by Art.drawSluiceScene (new: late light, still water holding the
+  sun, three shut sluice gates with winch wheels, swaying reeds,
+  swifts). Arc 1's list now has its lines too.
+- Title: one plaque per finished story (the Wet Season's in steel
+  with a river-blue ribbon), side by side; an ending not yet seen
+  opens once by itself (rts.camp2Seen). The Campaign picker groups
+  its ten missions under "The Long Well" and "The Wet Season"
+  (optgroups; values unchanged).

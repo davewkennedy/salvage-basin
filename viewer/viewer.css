@@ -467,6 +467,8 @@ button.short { opacity: .75; }
   color: #f0d6a6; font-size: 13px; text-align: left; cursor: pointer; }
 .title-menu .camp-plaque img { width: 20px; height: 28px; }
 .title-menu .camp-plaque small { display: block; font-size: 11px; color: var(--muted); }
+.title-menu .plaques { display: flex; flex-wrap: wrap; gap: 8px; align-self: flex-start; }
+#camp-end .ce-list small { display: block; margin-left: 18px; font-size: 12px; font-style: italic; color: var(--muted); }
 #camp-end { position: fixed; inset: 0; z-index: 110; display: flex; align-items: center; justify-content: center;
   background: radial-gradient(ellipse at center, rgba(20,16,18,.5), rgba(8,7,8,.85)); animation: ec-in .5s ease-out; }
 #camp-end .ce-inner { position: relative; width: min(560px, 92vw); max-height: calc(100vh - 24px); overflow: auto; padding: 0 26px 16px;

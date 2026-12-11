@@ -4342,7 +4342,8 @@
     giantkiller: { name: 'Giant Killer', mark: 'star', metal: 'gold', rib: ['#9b3324', '#1b140e'] },
     veteran: { name: 'Veteran', mark: 'chevrons', metal: 'steel', rib: ['#c9a032', '#5a4630'] },
     // Not earned in a match: the title's plaque for the whole campaign.
-    campaign: { name: 'The Long Well', mark: 'drop', metal: 'gold', rib: ['#4aa3d8', '#c8553d'] }
+    campaign: { name: 'The Long Well', mark: 'drop', metal: 'gold', rib: ['#4aa3d8', '#c8553d'] },
+    campaign2: { name: 'The Wet Season', mark: 'drop', metal: 'steel', rib: ['#3f6f8c', '#e4dcc8'] }
   };
   function isEscort() {
     var L = window.RTS_LOCAL;
@@ -4999,18 +5000,20 @@
         (won ? (mi.tut ? 'Replay lesson' : 'Replay mission') : 'Try again') + '</button>' +
         '<button id="ec-title">Back to title</button>';
       // The last mission of a story arc won (Dale's RTS_LOCAL.arcEnd),
-      // and with it the Long Well story: its ending first, then the next
-      // story. The last mission built so far of an unfinished arc says
+      // and with it that story (RTS_LOCAL.arcName, arcDone(n)): its
+      // ending first, then the next story if there is a next mission. The last mission built so far of an unfinished arc says
       // so (RTS_LOCAL.moreToCome) where a Next button would be.
       var arcEnd = !!(L && L.arcEnd);
       if (won && !mi.tut && !arcEnd && L && L.moreToCome) arcLine = '<p class="ec-arc">' + esc(String(L.moreToCome)) + '</p>';
-      if (won && !mi.tut && arcEnd && campaignDone()) {
+      var arcN = arcOfMission(mi.id), arcName = (L && L.arcName) || (ARCS[arcN] ? ARCS[arcN].name : '');
+      var storyDone = arcName ? 'The ' + arcName + ' story is complete.' : 'This story is complete.';
+      if (won && !mi.tut && arcEnd && arcN && arcDone(arcN)) {
         btns = '<button id="ec-story" class="primary">The end of the story</button>' +
           btns.replace(' class="primary"', '').replace('>' + esc(mi.nextLabel) + '<', '>Begin the next story<');
-        arcLine = '<p class="ec-arc">The Long Well story is complete.</p>';
+        arcLine = '<p class="ec-arc">' + esc(storyDone) + '</p>';
       } else if (won && !mi.tut && arcEnd) {
         btns = btns.replace('>' + esc(mi.nextLabel) + '<', '>Begin the next story<');
-        arcLine = '<p class="ec-arc">This story is complete.</p>';
+        arcLine = '<p class="ec-arc">' + esc(storyDone) + '</p>';
       }
     } else {
       btns = (live ? '<button id="ec-again" class="primary">Play again</button>' : '') +
@@ -5037,7 +5040,7 @@
       function () { post('new', function () { location.reload(); }); };
     if ($('ec-next')) $('ec-next').onclick = function () { L.startMatch({ kind: 'tutorial', mission: mi.next }); };
     if ($('ec-title')) $('ec-title').onclick = function () { card.remove(); showTitle(); };
-    if ($('ec-story')) $('ec-story').onclick = showCampaignEnd;
+    if ($('ec-story')) $('ec-story').onclick = function () { showCampaignEnd(arcOfMission(mi.id)); };
     if ($('ec-random')) $('ec-random').onclick = function () { L.startMatch({ kind: 'random', style: 'any', sym: 'any' }); };
     var fb = $('ec-story') || $('ec-next') || $('ec-again') || $('ec-close');
     if (fb) fb.focus();
@@ -5970,11 +5973,17 @@
         }).join('') + '</select></div>' : '') +
       (camp.length ? '<div class="row"><button id="title-campaign" class="big">Campaign<small id="title-camp-blurb"></small></button>' +
         '<select id="title-cmission" title="Mission">' + camp.map(function (m, i) {
-          return '<option value="' + i + '">' + (m.done ? '✓ ' : '') + esc(m.title || m.id) + '</option>';
+          // Grouped by story (value stays the index into camp).
+          var a = arcOfMission(m.id), pa = i ? arcOfMission(camp[i - 1].id) : -1, o = '';
+          if (a !== pa && ARCS[a]) o += (i && ARCS[pa] ? '</optgroup>' : '') + '<optgroup label="The ' + esc(ARCS[a].name) + '">';
+          o += '<option value="' + i + '">' + (m.done ? '✓ ' : '') + esc(m.title || m.id) + '</option>';
+          return o + (i === camp.length - 1 && ARCS[a] ? '</optgroup>' : '');
         }).join('') + '</select></div>' : '') +
-      (camp.length && campaignDone() ?
-        '<button id="title-camp-done" class="camp-plaque" title="The end of the story, again">' +
-        '<img alt="" src="' + medalIcon('campaign') + '"><span>Campaign complete<small>The Long Well runs again</small></span></button>' : '') +
+      (camp.length && (arcDone(1) || arcDone(2)) ? '<div class="plaques">' + [1, 2].filter(function (a) { return arcDone(a); }).map(function (a) {
+        return '<button id="title-camp' + (a === 1 ? '' : a) + '-done" class="camp-plaque" title="The end of the story, again">' +
+          '<img alt="" src="' + medalIcon(a === 1 ? 'campaign' : 'campaign2') + '"><span>The ' + esc(ARCS[a].name) + ' complete<small>' +
+          esc(ARCS[a].head) + '</small></span></button>';
+      }).join('') + '</div>' : '') +
       (hasAi ? '<div class="row ai-pick" role="radiogroup" aria-label="Opponent"><span>Opponent</span>' +
         [[1, 'Easy'], [2, 'Normal'], [3, 'Hard']].map(function (a) {
           return '<button class="seg" role="radio" data-ai="' + a[0] + '">' + a[1] + '</button>';
@@ -6070,17 +6079,23 @@
     }
     $('title-sound').onclick = toggleSound;
     $('title-journal').onclick = showJournal;
-    if ($('title-camp-done')) {
-      $('title-camp-done').onclick = showCampaignEnd;
+    // Each finished story's plaque brings its ending back; an ending not
+    // yet seen opens once by itself (the later story first).
+    var unseen = 0;
+    [1, 2].forEach(function (a) {
+      var b = $('title-camp' + (a === 1 ? '' : a) + '-done');
+      if (!b) return;
+      b.onclick = function () { showCampaignEnd(a); };
       var seen = '1';
-      try { seen = localStorage.getItem('rts.campSeen'); } catch (e) { /* */ }
-      if (seen !== '1') setTimeout(function () { if (titleOpen) showCampaignEnd(); }, 700);
-    }
+      try { seen = localStorage.getItem(ARCS[a].seen); } catch (e) { /* */ }
+      if (seen !== '1') unseen = a;
+    });
+    if (unseen) setTimeout(function () { if (titleOpen) showCampaignEnd(unseen); }, 700);
     $('title-help').onclick = function () { $('title-howto').hidden = !$('title-howto').hidden; };
     firstRunHint(tuts);
     titleTips();
     if (daily) todayPreview(daily);
-    var bg = $('title-bg'), g = bg.getContext('2d'), wellOn = { well: camp.length > 0 && campaignDone() };
+    var bg = $('title-bg'), g = bg.getContext('2d'), wellOn = { well: camp.length > 0 && arcDone(1) };
     (function frame(now) {
       if (!titleOpen) return;
       var r = bg.getBoundingClientRect(), d = window.devicePixelRatio || 1;
@@ -6307,37 +6322,62 @@
     })(performance.now());
   }
   // ---------------------------------------------------- campaign done
-  // Every campaign mission won: the title gets a plaque, and the end of
-  // the story is shown once (the plaque, or the last mission's end
-  // card, brings it back): the first rain at the Long Well, drawn by
-  // Art.drawRainScene, and the missions won. From rts.done (Dale's
-  // RTS_LOCAL.tutorials()); seen once = localStorage rts.campSeen.
+  // Every mission of a story won: the title gets that story's plaque,
+  // and its ending is shown once (the plaque, or the last mission's end
+  // card, brings it back): the first rain at the Long Well (arc 1,
+  // Art.drawRainScene) or the sluice gates shut in late light (arc 2,
+  // Art.drawSluiceScene), and the missions won with what came of each.
+  // Seen once: localStorage rts.campSeen, rts.camp2Seen.
   function campaignList() {
     var L = window.RTS_LOCAL, all = [];
     try { all = L && typeof L.tutorials === 'function' ? (L.tutorials() || []) : []; } catch (e) { all = []; }
     return all.filter(function (m) { return /^campaign/.test(m.id); });
   }
-  // The first story arc, the Long Well (missions 1-5): its ending lists them.
-  function longWellList() {
-    return campaignList().filter(function (m) { var n = +String(m.id).split('_')[1]; return n >= 1 && n <= 5; });
+  // The story arcs (Dale's MISSIONS arc numbers; tutorials() does not
+  // carry them, so by mission number). Each ending has its own scene,
+  // words, and a line for what came of each mission (from the maps'
+  // winning lines).
+  var ARCS = {
+    1: { name: 'Long Well', from: 1, to: 5, scene: 'drawRainScene', seen: 'rts.campSeen',
+         head: 'The Long Well runs again',
+         story: 'The first rain came a month later. The Green Hollow keeps its springs, the Salt Road is open, ' +
+           'the Three Springs run clear, and Lantern Rock lights its lamps for every caravan. Nobody in the basin goes thirsty this year.',
+         came: ['The Green Hollow keeps its springs', 'The Salt Road is open', 'The Three Springs run clear',
+                'Lantern Rock lights its lamps', 'The Long Well runs again'] },
+    2: { name: 'Wet Season', from: 6, to: 10, scene: 'drawSluiceScene', seen: 'rts.camp2Seen',
+         head: 'The Channel keeps to its bed',
+         story: 'The gates are shut and the Iron Ferry\'s hall is ash. The water goes where the basin needs it: ' +
+           'to the Long Well, the Green Hollow and the fields. The Wet Season is over.',
+         came: ['The weir holds the flood off our fields', 'The field folk sleep dry on the Ridge',
+                'The rafts burned to the waterline', 'The Market Stones are a market again', 'The sluice gates are ours'] }
+  };
+  function arcOfMission(id) {
+    var n = +String(id || '').split('_')[1];
+    for (var a in ARCS) if (n >= ARCS[a].from && n <= ARCS[a].to) return +a;
+    return 0;
   }
-  function campaignDone() {
+  function arcList(a) {
+    return campaignList().filter(function (m) { return arcOfMission(m.id) === a; });
+  }
+  function arcDone(a) {
     var L = window.RTS_LOCAL;
-    if (L && typeof L.campaignDone === 'function') { try { return !!L.campaignDone(); } catch (e) { return false; } }
-    var c = campaignList();
+    if (L && typeof L.arcDone === 'function') { try { return !!L.arcDone(a); } catch (e) { return false; } }
+    if (a === 1 && L && typeof L.campaignDone === 'function') { try { return !!L.campaignDone(); } catch (e) { return false; } }
+    var c = arcList(a);
     return c.length > 0 && c.every(function (m) { return m.done; });
   }
-  function showCampaignEnd() {
+  function showCampaignEnd(arc) {
     if ($('camp-end')) return;
-    var camp = longWellList(), open = true;
-    try { localStorage.setItem('rts.campSeen', '1'); } catch (e) { /* */ }
-    var p = el('div', { id: 'camp-end', role: 'dialog', 'aria-label': 'Campaign complete' },
+    arc = ARCS[arc] ? arc : 1;
+    var A = ARCS[arc], camp = arcList(arc), open = true;
+    try { localStorage.setItem(A.seen, '1'); } catch (e) { /* */ }
+    var p = el('div', { id: 'camp-end', role: 'dialog', 'aria-label': 'The ' + A.name + ' story complete', 'class': 'arc' + arc },
       '<div class="ce-inner"><canvas id="ce-bg"></canvas>' +
-      '<p class="ce-kicker">Campaign complete</p><h2>The Long Well runs again</h2>' +
-      '<p class="ce-story">The first rain came a month later. The Green Hollow keeps its springs, the Salt Road is open, ' +
-      'the Three Springs run clear, and Lantern Rock lights its lamps for every caravan. Nobody in the basin goes thirsty this year.</p>' +
-      '<ol class="ce-list">' + camp.map(function (m) {
-        return '<li><span class="ce-tick">&#10003;</span>' + esc(String(m.title || m.id).replace(/^[^:]*:\s*/, '')) + '</li>';
+      '<p class="ce-kicker">The ' + esc(A.name) + ' &middot; story complete</p><h2>' + esc(A.head) + '</h2>' +
+      '<p class="ce-story">' + esc(A.story) + '</p>' +
+      '<ol class="ce-list">' + camp.map(function (m, i) {
+        return '<li><span class="ce-tick">&#10003;</span>' + esc(String(m.title || m.id).replace(/^[^:]*:\s*/, '')) +
+          (A.came[i] ? '<small>' + esc(A.came[i]) + '</small>' : '') + '</li>';
       }).join('') + '</ol>' +
       '<p class="ce-thanks">Thank you for playing. The basin is still out there: try a random map, or today\'s.</p>' +
       '<div class="ce-btns"><button id="ce-close" class="primary">Close</button></div></div>');
@@ -6356,7 +6396,7 @@
         bg.width = Math.max(1, Math.round(r.width * d));
         bg.height = Math.max(1, Math.round(r.height * d));
       }
-      Art.drawRainScene(g, bg.width, bg.height, (now - t0) / 1000 + 3);
+      Art[A.scene](g, bg.width, bg.height, (now - t0) / 1000 + 3);
       if (!reduceMotion) requestAnimationFrame(frame);
     })(performance.now());
   }
