@@ -850,6 +850,7 @@
     if (opts.life) fx.drawAmbient(ctx, proj, view.dpr);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     drawDayTint(things);
+    drawStorm();
     things.forEach(function (d) { drawBar(d, rep.kinds[d.e.kind]); });
     drawOrders(byId);
     drawRallies(byId, frame);
@@ -1135,6 +1136,89 @@
   // the clock of the match (Fx.dayTint); at night, lamps glow at the
   // finished buildings. Toggle: the Day button (opts.day).
   var lastTint = null;
+  // ------------------------------------------------------- dust storm
+  // Dale's engine sets RTS_LOCAL.storm to 'off', 'warn' or 'on'. The
+  // look eases in and out: warn = wind picks up (a few streaks); on =
+  // a brown-out with sand bands sweeping across, blowing grit and dark
+  // edges. Screen space, cheap: one tint, 3 bands, <= 140 streaks, one
+  // cached vignette.
+  var storm = { lvl: 0, wind: 0, t: 0, streaks: [], vig: null, vigW: 0, vigH: 0 };
+  function stormTarget() {
+    var s = window.RTS_LOCAL && window.RTS_LOCAL.storm;
+    if (window.RTS_STORM_TEST) s = window.RTS_STORM_TEST;  // screenshots
+    return s === 'on' ? 1 : s === 'warn' ? 0.25 : 0;
+  }
+  function drawStorm() {
+    var dt = drawDt, goal = stormTarget();
+    var paused = live ? livePaused : !playing;
+    storm.lvl += Math.max(-dt / 3, Math.min(dt / 3, goal - storm.lvl));
+    storm.wind += Math.max(-dt / 2, Math.min(dt / 2, (goal > 0 ? 1 : 0) - storm.wind));
+    if (storm.lvl < 0.01 && storm.wind < 0.01) { storm.streaks.length = 0; return; }
+    if (!paused) storm.t += dt;
+    var W = canvas.width, H = canvas.height, L = storm.lvl, d = view.dpr;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    // Brown-out.
+    if (L > 0.3) {
+      // If the engine's CSS haze (#storm-haze) is also up, do not brown
+      // out twice: keep only a little of this wash.
+      var hz = document.getElementById('storm-haze');
+      var heavy = (L - 0.3) / 0.7 * (hz && hz.style.opacity === '1' ? 0.3 : 1);
+      ctx.fillStyle = 'rgba(150,100,52,' + (0.42 * heavy).toFixed(3) + ')';
+      ctx.fillRect(0, 0, W, H);
+      ctx.fillStyle = 'rgba(40,24,10,' + (0.16 * heavy).toFixed(3) + ')';
+      ctx.fillRect(0, 0, W, H);
+      // Sand bands sweeping across, skewed with the wind.
+      for (var b = 0; b < 3; b++) {
+        var span = W + H + 600 * d, x0 = ((storm.t * (140 + b * 55) * d + b * span / 3) % span) - 300 * d - H * 0.4;
+        var bw = (180 + b * 90) * d;
+        var g = ctx.createLinearGradient(x0, 0, x0 + bw, 0);
+        g.addColorStop(0, 'rgba(190,140,80,0)');
+        g.addColorStop(0.5, 'rgba(190,140,80,' + (0.22 * heavy).toFixed(3) + ')');
+        g.addColorStop(1, 'rgba(190,140,80,0)');
+        ctx.save();
+        ctx.setTransform(1, 0, -0.45, 1, H * 0.45, 0);
+        ctx.fillStyle = g;
+        ctx.fillRect(x0, 0, bw, H);
+        ctx.restore();
+      }
+    }
+    // Blowing grit: streaks from the left, a little downward.
+    var want = Math.round(140 * Math.max(L, storm.wind * 0.2));
+    while (storm.streaks.length < want) {
+      storm.streaks.push({ x: Math.random() * W, y: Math.random() * H, v: (500 + Math.random() * 700) * d,
+                           len: (14 + Math.random() * 30) * d, a: 0.15 + Math.random() * 0.35 });
+    }
+    if (storm.streaks.length > want) storm.streaks.length = want;
+    ctx.lineCap = 'round';
+    ctx.lineWidth = Math.max(1, 1.2 * d);
+    ctx.strokeStyle = 'rgba(235,205,160,' + (0.5 * Math.max(L, 0.4)).toFixed(3) + ')';
+    ctx.beginPath();
+    storm.streaks.forEach(function (s) {
+      if (!paused) {
+        s.x += s.v * dt; s.y += s.v * 0.18 * dt;
+        if (s.x > W + 40 * d || s.y > H + 40 * d) {
+          if (Math.random() < 0.5) { s.x = -s.len; s.y = Math.random() * H; } else { s.x = Math.random() * W; s.y = -s.len; }
+        }
+      }
+      ctx.moveTo(s.x, s.y);
+      ctx.lineTo(s.x - s.len, s.y - s.len * 0.18);
+    });
+    ctx.stroke();
+    // Dark edges: you cannot see far.
+    if (L > 0.3) {
+      if (!storm.vig || storm.vigW !== W || storm.vigH !== H) {
+        storm.vigW = W; storm.vigH = H;
+        storm.vig = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.25, W / 2, H / 2, Math.hypot(W, H) * 0.55);
+        storm.vig.addColorStop(0, 'rgba(60,36,16,0)');
+        storm.vig.addColorStop(1, 'rgba(60,36,16,1)');
+      }
+      ctx.globalAlpha = 0.6 * (L - 0.3) / 0.7;
+      ctx.fillStyle = storm.vig;
+      ctx.fillRect(0, 0, W, H);
+      ctx.globalAlpha = 1;
+    }
+  }
+
   function drawDayTint(things) {
     lastTint = null;
     if (!opts.day) return;
@@ -2191,6 +2275,9 @@
     var canStart = !!(L && typeof L.startMatch === 'function');
     var canRandom = canStart || !!(L && $('map-button'));
     var curMap = L ? (L.map || '') : '';
+    // Opponent skill (Dale's RTS_LOCAL.ai: 1 easy, 2 normal, 3 hard).
+    var hasAi = !!(L && L.ai !== undefined && canStart);
+    var aiNow = hasAi ? (+L.ai || 2) : 2, aiPick = aiNow;
     var t = el('div', { id: 'title', role: 'dialog', 'aria-label': 'Salvage Basin' });
     t.innerHTML =
       '<canvas id="title-bg"></canvas>' +
@@ -2206,6 +2293,10 @@
         '<select id="title-mission" title="Lesson">' + tuts.map(function (m, i) {
           return '<option value="' + i + '">' + esc(m.title || m.id) + '</option>';
         }).join('') + '</select></div>' : '') +
+      (hasAi ? '<div class="row ai-pick" role="radiogroup" aria-label="Opponent"><span>Opponent</span>' +
+        [[1, 'Easy'], [2, 'Normal'], [3, 'Hard']].map(function (a) {
+          return '<button class="seg" role="radio" data-ai="' + a[0] + '">' + a[1] + '</button>';
+        }).join('') + '</div>' : '') +
       '<div class="row small">' +
       (L ? '<a href="replays.html" id="title-replays">Watch replays</a>' : '') +
       '<button id="title-sound" class="link"></button>' +
@@ -2220,7 +2311,19 @@
       var m = /^random:(\w+):/.exec(curMap);
       if (m) $('title-style').value = m[1];
     }
+    var aiOpt = function () { return hasAi ? { ai: aiPick } : {}; };
+    var aiSegs = Array.prototype.slice.call(t.querySelectorAll('.ai-pick .seg'));
+    var aiShow = function () {
+      aiSegs.forEach(function (b) { b.setAttribute('aria-checked', +b.dataset.ai === aiPick ? 'true' : 'false'); });
+    };
+    aiSegs.forEach(function (b) { b.onclick = function () { aiPick = +b.dataset.ai; aiShow(); Sfx.play('ui'); }; });
+    aiShow();
     $('title-skirmish').onclick = function () {
+      if (canStart && hasAi && aiPick !== aiNow) {
+        leaveTitle();
+        if (L.startMatch(Object.assign({ kind: 'skirmish' }, aiOpt())) === false) leaveTitle(true);
+        return;
+      }
       if (curMap && canStart) { leaveTitle(); if (L.startMatch({ kind: 'skirmish' }) === false) leaveTitle(true); return; }
       if (curMap && $('map-button')) {
         leaveTitle(true);
@@ -2235,7 +2338,7 @@
       var style = $('title-style').value;
       if (canStart) {
         leaveTitle();
-        L.startMatch({ kind: 'random', style: style, sym: 'any', seed: Math.floor(Math.random() * 1000000) });
+        L.startMatch(Object.assign({ kind: 'random', style: style, sym: 'any', seed: Math.floor(Math.random() * 1000000) }, aiOpt()));
         return;
       }
       // Until RTS_LOCAL.startMatch exists: the Map menu does it.

@@ -218,3 +218,19 @@ JUDGEMENT CALLS (pass 5)
   together. Dust devils carry the "hot desert" feel instead.
 - Birds come only after 2+ falls in one spot, so a single skirmish
   death does not draw them; it keeps them a battle signal.
+
+PASS 6 (dust storms on the canvas; opponent skill)
+--------------------------------------------------
+- Dust storm look, read from Dale's RTS_LOCAL.storm each frame:
+  warn = the wind picks up (a few grit streaks); on = a brown-out
+  with sand bands sweeping across, grit blowing from the left and dark
+  edges. Eases in and out over about 3 s; grit stops when paused.
+  If Dale's CSS haze (#storm-haze) is also showing, the canvas wash
+  drops to 30% so the screen does not brown out twice.
+  For screenshots: window.RTS_STORM_TEST = 'warn' | 'on' | 'off'.
+- Title screen: an Opponent switch (Easy / Normal / Hard), shown when
+  RTS_LOCAL.ai exists. It starts at the current level; Skirmish and
+  Random map pass it to startMatch (ai: 1 | 2 | 3). Tutorials ignore
+  it (Dale's engine runs missions without the skirmish AI).
+- Tests (after rebuilding the wasm for Dale's campaign map): parser
+  13/13, viewer smoke, web smoke, modes smoke all pass.
