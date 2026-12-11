@@ -5129,7 +5129,7 @@
     firstRunHint(tuts);
     titleTips();
     if (daily) todayPreview(daily);
-    var bg = $('title-bg'), g = bg.getContext('2d');
+    var bg = $('title-bg'), g = bg.getContext('2d'), wellOn = { well: camp.length > 0 && campaignDone() };
     (function frame(now) {
       if (!titleOpen) return;
       var r = bg.getBoundingClientRect(), d = window.devicePixelRatio || 1;
@@ -5137,7 +5137,7 @@
         bg.width = Math.round(r.width * d);
         bg.height = Math.round(r.height * d);
       }
-      Art.drawTitleScene(g, bg.width, bg.height, now / 1000);
+      Art.drawTitleScene(g, bg.width, bg.height, now / 1000, wellOn);
       requestAnimationFrame(frame);
     })(performance.now());
     $('title-skirmish').focus();

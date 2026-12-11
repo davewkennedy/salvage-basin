@@ -666,3 +666,7 @@ PASS 14 (fresh session, 2026-12-11; Bill's PLAYTEST-2, my items)
 - Verified at a 625 px viewport (1366 wide): the side panel in a
   4-player FFA with a Salvager selected is 548 of 548 px (no scroll);
   mission 5's card with all 6 opening lines fits (457 of 457).
+- Title, campaign won: the Long Well also stands on the near ridge of
+  the title scene (a dark stone ring, posts, beam and bucket, water
+  catching the light, green shoots swaying). drawTitleScene's fifth
+  argument { well: true }; the intro card's scene is unchanged.

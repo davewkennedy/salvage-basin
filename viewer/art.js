@@ -1776,7 +1776,9 @@
   // at different speeds, a cistern tower with a pennant on a ridge, a
   // salvager walking the crest, and wind-blown dust.
   var titleDust = null;
-  function drawTitleScene(ctx, w, h, t) {
+  // o.well: the campaign is won; the Long Well stands on the near
+  // ridge with water in it and green around it.
+  function drawTitleScene(ctx, w, h, t, o) {
     var sky = ctx.createLinearGradient(0, 0, 0, h * 0.75);
     sky.addColorStop(0, '#3b2a2c');
     sky.addColorStop(0.45, '#9c5a3c');
@@ -1843,6 +1845,30 @@
       ctx.closePath(); ctx.fill();
     });
     ridge(h * 0.86, h * 0.05, 0.016, '#5e3a29', 3.7, function (pts) {
+      if (o && o.well) {
+        var k = Math.round(w * 0.74 / 8) * 2, wx = pts[k], wy = pts[k + 1] + h * 0.01, r = h * 0.045;
+        // Green shoots around it.
+        ctx.strokeStyle = '#5f7a34'; ctx.lineWidth = Math.max(1, h * 0.003);
+        ctx.beginPath();
+        for (var g = 0; g < 14; g++) {
+          var gx = wx + (g - 6.5) * r * 0.32 + Math.sin(g * 5.3) * r * 0.1, gl = r * (0.18 + (g % 3) * 0.08);
+          var sway = Math.sin(t * 1.5 + g) * gl * 0.2;
+          ctx.moveTo(gx, wy + r * 0.12); ctx.quadraticCurveTo(gx, wy - gl * 0.5, gx + sway, wy - gl);
+        }
+        ctx.stroke();
+        // Ring wall, posts and beam (dark against the sky), the water
+        // catching the light, and the bucket rope.
+        ctx.fillStyle = '#2c1b14';
+        ctx.fillRect(wx - r, wy - r * 0.45, r * 2, r * 0.55);
+        ctx.fillRect(wx - r * 0.9, wy - r * 1.6, r * 0.12, r * 1.2);
+        ctx.fillRect(wx + r * 0.78, wy - r * 1.6, r * 0.12, r * 1.2);
+        ctx.fillRect(wx - r * 1.05, wy - r * 1.68, r * 2.1, r * 0.14);
+        ctx.fillStyle = 'rgba(150,200,225,' + (0.75 + 0.2 * Math.sin(t * 2)).toFixed(3) + ')';
+        ctx.beginPath(); ctx.ellipse(wx, wy - r * 0.45, r * 0.8, r * 0.14, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = '#2c1b14'; ctx.lineWidth = Math.max(1, h * 0.002);
+        ctx.beginPath(); ctx.moveTo(wx, wy - r * 1.6); ctx.lineTo(wx, wy - r * 0.95); ctx.stroke();
+        ctx.fillStyle = '#2c1b14'; ctx.fillRect(wx - r * 0.12, wy - r * 0.95, r * 0.24, r * 0.22);
+      }
       // A salvager crossing the near crest, pack on the back.
       var u = (t * 0.02) % 1.2 - 0.1, i = Math.max(0, Math.min(pts.length / 2 - 1, Math.round(u * w / 8))) * 2;
       var x = pts[i], y = pts[i + 1], s = h * 0.035, st = Math.sin(t * 6) * s * 0.25;
