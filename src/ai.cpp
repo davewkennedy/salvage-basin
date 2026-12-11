@@ -390,7 +390,9 @@ std::vector<Command> BasicAi::think(const World& w) {
             if (!w.visible(player_, tileOf(e.pos.x), tileOf(e.pos.y))) continue;
             if (k.cls >= 0 && size_t(k.cls) < seen.size()) ++seen[size_t(k.cls)];
         }
-        int most = 0;
+        int most = 0, total = 0;
+        for (int n : seen) total += n;
+        enemyArmyMax_ = std::max(enemyArmyMax_, total);
         for (size_t c = 0; c < seen.size(); ++c)
             if (seen[c] > most) {
                 most = seen[c];
@@ -430,6 +432,9 @@ std::vector<Command> BasicAi::think(const World& w) {
         for (auto k : D.kinds[t->kind].trains) canGrow |= affordable(D.kinds[k]);
     int need = cfg_.armySize;
     if (firstWave_ > 0 && !attacked_) need = firstWave_;
+    // Hard: outnumber the biggest army it has seen (up to 16), so it does
+    // not feed small groups to a defended base.
+    if (cfg_.level >= 3) need = std::max(need, std::min(enemyArmyMax_ + 2, 16));
     bool go = int(idle.size()) >= need || (!canGrow && idle.size() >= 3 && !trainers.empty());
     // Hard: a dust storm is cover (the enemy sees less): go with half.
     if (cfg_.level >= 3 && w.stormPhase() == 2 && int(idle.size()) * 2 >= need &&

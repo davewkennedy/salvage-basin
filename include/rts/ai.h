@@ -79,6 +79,7 @@ private:
     uint32_t firstAttack_ = 0;   // easy: no attack before this tick
     int firstWave_ = 0;          // hard: size of the first attack
     bool attacked_ = false;
+    int enemyArmyMax_ = 0;       // hard: most enemy soldiers seen at once
     // Hard: when each 8 x 8 tile cell was last in view (scouting goes to
     // the cell seen longest ago), and depots ordered near far resources.
     std::vector<uint32_t> cellSeen_;
