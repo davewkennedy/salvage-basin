@@ -3433,6 +3433,8 @@
         selected = sameKindOnScreen(e);
       } else {
         selected = e ? [e.id] : [];
+        // A unit of yours clicked on alone answers now and then.
+        if (e && e.owner === 1 && rep.kinds[e.kind].cat === 'u' && before !== String(e.id) && Math.random() < 0.4) barkFor([e], 'select');
       }
     } else {
       var a = toSub(Math.min(d.x0, d.x1), Math.min(d.y0, d.y1));
@@ -3520,20 +3522,27 @@
               attack: ['Loosing!', 'In my sights.', 'Let them fly!'] },
     fast:   { move: ['Riding!', 'Swift as dust.', 'On the wind.'],
               attack: ['Run them down!', 'Hooves and fury!', 'After them!'] },
-    other:  { move: ['Moving.'], attack: ['Attacking.'] }
+    other:  { move: ['Moving.'], attack: ['Attacking.'] },
+    // Clicked on alone (now and then): a word back.
+    select: { worker: ['Yes?', 'Need a hand?', 'Sacks are empty.', 'What wants doing?'],
+              melee: ['Ready.', 'Point me at them.', 'Waiting on you.'],
+              ranged: ['Eyes open.', 'Sling ready.', 'Say where.'],
+              fast: ['Saddled.', 'Restless.', 'Where to?'] }
   };
   var bark = null, barkLast = '', barkAt = 0;
   function barkFor(units, order) {
     if (!live || !units.length) return;
     var now = Date.now();
-    if (now - barkAt < 2000) return;
+    // An order may cut a select bark short.
+    if (now - barkAt < 2000 && !(bark && bark.sel && order !== 'select')) return;
     var u = units[Math.floor(Math.random() * units.length)], k = rep.kinds[u.kind] || {};
     var key = String(k.key || '').replace(/_.*$/, ''), set = BARKS[key] || BARKS.other;
-    var lines = set[order] || set.move;
+    var lines = order === 'select' ? BARKS.select[key] : set[order] || set.move;
+    if (!lines) return;
     var line = lines[Math.floor(Math.random() * lines.length)];
     if (line === barkLast && lines.length > 1) line = lines[(lines.indexOf(line) + 1) % lines.length];
     barkLast = line; barkAt = now;
-    bark = { id: u.id, text: line, t0: now };
+    bark = { id: u.id, text: line, t0: now, sel: order === 'select' };
     Sfx.play(key === 'melee' ? 'barkLow' : key === 'worker' ? 'barkMid' : 'barkHigh', 0.8);
   }
   function drawBark(byId) {
@@ -4819,7 +4828,8 @@
         ambWait = 0.25;
         var stormNow = stormTarget(), paused = live ? livePaused : !playing;
         Sfx.ambience({ wind: stormNow === 0.25 ? 1 : 0.3, storm: stormNow === 1 ? 1 : 0,
-                       night: opts.day && lastTint && !paused ? lastTint.night : 0 });
+                       night: opts.day && lastTint && !paused ? lastTint.night : 0,
+                       birds: !paused && !(rep && rep.end) && (!opts.day || !lastTint || lastTint.night < 0.15) ? 1 : 0 });
       }
       storyCues();
       updateGroupsLabel();

@@ -811,3 +811,8 @@ owner); native and wasm rebuilt.
   with reduced motion, stops in a hidden tab) behind a dark panel,
   the title in the game's spaced capitals and the tagline. Text, link
   and Copy link unchanged (local_smoke checks the text).
+- Voices: a unit of yours clicked on alone answers now and then (4 in
+  10: "Yes?", "Point me at them.", "Saddled."); an order cuts a select
+  bark short. With sound on, by day (or with the day cycle off) a
+  desert bird sings every 7-19 s, sometimes answered from the other
+  side; not in a storm, a pause or after the end.
