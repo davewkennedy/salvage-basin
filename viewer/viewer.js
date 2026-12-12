@@ -3954,7 +3954,9 @@
           esc(resName(r)) + '</button>';
       return s;
     }
+    var maxLots = Math.floor(P.stock[tradeFrom] / t.lot);
     var inTot = tradeLots * t.lot, out = tradeOut(tradeFrom, tradeTo, tradeLots);
+    var perLot = tradeOut(tradeFrom, tradeTo, 1);
     var ok = tradeFrom !== tradeTo && P.stock[tradeFrom] >= inTot && out >= 1;
     var h = '<div class="trade"><div class="trade-head">Conversion Depot <span class="kv">(' +
       t.fee + '% fee)</span></div>';
@@ -3963,9 +3965,12 @@
     h += '<div class="trade-row"><span class="trade-lbl">Lots</span>' +
       '<button data-trade-lots="-1">&minus;</button><b class="trade-n">' + tradeLots + '</b>' +
       '<button data-trade-lots="1">+</button>' +
+      '<button data-trade-lots="max" class="trade-max"' + (maxLots >= 1 ? '' : ' disabled') + '>Max</button>' +
       '<span class="kv">have ' + P.stock[tradeFrom] + ' ' + esc(resName(tradeFrom)) + '</span></div>';
-    h += '<div class="trade-row trade-prev">' + inTot + ' ' + esc(resName(tradeFrom)) + ' &rarr; <b>' +
+    h += '<div class="trade-row trade-prev' + (ok ? '' : ' short') + '">' + inTot + ' ' + esc(resName(tradeFrom)) + ' &rarr; <b>' +
       out + '</b> ' + esc(resName(tradeTo)) + '</div>';
+    h += '<div class="trade-row trade-rate"><span class="kv">' + t.lot + ' ' + esc(resName(tradeFrom)) +
+      ' = ' + perLot + ' ' + esc(resName(tradeTo)) + ' per lot</span></div>';
     h += '<button data-trade-go="1"' + (ok ? '' : ' class="short"') + '>Convert</button></div>';
     return h;
   }
@@ -3990,7 +3995,13 @@
     if (ct) { var v = +ct.getAttribute('data-trade-to'); if (v !== tradeFrom) tradeTo = v; refreshInfo(); return; }
     var cl = ev.target.closest('button[data-trade-lots]');
     if (cl) {
-      tradeLots = Math.max(1, Math.min(9999, tradeLots + (+cl.getAttribute('data-trade-lots'))));
+      var d = cl.getAttribute('data-trade-lots');
+      if (d === 'max') {
+        var pm = rep.frames[frameIndex()].players[1];
+        tradeLots = Math.max(1, Math.min(9999, pm ? Math.floor(pm.stock[tradeFrom] / rep.trade.lot) : 1));
+      } else {
+        tradeLots = Math.max(1, Math.min(9999, tradeLots + (+d)));
+      }
       refreshInfo();
       return;
     }
