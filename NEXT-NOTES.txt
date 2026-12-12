@@ -1270,4 +1270,26 @@ WHAT'S NEW (conversion depot, 2026-12-11)
   0". Replay header gains a "trade" line and a canTrade kind field;
   older viewers skip both.
 - UI: select a built Barter Post to pick give/get resources and lots,
-  see the yield, and Convert. The AI does not build or use it yet.
+  see the yield, and Convert. (The AI now builds and uses it too - see
+  the next entry.)
+
+WHAT'S NEW (AI trading, UI polish, unit animation, overnight 2026-12-11)
+- The hard AI (level >= 3) now builds one Barter Post after the
+  15-minute mark once it holds a resource surplus, then trades that
+  surplus (give = whatever it has most of) for the cost-resource it is
+  scarcest in (need). Integer yield matches the engine exactly. Time-
+  gated so it never disturbs the early-rush defence; the normal-AI
+  determinism hash is unchanged, so saved replays still verify.
+  Balance holds (ai_levels: hard 96-0 vs normal); a 30-game hard-vs-
+  hard soak had 0 crashes with trading in 27. The depot was priced in
+  salt (0 0 150 0) so the scrap-starved AI can afford it from its salt
+  hoard. Also fixed an rts_headless byType[6] overflow on the Trade
+  type - the counter array is now sized NUM_CMD_TYPES.
+- Barter Post UI: a "Max" button (sets lots to the most you can
+  afford) and a per-lot rate line, e.g. "100 salt = 56 scrap per lot".
+- Unit animation: every idle unit now has a leg weight-shift, a worker
+  arm sway, a breathing bob, and a slow head look-around, in both the
+  overhead and tilt views; the sprite-cache pose key keeps the idle
+  phase so it shows under sprite rendering. Moving units keep their
+  head forward. Viewer-only (art.js, viewer.js); the sim, determinism
+  and replay hashes are untouched.
