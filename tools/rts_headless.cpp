@@ -195,7 +195,7 @@ int main(int argc, char** argv) {
         if (ai.style() > AI_STYLE_PLAIN)
             std::printf("style p%d=%s\n", ai.player(), aiStyleInfo(ai.style()).id);
     const uint32_t limit = uint32_t(minutes) * 60 * TICKS_PER_SEC;
-    unsigned long long byType[6] = {0, 0, 0, 0, 0, 0};
+    unsigned long long byType[NUM_CMD_TYPES] = {0};
     auto t0 = std::chrono::steady_clock::now();
     while (w.tick() < limit && w.winner() < 0) {
         for (auto& ai : ais)
@@ -213,8 +213,10 @@ int main(int argc, char** argv) {
     }
     double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     summary(w);
-    std::printf("ai_commands move=%llu stop=%llu gather=%llu attack=%llu build=%llu train=%llu\n",
-                byType[0], byType[1], byType[2], byType[3], byType[4], byType[5]);
+    std::printf("ai_commands move=%llu stop=%llu gather=%llu attack=%llu build=%llu train=%llu"
+                " rally=%llu concede=%llu attackmove=%llu trade=%llu\n",
+                byType[0], byType[1], byType[2], byType[3], byType[4], byType[5],
+                byType[6], byType[7], byType[8], byType[9]);
     std::printf("final_tick=%u winner=%d state_hash=%016llx entities=%zu "
                 "commands=%llu rejected=%llu wall=%.2fs (%.0f ticks/s)%s\n",
                 w.tick(), w.winner(), (unsigned long long)w.hash(), w.entities().size(),

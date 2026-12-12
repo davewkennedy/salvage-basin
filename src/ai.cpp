@@ -31,6 +31,13 @@ BasicAi::BasicAi(int player, uint64_t matchSeed, AiConfig cfg)
         depotsMax_ = 3;
         defendUntil_ = 12 * MIN;
         outnumberBy_ = 2;
+        // A Conversion Depot once a surplus piles up (salt, which almost
+        // nothing spends), then sell it for the scarce build good (scrap).
+        tradePostsMax_ = 1;
+        tradeSurplus_ = 250;
+        tradeNeed_ = 120;
+        tradeMaxLots_ = 3;
+        tradeFromTick_ = 15 * MIN;  // a long-game move; opening untouched
     }
     // Personalities (SRS-AI-008) bend the level's plan; never the rules,
     // and never what the AI can see. Normal has none.
@@ -392,7 +399,7 @@ std::vector<Command> BasicAi::think(const World& w) {
         return true;
     };
     auto tryBuild = [&](int kind) { tryBuildAt(kind, home); };
-    int popKind = -1, trainerKind = -1;
+    int popKind = -1, trainerKind = -1, tradeKind = -1;
     for (size_t k = 0; k < D.kinds.size(); ++k) {
         const KindDef& kd = D.kinds[k];
         if (!kd.isBuilding()) continue;
@@ -400,6 +407,7 @@ std::vector<Command> BasicAi::think(const World& w) {
         for (auto t : kd.trains) (D.kinds[t].carry > 0 ? worker_ : army_) = true;
         if (kd.popProvided > 0 && kd.trains.empty() && popKind < 0) popKind = int(k);
         if (army_ && !worker_ && trainerKind < 0) trainerKind = int(k);
+        if (kd.canTrade && tradeKind < 0) tradeKind = int(k);
     }
     // Resume any foundation nobody is working on.
     for (auto* f : foundations) {
@@ -474,6 +482,66 @@ std::vector<Command> BasicAi::think(const World& w) {
             ++depotsOrdered_;
             out.push_back(c);
             break;
+        }
+    }
+
+    // Hard: a Conversion Depot (SRS-TRD-001), kept lowest priority among
+    // buildings and raised only once a real surplus has piled up -- which
+    // is also when trading pays. An AI under attack spends everything on
+    // defence and has no idle surplus, so this never fires in the early
+    // scramble and cannot delay the hall, pop room, trainers or defence.
+    bool haveSurplus = false;
+    for (int r = 0; r < NUM_RES; ++r)
+        if (stock[r] >= tradeSurplus_) haveSurplus = true;
+    if (tradePostsMax_ > 0 && tradeKind >= 0 && tradePostsOrdered_ < tradePostsMax_ &&
+        w.tick() >= tradeFromTick_ && unfinished == 0 && !trainers.empty() && haveSurplus) {
+        // tryBuildAt only spends what it can afford; the depot costs the
+        // surplus good, so paying for it does not touch the military fund.
+        if (tryBuildAt(tradeKind, home)) ++tradePostsOrdered_;
+    }
+
+    // Hard: at a built Conversion Depot, sell a resource it has far too
+    // much of (water piles up) for the scarce one it needs (scrap). This
+    // converts stock, it never gathers or fights, so it cannot weaken the
+    // defence; and the depot only stands late, past the early-hit window.
+    if (tradeSurplus_ > 0 && tradeKind >= 0 && w.tick() >= tradeFromTick_) {
+        EntityId post = 0;
+        for (auto& b : w.entities())
+            if (b.owner == player_ && b.built && b.kind == uint16_t(tradeKind)) { post = b.id; break; }
+        if (post) {
+            uint32_t costMask = 0;  // resources the AI ever spends on
+            for (auto& kd : D.kinds)
+                for (int r = 0; r < NUM_RES; ++r) if (kd.cost[r] > 0) costMask |= 1u << r;
+            int give = -1;
+            for (int r = 0; r < NUM_RES; ++r)
+                if (stock[r] >= tradeSurplus_ && (give < 0 || stock[r] > stock[give])) give = r;
+            auto yieldPerLot = [&](int from, int to) {
+                return int64_t(D.tradeLot) * D.tradeValue[from] * (100 - D.tradeFeePct) /
+                       (int64_t(D.tradeValue[to]) * 100);
+            };
+            int need = -1;
+            if (give >= 0)
+                for (int r = 0; r < NUM_RES; ++r) {
+                    if (r == give || !(costMask & (1u << r)) || stock[r] >= tradeNeed_) continue;
+                    if (yieldPerLot(give, r) < 1) continue;
+                    if (need < 0 || stock[r] < stock[need]) need = r;
+                }
+            if (give >= 0 && need >= 0) {
+                const int64_t per = yieldPerLot(give, need);
+                const int64_t lotsNeed = (int64_t(tradeNeed_) - stock[need] + per - 1) / per;
+                const int64_t lotsAfford = (int64_t(stock[give]) - tradeSurplus_ / 2) / D.tradeLot;
+                const int64_t lots = std::min<int64_t>({int64_t(tradeMaxLots_), lotsNeed, lotsAfford});
+                if (lots >= 1) {
+                    Command c = make(w, CmdType::Trade);
+                    c.target = post;
+                    c.x = give;
+                    c.y = need;
+                    c.kind = uint16_t(lots);
+                    stock[give] -= int32_t(lots * D.tradeLot);
+                    stock[need] += int32_t(lots * per);
+                    out.push_back(c);
+                }
+            }
         }
     }
 

@@ -139,6 +139,17 @@ private:
     bool stream_ = false;        // rusher: after the first attack, small groups
     int rebalance_ = 2;          // hard: workers moved off a surplus every 30 s
     int32_t surplus_ = 600;      // ... a stock of at least this (2 x PLENTY)
+    // Conversion Depot (SRS-TRD-001), hard only. The AI builds one once
+    // its economy is built out (full worker count), then sells a resource
+    // it has far too much of for one it is short of. 0 = never (easy,
+    // normal and every old replay are untouched).
+    int tradePostsMax_ = 0;      // Barter Posts to build (0 = none)
+    int tradePostsOrdered_ = 0;
+    int32_t tradeSurplus_ = 0;   // only sell a resource with at least this
+    int32_t tradeNeed_ = 0;      // ... to buy one it has less than this of
+    int tradeMaxLots_ = 0;       // at most this many lots per trade
+    uint32_t tradeFromTick_ = 0; // no depot or trade before this tick, so
+                                 // the opening and its defence are untouched
     uint32_t leanUntil_ = 0;     // boomer: until this tick, at most
     int leanArmy_ = 0;           // ... this many soldiers (greed)
     // Bill round 6. A hit on the camp: alarmAt_ or more enemy soldiers in

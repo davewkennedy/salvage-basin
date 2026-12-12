@@ -147,13 +147,15 @@ amount = 400
 # Conversion Depot (SRS-TRD-001): trades resources via the [trade] rate.
 # Appended last so every existing kind index is unchanged (saved replays
 # reference kinds by index). No dropoff and no trains, so the AI's
-# drop-off search does not mistake it for a Depot.
+# drop-off search does not mistake it for a Depot. Costs salt, the trade
+# good that piles up unused (only a hall spends it), so the AI can pay
+# for it from the very surplus it will then sell for scarce scrap.
 [building conversion_depot]
 class = structure
 hp = 600
 sight = 3
 size = 2
-cost = 0 100 0 0
+cost = 0 0 150 0
 build_time = 35
 armor = 1
 trade = 1
