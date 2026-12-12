@@ -1408,15 +1408,22 @@
     ellipse(ctx, -w * r * len, r * spread, r * 0.22, r * 0.13); ctx.fill();
   }
   function head(ctx, r, x, hr, wrap, o) {
+    // Idle: a slow head glance (a look-around). Moving units keep their
+    // head forward so they face where they are going.
+    var glance = (o && !o.moving) ? Math.sin(o.t * 0.8 + 1.3) * 0.1 : 0;
+    ctx.save();
+    ctx.translate(x, 0);
+    ctx.rotate(glance);
     ctx.fillStyle = wrap;
-    circle(ctx, x, 0, hr); ctx.fill();
+    circle(ctx, 0, 0, hr); ctx.fill();
     ctx.strokeStyle = 'rgba(20,12,6,.55)'; ctx.lineWidth = r * 0.07; ctx.stroke();
     // Goggles band across the front.
     ctx.strokeStyle = '#2d241c'; ctx.lineWidth = r * 0.09;
-    ctx.beginPath(); ctx.arc(x, 0, hr * 0.8, -0.9, 0.9); ctx.stroke();
+    ctx.beginPath(); ctx.arc(0, 0, hr * 0.8, -0.9, 0.9); ctx.stroke();
     ctx.fillStyle = 'rgba(180,220,230,.8)';
-    circle(ctx, x + hr * 0.62, -hr * 0.4, hr * 0.16); ctx.fill();
-    circle(ctx, x + hr * 0.62, hr * 0.4, hr * 0.16); ctx.fill();
+    circle(ctx, hr * 0.62, -hr * 0.4, hr * 0.16); ctx.fill();
+    circle(ctx, hr * 0.62, hr * 0.4, hr * 0.16); ctx.fill();
+    ctx.restore();
   }
   function torso(ctx, r, rx, ry, team) {
     var g = ctx.createLinearGradient(-rx, -ry, rx, ry);
