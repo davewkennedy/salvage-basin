@@ -1401,7 +1401,8 @@
   }
 
   function legs(ctx, r, o, spread, len) {
-    var w = o.moving ? Math.sin(o.walk) : 0;
+    // Idle: a gentle weight-shift so a standing unit never freezes.
+    var w = o.moving ? Math.sin(o.walk) : Math.sin(o.t * 1.4) * 0.12;
     ctx.fillStyle = '#3b2c20';
     ellipse(ctx, w * r * len, -r * spread, r * 0.22, r * 0.13); ctx.fill();
     ellipse(ctx, -w * r * len, r * spread, r * 0.22, r * 0.13); ctx.fill();
@@ -1439,7 +1440,7 @@
     }
     torso(ctx, r, r * 0.5, r * 0.62, o.team);
     // Arms and a pry bar that swings while working.
-    var sw = o.working ? Math.sin(o.t * 9 + o.id) * 0.7 : 0.2;
+    var sw = o.working ? Math.sin(o.t * 9 + o.id) * 0.7 : 0.2 + Math.sin(o.t * 1.4) * 0.1;
     ctx.fillStyle = PAL.cloth;
     circle(ctx, r * 0.15, -r * 0.58, r * 0.16); ctx.fill();
     circle(ctx, r * 0.15, r * 0.58, r * 0.16); ctx.fill();
@@ -1612,7 +1613,8 @@
     circle(ctx, x + 0.065 * H, y - 0.01 * H, 0.03 * H); ctx.fill();
   }
   function figPerson(ctx, role, H, o) {
-    var team = o.team, bob = o.moving ? Math.abs(Math.sin(o.walk)) * 0.03 * H : 0;
+    var team = o.team, bob = o.moving ? Math.abs(Math.sin(o.walk)) * 0.03 * H
+      : Math.abs(Math.sin(o.t * 1.3)) * 0.012 * H;  // idle breathing
     var wide = role === 'breaker' ? 1.3 : role === 'slinger' ? 0.85 : 1;
     figLegs(ctx, H, o, -0.42 * H);
     ctx.translate(0, -bob);

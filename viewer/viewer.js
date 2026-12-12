@@ -2538,7 +2538,7 @@
         return;
       }
     }
-    var bob = a.moving ? Math.abs(Math.sin(a.walk)) : 0;
+    var bob = a.moving ? Math.abs(Math.sin(a.walk)) : Math.abs(Math.sin(animT * 1.3 + e.id)) * 0.28;
     proj.at(ctx, x, y, unitLift() + bob * 0.05);
     if (bob) ctx.scale(1 + bob * 0.05, 1 + bob * 0.05);
     if (!spritesOn) { Art.drawUnit(ctx, role, rT, o); return; }
@@ -2559,7 +2559,7 @@
     var swing = o.swing > 0 ? Math.min(4, Math.ceil(o.swing * 4)) : 0;
     // Idle motion: 8 steps; while walking it follows the steps (a
     // cloak flaps with the stride), which keeps the number of looks down.
-    var anim = role === 'slinger' || o.working || o.aiming;
+    var anim = true;  // every unit gets idle motion (weight shift, breathing)
     var tq = !anim ? 0 : walk >= 0 ? walk : qWrap(o.t * Math.PI + o.id * 0.7, 8);
     var carry = o.carry > 0 ? Math.max(1, Math.round(o.carry * 4)) : 0;
     var q = {
