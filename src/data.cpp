@@ -95,7 +95,7 @@ bool GameData::parse(const std::string& text, const std::string& file, GameData&
             if (line.back() != ']') return P.fail(lineNo, "unterminated section header");
             auto w = words(line.substr(1, line.size() - 2));
             if (w.size() == 1 && (w[0] == "resources" || w[0] == "classes" ||
-                                  w[0] == "counters" || w[0] == "settings")) {
+                                  w[0] == "counters" || w[0] == "settings" || w[0] == "trade")) {
                 section = w[0];
             } else if (w.size() == 2 && (w[0] == "unit" || w[0] == "building" || w[0] == "node")) {
                 for (auto& p : pend)
@@ -129,6 +129,26 @@ bool GameData::parse(const std::string& text, const std::string& file, GameData&
             if (key != "pop_max") return P.fail(lineNo, "unknown key '" + key + "'");
             if (!toInt(val, v) || v < 1 || v > 1000) return P.fail(lineNo, "pop_max out of range 1..1000");
             d.popMax = int32_t(v);
+        } else if (section == "trade") {
+            long long v;
+            if (key == "values") {
+                auto w = words(val);
+                if (w.size() != NUM_RES)
+                    return P.fail(lineNo, "values needs exactly " + std::to_string(NUM_RES) + " entries");
+                for (int i = 0; i < NUM_RES; ++i) {
+                    if (!toInt(w[i], v) || v < 1 || v > 100000)
+                        return P.fail(lineNo, "trade value out of range 1..100000");
+                    d.tradeValue[i] = int32_t(v);
+                }
+            } else if (key == "fee") {
+                if (!toInt(val, v) || v < 0 || v > 95) return P.fail(lineNo, "fee out of range 0..95");
+                d.tradeFeePct = int32_t(v);
+            } else if (key == "lot") {
+                if (!toInt(val, v) || v < 1 || v > 10000) return P.fail(lineNo, "lot out of range 1..10000");
+                d.tradeLot = int32_t(v);
+            } else {
+                return P.fail(lineNo, "unknown key '" + key + "'");
+            }
         } else if (section == "classes") {
             if (key != "names") return P.fail(lineNo, "unknown key '" + key + "'");
             classesLine = val;
@@ -248,6 +268,8 @@ bool GameData::parse(const std::string& text, const std::string& file, GameData&
             kd.buildTicks = int32_t(v * TICKS_PER_SEC);
             if (!getInt("pop_provided", false, 0, 200, 0, v)) return false;
             kd.popProvided = int32_t(v);
+            if (!getInt("trade", false, 0, 1, 0, v)) return false;
+            kd.canTrade = v != 0;
             auto it = F.find("dropoff");
             if (it != F.end()) {
                 used["dropoff"] = true;

@@ -436,6 +436,29 @@ void World::applyCommand(const Command& c) {
         b->trainQ.push_back({c.kind, uk.trainTicks});
         break;
     }
+    case CmdType::Trade: {
+        // Convert resources at a built Conversion Depot (SRS-TRD-001).
+        const Entity* b = find(c.target);
+        if (!b || !b->alive || b->owner != c.player || !K(D, *b).isBuilding() || !K(D, *b).canTrade)
+            return reject();
+        if (!b->built) return reject(RejectReason::NotBuilt);
+        const int32_t from = c.x, to = c.y;
+        const int32_t lots = c.kind;  // c.kind is uint16_t, so 0..65535
+        if (from < 0 || from >= NUM_RES || to < 0 || to >= NUM_RES || from == to || lots < 1)
+            return reject();
+        const int64_t inTotal = int64_t(lots) * D.tradeLot;
+        if (P.stock[from] < inTotal) {
+            int32_t miss[NUM_RES] = {0, 0, 0, 0};
+            miss[from] = int32_t(inTotal - P.stock[from]);
+            return reject(RejectReason::CantAfford, miss[0], miss[1], miss[2], miss[3]);
+        }
+        const int64_t out = inTotal * D.tradeValue[from] * (100 - D.tradeFeePct) /
+                            (int64_t(D.tradeValue[to]) * 100);
+        if (out < 1) return reject();  // trade too small to yield anything
+        P.stock[from] -= int32_t(inTotal);
+        P.stock[to] += int32_t(out);
+        break;
+    }
     }
     ++stats_.commandsApplied;
 }

@@ -1260,3 +1260,14 @@ KNOWN GAPS / NEXT
   beats for Boomhauer.
 - Bill has played mission 4 and mission 5 (playtest 3). The mission 5
   changes (WHAT'S NEW 22) want a second hand-played try.
+
+WHAT'S NEW (conversion depot, 2026-12-11)
+- New building "Barter Post" (key conversion_depot, kind 12, appended
+  last so saved replays keep their indices). Trades one resource for
+  another at the [trade] rate in data/kinds.txt (values 2 5 3 3, 30%
+  fee, lot 100). SRS-TRD-001; test conversion_depot_trades_resources.
+- Wire: new CmdType::Trade (9). Line "cmd 9 - <from> <to> <depot> <lots>
+  0". Replay header gains a "trade" line and a canTrade kind field;
+  older viewers skip both.
+- UI: select a built Barter Post to pick give/get resources and lots,
+  see the yield, and Convert. The AI does not build or use it yet.

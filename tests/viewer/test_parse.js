@@ -189,10 +189,10 @@ test('unknown tags are skipped (forward compatible)', () => {
 
 test('unknown command types are warned about, not dropped silently', () => {
   eq(R.parse(tiny()).warnings.length, 0);
-  const r = R.parse(tiny().replace('C 10 1 0 0 2 3 1 0 0 0', 'C 10 1 0 0 2 3 1 0 0 0\nC 10 1 1 9 2 3 1 0 0 0'));
+  const r = R.parse(tiny().replace('C 10 1 0 0 2 3 1 0 0 0', 'C 10 1 0 0 2 3 1 0 0 0\nC 10 1 1 10 2 3 1 0 0 0'));
   eq(r.commands.length, 2);
   eq(r.warnings.length, 1);
-  if (!/line \d+: unknown command type 9/.test(r.warnings[0])) throw new Error(r.warnings[0]);
+  if (!/line \d+: unknown command type 10/.test(r.warnings[0])) throw new Error(r.warnings[0]);
 });
 
 test('night and convoy T lines (mission 4)', () => {

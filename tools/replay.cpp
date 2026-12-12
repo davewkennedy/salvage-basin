@@ -99,6 +99,13 @@ std::string ReplayWriter::headerText(const World& w, const std::string& mapName,
                   every > 0 ? every : 1, w.numPlayers(), mode.c_str());
     s += buf;
     for (int r = 0; r < NUM_RES; ++r) s += "res " + std::to_string(r) + " " + D.resNames[r] + "\n";
+    // Conversion Depot rate (SRS-TRD-001): "trade v0 v1 v2 v3 fee lot".
+    // Older viewers skip the unknown line; newer ones show the exchange.
+    {
+        std::snprintf(buf, sizeof buf, "trade %d %d %d %d %d %d\n", D.tradeValue[0],
+                      D.tradeValue[1], D.tradeValue[2], D.tradeValue[3], D.tradeFeePct, D.tradeLot);
+        s += buf;
+    }
     for (size_t k = 0; k < D.kinds.size(); ++k) {
         const KindDef& kd = D.kinds[k];
         std::string trains;
@@ -108,11 +115,11 @@ std::string ReplayWriter::headerText(const World& w, const std::string& mapName,
         }
         if (trains.empty()) trains = "-";
         std::snprintf(buf, sizeof buf,
-                      "kind %zu %s %s %d %d %d %d %d %d %d %d %d %d %d %u %d %s %d,%d,%d,%d\n", k,
+                      "kind %zu %s %s %d %d %d %d %d %d %d %d %d %d %d %u %d %s %d,%d,%d,%d %d\n", k,
                       kd.name.c_str(), catName(kd), kd.size, kd.radius, kd.hp, kd.sight,
                       kd.attack, kd.range, kd.buildTicks, kd.trainTicks, kd.carry, kd.resource,
                       kd.canBuild ? 1 : 0, kd.dropoffMask, kd.popProvided, trains.c_str(),
-                      kd.cost[0], kd.cost[1], kd.cost[2], kd.cost[3]);
+                      kd.cost[0], kd.cost[1], kd.cost[2], kd.cost[3], kd.canTrade ? 1 : 0);
         s += buf;
     }
     if (names)

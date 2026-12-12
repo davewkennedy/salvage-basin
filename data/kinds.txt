@@ -11,6 +11,17 @@ names = res_a res_b res_c res_d
 [settings]
 pop_max = 200
 
+# Conversion Depot exchange (SRS-TRD-001). Relative worth of each
+# resource sets the rate; fee is the house cut on every trade; lot is the
+# input units traded at once. res_b is the scarce build resource (its
+# node holds far less), so it is worth the most: surplus res_a buys a
+# little res_b, and spare res_b sells for a lot of res_a. A 30% cut means
+# round-trips lose, so the depot smooths a shortage, it does not mint.
+[trade]
+values = 2 5 3 3
+fee = 30
+lot = 100
+
 [classes]
 names = worker melee ranged fast structure
 
@@ -132,3 +143,17 @@ amount = 400
 size = 1
 resource = 3
 amount = 400
+
+# Conversion Depot (SRS-TRD-001): trades resources via the [trade] rate.
+# Appended last so every existing kind index is unchanged (saved replays
+# reference kinds by index). No dropoff and no trains, so the AI's
+# drop-off search does not mistake it for a Depot.
+[building conversion_depot]
+class = structure
+hp = 600
+sight = 3
+size = 2
+cost = 0 100 0 0
+build_time = 35
+armor = 1
+trade = 1

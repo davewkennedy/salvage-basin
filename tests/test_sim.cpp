@@ -196,6 +196,53 @@ TEST(train_charges_on_queue_and_spawns_outside) {  // SRS-BLD-003, BLD-005
     CHECK(Goal::around(10, 10, 3).contains(tileOf(u.pos.x), tileOf(u.pos.y)));
 }
 
+TEST(conversion_depot_trades_resources) {  // SRS-TRD-001
+    World w = t::makeWorld(t::mapFromRows(openRows(32, 32), 1));
+    EntityId depot = w.spawnForSetup(t::kind("conversion_depot"), 1, 10, 10);
+    EntityId hall = w.spawnForSetup(t::kind("hq"), 1, 4, 4);
+    const GameData& D = w.data();
+    REQUIRE(D.kinds[t::kind("conversion_depot")].canTrade);
+
+    // Give 200 res_a for 56 res_b at values {2,5,3,3}, 30% fee, lot 100:
+    // 200 * 2 * 70 / (5 * 100) = 56.
+    const int from = 0, to = 1, lots = 2;
+    const int32_t a0 = w.player(1).stock[from], b0 = w.player(1).stock[to];
+    const int64_t inTot = int64_t(lots) * D.tradeLot;
+    const int64_t want = inTot * D.tradeValue[from] * (100 - D.tradeFeePct) /
+                         (int64_t(D.tradeValue[to]) * 100);
+    Command c = cmd(w, 1, CmdType::Trade);
+    c.target = depot; c.x = from; c.y = to; c.kind = uint16_t(lots);
+    w.submit(c);
+    w.step();
+    CHECK(w.player(1).stock[from] == a0 - int32_t(inTot));
+    CHECK(w.player(1).stock[to] == b0 + int32_t(want));
+
+    // Same resource both ways is rejected (no change).
+    const int32_t a1 = w.player(1).stock[from];
+    Command same = cmd(w, 1, CmdType::Trade);
+    same.target = depot; same.x = 0; same.y = 0; same.kind = 1;
+    w.submit(same);
+    w.step();
+    CHECK(w.player(1).stock[0] == a1);
+
+    // A building that is not a depot cannot trade (no change).
+    const int32_t a2 = w.player(1).stock[0], b2 = w.player(1).stock[1];
+    Command atHall = cmd(w, 1, CmdType::Trade);
+    atHall.target = hall; atHall.x = 0; atHall.y = 1; atHall.kind = 1;
+    w.submit(atHall);
+    w.step();
+    CHECK(w.player(1).stock[0] == a2 && w.player(1).stock[1] == b2);
+
+    // More lots than the player can pay for is rejected whole (no change).
+    const int32_t a3 = w.player(1).stock[0], b3 = w.player(1).stock[1];
+    Command tooBig = cmd(w, 1, CmdType::Trade);
+    tooBig.target = depot; tooBig.x = 0; tooBig.y = 1;
+    tooBig.kind = uint16_t(w.player(1).stock[0] / D.tradeLot + 5);
+    w.submit(tooBig);
+    w.step();
+    CHECK(w.player(1).stock[0] == a3 && w.player(1).stock[1] == b3);
+}
+
 TEST(train_queue_limit_and_population_cap) {  // SRS-BLD-004 (limit), ECO-007
     World w = t::makeWorld(t::mapFromRows(openRows(32, 32), 1));
     EntityId hq = w.spawnForSetup(t::kind("hq"), 1, 10, 10);

@@ -24,7 +24,7 @@ fail=0
     echo "cmd 1 $ids 0 0 0 0 0"            # stop them
     echo "cmd 5 - 0 0 1 0 0"               # train at entity 1 (rejected
                                            # unless it is player 1's HQ)
-    echo "cmd 9 - 0 0 0 0 0"               # malformed: must be ignored
+    echo "cmd 10 - 0 0 0 0 0"               # malformed: must be ignored
     sleep 0.5
     echo quit
 } | "$bin/rts_live" --seed 21 --rate 2000 --out "$out1" > /dev/null 2>&1
@@ -50,9 +50,9 @@ tail -1 "$out2" | grep -q '^end ' || { echo "cut-off match has no end line"; fai
 # --verify says so on stderr and counts it, instead of skipping it
 # silently (round 3).
 out3="$bin/test-live-3.rtsr"
-awk 'done != 1 && /^C / { print "C 1 1 999 9 - 0 0 0 0 0"; done = 1 } { print }' "$out1" > "$out3"
+awk 'done != 1 && /^C / { print "C 1 1 999 10 - 0 0 0 0 0"; done = 1 } { print }' "$out1" > "$out3"
 res=$("$bin/rts_live" --verify "$out3" 2>&1)
-echo "$res" | grep -q 'unknown command type 9' || { echo "no warning for an unknown command type"; fail=1; }
+echo "$res" | grep -q 'unknown command type 10' || { echo "no warning for an unknown command type"; fail=1; }
 echo "$res" | grep -q 'skipped=1 ' || { echo "skipped count missing: $res"; fail=1; }
 
 # 4. Commands-only replay (RTSC 1): compact, verify, expand back. The

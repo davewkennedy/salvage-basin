@@ -403,6 +403,23 @@ SRS-ECO-008  The game shall support "ages": player-wide advancements
   Rationale: Named genre mechanic.
   Source: R1 ("ages").   Priority: P2   Verify: T
 
+Resource conversion (area TRD; a sub-area of the economy):
+
+SRS-TRD-001  A player that owns a finished building marked as a
+             conversion depot in data shall be able to convert a
+             whole number of lots of one resource into another. A lot
+             is a data-defined number of input units; the yield is
+             floor(lot-count * lot-size * value[from] * (100 - fee) /
+             (value[to] * 100)), where per-resource values and the fee
+             percent are defined in data. The input is deducted and the
+             output credited atomically; the trade is rejected whole if
+             the two resources are the same, the depot is missing or
+             not a depot, the player cannot pay, or the yield is zero.
+  Rationale: Genre "marketplace": smooths a shortage at a cost, without
+             minting resources (round-trips lose to the fee).
+  Source: David (2026-12-11).   Priority: P2   Verify: T (test
+             conversion_depot_trades_resources)
+
 3.7 Construction and training  (area BLD)
 
 SRS-BLD-001  A player shall be able to place a building only on tiles

@@ -38,6 +38,7 @@ struct KindDef {
     uint32_t dropoffMask = 0; // bit r = accepts resource r
     std::vector<uint16_t> trains;
     int32_t popProvided = 0;
+    bool canTrade = false;    // a Conversion Depot: trades one resource for another
 
     // Nodes
     int32_t resource = 0;
@@ -54,6 +55,15 @@ struct GameData {
     std::vector<std::vector<int32_t>> counters; // [atk][tgt] percent
     std::string resNames[NUM_RES] = {"res_a", "res_b", "res_c", "res_d"};
     int32_t popMax = 200;
+
+    // Conversion Depot trade (SRS-TRD-001). A trade of `lot` units of one
+    // resource yields floor(lot * value[from] * (100-fee) / (value[to] *
+    // 100)) of another. Relative values set the exchange rate; the fee is
+    // the house cut taken on every trade. Defaults: equal values, no cut
+    // (a depot kind in the data turns trading on; the fee makes it cost).
+    int32_t tradeValue[NUM_RES] = {1, 1, 1, 1};
+    int32_t tradeFeePct = 0;   // 0..95
+    int32_t tradeLot = 100;    // input units per lot
 
     // Returns kind index or -1.
     int find(const std::string& name) const;

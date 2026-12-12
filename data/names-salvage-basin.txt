@@ -39,6 +39,7 @@ hq = Cistern Hall
 shelter = Lean-to
 depot = Salvage Yard
 trainer_a = Muster Yard
+conversion_depot = Barter Post
 
 # Resource nodes
 [nodes]

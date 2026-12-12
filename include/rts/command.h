@@ -15,8 +15,11 @@ using EntityId = uint32_t;
 // defeated; no other fields used).
 // AttackMove (8, Bill round 5): walk to x, y, but fight what comes in
 // sight on the way (units first, then buildings), then walk on.
-enum class CmdType : uint8_t { Move, Stop, Gather, Attack, Build, Train, Rally, Concede, AttackMove };
-constexpr int NUM_CMD_TYPES = int(CmdType::AttackMove) + 1;
+// Trade (9): at a Conversion Depot (target), convert resources. x = the
+// resource to spend, y = the resource to receive, kind = how many lots
+// of the spend resource to trade (each lot = GameData::tradeLot units).
+enum class CmdType : uint8_t { Move, Stop, Gather, Attack, Build, Train, Rally, Concede, AttackMove, Trade };
+constexpr int NUM_CMD_TYPES = int(CmdType::Trade) + 1;
 
 struct Command {
     uint32_t tick = 0;     // tick at which it is applied

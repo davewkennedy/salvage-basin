@@ -515,7 +515,7 @@
 
   // 'note' events: player 1's rejected commands and units that gave up,
   // one per line: type cmd reason unit target a b c d (see rts_live.cpp).
-  var CMD_VERB = ['Move', 'Stop', 'Gather', 'Attack', 'Build', 'Train'];
+  var CMD_VERB = ['Move', 'Stop', 'Gather', 'Attack', 'Build', 'Train', 'Rally', 'Concede', 'Attack-move', 'Trade'];
   var PLACE_WHY = [null, 'outside the map', 'the ground is blocked', 'not explored yet', 'not a building'];
   function showNotes(data) {
     var counts = {}, order = [];
@@ -3913,6 +3913,9 @@
               '<span class="cost">' + esc(costText(tk)) + '</span></button>';
           }).join(' ') + '</div>';
         }
+        if (live && e.owner === 1 && k.cat === 'b' && e.built && k.canTrade && rep.trade) {
+          html += tradePanelHtml(fr);
+        }
       }
     }
     if (html !== infoKey) { $('info-body').innerHTML = html; infoKey = html; }
@@ -3928,15 +3931,83 @@
     return parts.length ? parts.join(', ') : 'free';
   }
 
+  // ------------------------------------------------- Conversion Depot
+  // Form state lives in JS, not the DOM, so the per-tick re-render of the
+  // info panel never clears what the player picked. All controls are
+  // buttons (no text input to lose focus), and clicks re-render in place.
+  var tradeFrom = 0, tradeTo = 1, tradeLots = 1;
+  // What a trade yields, matching the engine exactly (World::applyCommand,
+  // CmdType::Trade): integer floor, no floating point.
+  function tradeOut(from, to, lots) {
+    var t = rep && rep.trade;
+    if (!t || from === to) return 0;
+    var inTot = lots * t.lot;
+    return Math.floor(inTot * t.values[from] * (100 - t.fee) / (t.values[to] * 100));
+  }
+  function tradePanelHtml(fr) {
+    var t = rep.trade, P = fr.players[1] || { stock: [0, 0, 0, 0] };
+    if (tradeTo === tradeFrom) tradeTo = (tradeFrom + 1) % 4;
+    function chips(sel, attr) {
+      var s = '';
+      for (var r = 0; r < 4; r++)
+        s += '<button class="trade-chip' + (r === sel ? ' sel' : '') + '" ' + attr + '="' + r + '">' +
+          esc(resName(r)) + '</button>';
+      return s;
+    }
+    var inTot = tradeLots * t.lot, out = tradeOut(tradeFrom, tradeTo, tradeLots);
+    var ok = tradeFrom !== tradeTo && P.stock[tradeFrom] >= inTot && out >= 1;
+    var h = '<div class="trade"><div class="trade-head">Conversion Depot <span class="kv">(' +
+      t.fee + '% fee)</span></div>';
+    h += '<div class="trade-row"><span class="trade-lbl">Give</span>' + chips(tradeFrom, 'data-trade-from') + '</div>';
+    h += '<div class="trade-row"><span class="trade-lbl">Get</span>' + chips(tradeTo, 'data-trade-to') + '</div>';
+    h += '<div class="trade-row"><span class="trade-lbl">Lots</span>' +
+      '<button data-trade-lots="-1">&minus;</button><b class="trade-n">' + tradeLots + '</b>' +
+      '<button data-trade-lots="1">+</button>' +
+      '<span class="kv">have ' + P.stock[tradeFrom] + ' ' + esc(resName(tradeFrom)) + '</span></div>';
+    h += '<div class="trade-row trade-prev">' + inTot + ' ' + esc(resName(tradeFrom)) + ' &rarr; <b>' +
+      out + '</b> ' + esc(resName(tradeTo)) + '</div>';
+    h += '<button data-trade-go="1"' + (ok ? '' : ' class="short"') + '>Convert</button></div>';
+    return h;
+  }
+  function refreshInfo() { infoKey = ''; updateInfo(rep.frames[frameIndex()]); }
+
   $('info-body').addEventListener('click', function (ev) {
+    if (!selected.length) return;
     var b = ev.target.closest('button[data-train]');
-    if (!b || !selected.length) return;
-    var kind = +b.getAttribute('data-train');
-    if (!affordable(rep.kinds[kind])) {
-      toast('Train ' + kindName(kind) + ': not enough resources (need ' + missingText(shortfall(rep.kinds[kind])) + ')');
+    if (b) {
+      var kind = +b.getAttribute('data-train');
+      if (!affordable(rep.kinds[kind])) {
+        toast('Train ' + kindName(kind) + ': not enough resources (need ' + missingText(shortfall(rep.kinds[kind])) + ')');
+        return;
+      }
+      send({ type: 'train', target: selected[0], kind: kind });
       return;
     }
-    send({ type: 'train', target: selected[0], kind: kind });
+    // Conversion Depot controls.
+    var cf = ev.target.closest('button[data-trade-from]');
+    if (cf) { tradeFrom = +cf.getAttribute('data-trade-from'); if (tradeTo === tradeFrom) tradeTo = (tradeFrom + 1) % 4; refreshInfo(); return; }
+    var ct = ev.target.closest('button[data-trade-to]');
+    if (ct) { var v = +ct.getAttribute('data-trade-to'); if (v !== tradeFrom) tradeTo = v; refreshInfo(); return; }
+    var cl = ev.target.closest('button[data-trade-lots]');
+    if (cl) {
+      tradeLots = Math.max(1, Math.min(9999, tradeLots + (+cl.getAttribute('data-trade-lots'))));
+      refreshInfo();
+      return;
+    }
+    var cg = ev.target.closest('button[data-trade-go]');
+    if (cg) {
+      var fr = rep.frames[frameIndex()], P = fr.players[1] || { stock: [0, 0, 0, 0] };
+      var inTot = tradeLots * rep.trade.lot, out = tradeOut(tradeFrom, tradeTo, tradeLots);
+      if (tradeFrom === tradeTo) { toast('Pick two different resources to convert.'); return; }
+      if (out < 1) { toast('That trade is too small to yield any ' + resName(tradeTo) + '.'); return; }
+      if (P.stock[tradeFrom] < inTot) {
+        toast('Convert: not enough ' + resName(tradeFrom) + ' (need ' + (inTot - P.stock[tradeFrom]) + ' more)');
+        return;
+      }
+      send({ type: 'trade', target: selected[0], x: tradeFrom, y: tradeTo, kind: tradeLots });
+      toast('Converted ' + inTot + ' ' + resName(tradeFrom) + ' into ' + out + ' ' + resName(tradeTo) + '.');
+      return;
+    }
   });
 
   // ---------------------------------------------------------- build panel

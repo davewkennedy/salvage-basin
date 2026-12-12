@@ -194,6 +194,18 @@ kbd {
 button.short .cost { color: #ff9a85; }
 button.short { opacity: .75; }
 
+/* Conversion Depot trade panel (info body). */
+.trade { margin-top: 6px; padding-top: 6px; border-top: 1px solid rgba(255,255,255,.12); }
+.trade-head { font-size: 12px; margin-bottom: 4px; color: var(--accent); }
+.trade-row { display: flex; align-items: center; gap: 4px; margin: 3px 0; flex-wrap: wrap; }
+.trade-lbl { display: inline-block; min-width: 34px; color: var(--muted); font-size: 12px; }
+.trade-chip { padding: 1px 7px; font-size: 12px; }
+.trade-chip.sel { background: linear-gradient(#e8b46a, #c98a3e); color: #231a12; border-color: #6b4a1e; }
+.trade-row button[data-trade-lots] { width: 24px; padding: 1px 0; font-size: 15px; line-height: 1; }
+.trade-n { min-width: 22px; text-align: center; }
+.trade-prev { font-size: 12px; color: var(--ink); }
+.trade button[data-trade-go] { margin-top: 3px; }
+
 /* ------------------------------------------------------- side panel */
 #side {
   width: 280px; overflow-y: auto; padding: 6px 10px;
@@ -202,12 +214,12 @@ button.short { opacity: .75; }
   box-shadow: inset 1px 0 0 rgba(255,235,205,.07);
 }
 #side h3 {
-  margin: 8px 0 4px; font-size: 11px; color: var(--accent); text-transform: uppercase; letter-spacing: .16em;
+  margin: 6px 0 3px; font-size: 11px; color: var(--accent); text-transform: uppercase; letter-spacing: .16em;
   display: flex; align-items: center; gap: 8px;
 }
 #side h3::after { content: ''; flex: 1; height: 1px; background: linear-gradient(90deg, rgba(224,164,88,.5), transparent); }
 .pl {
-  margin: 4px 0 6px; padding: 5px 8px 5px 10px; border-left: 4px solid; border-radius: 3px;
+  margin: 3px 0 4px; padding: 5px 8px 5px 10px; border-left: 4px solid; border-radius: 3px;
   background: linear-gradient(rgba(0,0,0,.22), rgba(0,0,0,.12));
   box-shadow: inset 0 1px 0 rgba(255,235,205,.06), 0 1px 0 rgba(0,0,0,.3);
 }
@@ -247,7 +259,11 @@ button.short { opacity: .75; }
 #info-body td { padding: 1px 4px 1px 0; vertical-align: top; }
 #info-body td:first-child { color: var(--muted); white-space: nowrap; }
 #build-buttons button, #info-body button { margin: 2px 4px 2px 0; text-align: left; }
-#build-hint { color: var(--muted); font-size: 12px; margin-top: 4px; }
+/* Compact build buttons so the kinds list (a Barter Post is the 5th)
+   still fits the side panel without scrolling on a 1400x717 laptop. */
+#build-buttons button { margin: 1px 3px 1px 0; padding: 2px 8px; line-height: 1.15; }
+#build-buttons .cost { font-size: 10px; line-height: 1.15; }
+#build-hint { color: var(--muted); font-size: 12px; margin-top: 2px; }
 #legend-body .row { display: flex; align-items: center; gap: 6px; margin: 1px 0; }
 #legend-body img { width: 20px; height: 20px; }
 #legend-body .sw { display: inline-block; width: 14px; height: 14px; border-radius: 50%; margin: 0 4px; border: 1px solid #000; }

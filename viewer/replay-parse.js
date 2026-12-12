@@ -6,7 +6,7 @@
 
   // 6: attack-move, walking (fighting on the way shows as Attack).
   var ORDER_NAMES = ['Idle', 'Move', 'Gather', 'Return', 'Attack', 'Construct', 'Attack-move'];
-  var CMD_NAMES = ['Move', 'Stop', 'Gather', 'Attack', 'Build', 'Train', 'Rally', 'Concede', 'AttackMove'];
+  var CMD_NAMES = ['Move', 'Stop', 'Gather', 'Attack', 'Build', 'Train', 'Rally', 'Concede', 'AttackMove', 'Trade'];
 
   function toInt(s, line, what) {
     var n = parseInt(s, 10);
@@ -77,6 +77,9 @@
     this.r = {
       version: 0, meta: {}, res: [], kinds: [], names: {}, w: 0, h: 0,
       terrain: null, frames: [], commands: [], end: null,
+      // Conversion Depot rate ("trade" line): { values[4], fee, lot } or
+      // null when the replay predates trading.
+      trade: null,
       // Story lines kept in replays (T lines): night = { dawnTick } on a
       // night map, else null; convoy = [{ tick, ids } | { tick, halted,
       // since, pressOnAt, reason }] in file order.
@@ -171,6 +174,13 @@
       case 'res':
         r.res[toInt(f[1], n, 'res index')] = f[2];
         break;
+      case 'trade':
+        // "trade v0 v1 v2 v3 fee lot" (SRS-TRD-001). Absent in older
+        // replays, in which trading is off.
+        r.trade = { values: [toInt(f[1], n, 'value'), toInt(f[2], n, 'value'),
+          toInt(f[3], n, 'value'), toInt(f[4], n, 'value')],
+          fee: toInt(f[5], n, 'fee'), lot: toInt(f[6], n, 'lot') };
+        break;
       case 'kind':
         if (f.length < 19) throw new Error('line ' + n + ': kind needs 18 fields');
         r.kinds[toInt(f[1], n, 'kind index')] = {
@@ -181,7 +191,8 @@
           resource: toInt(f[13], n, 'resource'), canBuild: f[14] === '1',
           dropMask: toInt(f[15], n, 'drop-off mask'), pop: toInt(f[16], n, 'pop'),
           trains: f[17] === '-' ? [] : f[17].split(',').map(function (s) { return toInt(s, n, 'trains'); }),
-          cost: f[18].split(',').map(function (s) { return toInt(s, n, 'cost'); })
+          cost: f[18].split(',').map(function (s) { return toInt(s, n, 'cost'); }),
+          canTrade: f[19] === '1'  // absent (older replay) reads as false
         };
         break;
       case 'name':

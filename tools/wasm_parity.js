@@ -71,7 +71,7 @@ function script(seed, ticks, concede) {
   add(200, 'cmd 4 7 10 10 0 5 0');        // build a shelter
   add(260, 'cmd 6 1 20 15 0 0 0');        // rally
   add(300, 'cmd 3 3,5 0 0 2 0 0');        // attack the enemy HQ
-  add(350, 'cmd 9 - 0 0 0 0 0');          // malformed: ignored
+  add(350, 'cmd 10 - 0 0 0 0 0');          // malformed: ignored
   add(351, 'nonsense');
   add(400, 'cmd 2 3,5,7 0 0 11 0 1');     // queued gather
   add(450, 'cmd 5 - 0 0 1 1 0');          // HQ cannot train that
