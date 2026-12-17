@@ -10,7 +10,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function launch(port, width, height) {
   const prof = fs.mkdtempSync(path.join(os.tmpdir(), 'rts-cdp-'));
-  const chrome = spawn('chromium', ['--headless=new', '--no-sandbox', '--disable-gpu',
+  // --mute-audio: in WSL, chromium's sound reaches the Windows speakers
+  // (WSLg PulseAudio), and the game plays ambience, barks and story cues.
+  const chrome = spawn('chromium', ['--headless=new', '--no-sandbox', '--disable-gpu', '--mute-audio',
     '--user-data-dir=' + prof, '--remote-debugging-port=' + port,
     '--window-size=' + (width || 1400) + ',' + (height || 860), '--allow-file-access-from-files',
     'about:blank'], { stdio: 'ignore' });
